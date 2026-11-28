@@ -6080,11 +6080,11 @@ function ReservasListInner() {
                   )}
 
 
-                  {/* Ajustes del Portal del Huésped (Solo locales y sin anticipo) */}
+                  {/* Ajustes del Portal del Huésped (directas y Expedia, sin anticipo; Airbnb y Booking llegan pagadas) */}
                   {userRole === 'admin' && 
                    selectedRes &&
                    selectedRes.id !== 'walkin' &&
-                   !['Airbnb', 'Booking.com', 'Expedia'].includes(selectedRes.channel || '') && 
+                   !['Airbnb', 'Booking.com'].includes(selectedRes.channel || '') && 
                    Number(selectedRes.deposit || 0) === 0 && (
                     <div className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)] space-y-3.5 mt-1">
                       <div className="flex items-center justify-between border-b border-zinc-100 pb-2">

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice } from '@/lib/channels';
+import { getSessionFromRequest } from '@/lib/session';
 import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal } from '@/lib/beds24';
 import { beds24FetchTracked } from '@/lib/beds24-credits';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
@@ -1454,8 +1455,10 @@ export async function PUT(req: Request) {
         const updateObj: any = {
           booking_id: String(id)
         };
-        if (portalSettings.showCardPayment !== undefined) updateObj.show_card_payment = portalSettings.showCardPayment;
-        if (portalSettings.transferAccount !== undefined) updateObj.transfer_account = portalSettings.transferAccount;
+        // Cuenta y botón de tarjeta: solo administrador (igual que /api/reservas/portal-settings)
+        const isAdmin = (await getSessionFromRequest(req))?.role === 'admin';
+        if (isAdmin && portalSettings.showCardPayment !== undefined) updateObj.show_card_payment = portalSettings.showCardPayment;
+        if (isAdmin && portalSettings.transferAccount !== undefined) updateObj.transfer_account = portalSettings.transferAccount;
         if (portalSettings.language !== undefined) updateObj.language = portalSettings.language;
 
         await supabase
