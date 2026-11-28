@@ -4200,7 +4200,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   id: r.id,
-                  phone: r.guest_phone || '',
+                  // Sin 'phone': ya se guardó arriba; reenviar el anterior (vacío) lo borraría
                   numAdult: guests.adults,
                   numChild: guests.children,
                   price: r.price_estimate || 0,
@@ -4829,7 +4829,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 id: selectedReserva.id,
-                phone: selectedReserva.guest_phone || '',
+                // Sin 'phone': ya se guardó arriba; reenviar el anterior (vacío) lo borraría
                 numAdult: editedAdults,
                 numChild: editedChildren,
                 price: selectedReserva.price_estimate || 0,
@@ -5417,10 +5417,16 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
         summaryDailyRate = Number(selectedReserva.daily_rate || selectedReserva.price_per_night || (summaryNights > 0 ? (summaryTotalStay / summaryNights) : 0));
       }
 
+      // El teléfono escrito en este check-in ya se guardó, pero selectedReserva sigue con el de antes: manda el escrito.
+      // En Walk-In el campo es guest_phone.
+      const typedPhone = selectedReserva.id !== 'walkin' && editedPhone.trim()
+        ? normalizePhone(editedPhone.trim(), selectedReserva.country2 || selectedReserva.country)
+        : '';
+
       const summaryText = buildCheckInSummaryMessage({
         guestName: selectedReserva.guest_name || 'Huésped',
         rooms: summaryRooms,
-        phone: selectedReserva.guest_phone || selectedReserva.phone || selectedReserva.mobile || '',
+        phone: typedPhone || selectedReserva.guest_phone || selectedReserva.phone || selectedReserva.mobile || '',
         adults: summaryAdults,
         children: summaryChildren,
         checkIn: selectedReserva.check_in || todayStr,
@@ -5437,7 +5443,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
           amountPaid2: isSplitPayment ? Number(paymentAmount2 || 0) : undefined,
           accountOrEnvelope2: isSplitPayment ? (paymentMode2 === 'efectivo' ? selectedEnvelope2 : (accounts.find(a => a.id === selectedAccountId2)?.name || selectedAccountId2 || '')) : undefined
         },
-        notes: [checkInNotes, selectedReserva.notes].filter(Boolean).join(' | '),
+        // checkInNotes ya parte de las notas de la reserva (juntarlas las repetía). En Walk-In el campo es notes.
+        notes: selectedReserva.id === 'walkin' ? (selectedReserva.notes || '') : checkInNotes,
         dniUrl: finalDniUrl || selectedReserva.dni_image || null,
         voucherUrl: finalVoucherUrl,
         operatorName: operatorName
