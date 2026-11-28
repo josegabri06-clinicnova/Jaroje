@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
+import { getSessionFromRequest } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,8 +19,11 @@ export async function PATCH(req: Request) {
       booking_id: String(bookingId)
     };
 
-    if (showCardPayment !== undefined) upsertData.show_card_payment = showCardPayment;
-    if (transferAccount !== undefined) upsertData.transfer_account = transferAccount;
+    // A qué cuenta paga el huésped solo lo cambia el administrador. A los demás perfiles se les ignoran estos dos campos
+    // (la pantalla los envía siempre) para que sigan pudiendo cambiar idioma y silenciado.
+    const isAdmin = (await getSessionFromRequest(req))?.role === 'admin';
+    if (isAdmin && showCardPayment !== undefined) upsertData.show_card_payment = showCardPayment;
+    if (isAdmin && transferAccount !== undefined) upsertData.transfer_account = transferAccount;
     if (language !== undefined) upsertData.language = language;
     if (muteNotifications !== undefined) upsertData.mute_notifications = muteNotifications;
 
