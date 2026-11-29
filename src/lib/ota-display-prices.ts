@@ -4,15 +4,17 @@
  * así que no pueden decir cosas distintas.
  */
 
+import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR } from './ota-multipliers';
+
 export const DIRECT_TAX = 1.19;
-export const AIRBNB_MUL = 1.2212;
-export const AIRBNB_TAX = 1.19;
-export const BOOKING_MUL = 1.4433;
+export const AIRBNB_MUL = OTA_MULTIPLIERS.airbnb;
+export const AIRBNB_TAX = 1.21;
+export const BOOKING_MUL = OTA_MULTIPLIERS.booking;
 export const BOOKING_TAX = 1.19;
 export const GOOGLE_MUL = 1.5148;
-export const EXPEDIA_MUL = 1.7175;
-export const PROMO_PCT = 10; // promoción de Booking y Expedia
-const PROMO_FACTOR = (100 - PROMO_PCT) / 100;
+export const EXPEDIA_MUL = OTA_MULTIPLIERS.expedia;
+export const PROMO_PCT = Math.round((1 - OTA_PROMO_FACTOR) * 100); // promoción de Booking y Expedia
+const PROMO_FACTOR = OTA_PROMO_FACTOR;
 
 export const priceDirectoOf = (raw: number) => Math.round(raw * DIRECT_TAX);
 export const priceAirbnbOf = (raw: number) => Math.round(raw * AIRBNB_MUL * AIRBNB_TAX);
@@ -20,7 +22,7 @@ export const priceBookingOf = (raw: number) => Math.round(raw * BOOKING_MUL * BO
 export const priceGoogleOf = (raw: number) => Math.round(raw * GOOGLE_MUL);
 export const priceExpediaOf = (raw: number) => Math.round(raw * EXPEDIA_MUL * PROMO_FACTOR);
 
-// Número tal cual se escribe en la fórmula: al menos 2 decimales (1.2 → "1.20"), sin ceros de más (1.4433 → "1.4433")
+// Número tal cual se escribe en la fórmula: al menos 2 decimales (1.2 → "1.20"), sin ceros de más (1.3727 → "1.3727")
 const fmt = (n: number) => {
   const s = String(Number(n.toFixed(7)));
   return (s.split('.')[1] || '').length < 2 ? n.toFixed(2) : s;
