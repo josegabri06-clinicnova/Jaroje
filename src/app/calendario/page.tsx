@@ -13,6 +13,9 @@ import { useRouter } from 'next/navigation';
 import { createDbClient } from '@/lib/db-client';
 import { getActiveEmployee, verifyAdminPin, getRole, getOperatorForLog } from '@/lib/auth';
 import { uploadGuestFile } from '@/lib/files-client';
+import { sendGroupDeposit, groupDepositWarning } from '@/lib/group-deposit-client';
+import { AnticipoComprobante, EMPTY_PROOF, isProofComplete, splitDepositIncrease, registerDepositIncome } from '@/components/AnticipoComprobante';
+import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 import { getBeds24RoomIdAndUnit, getDirectTotalForStay, computeOtaSplit, getCapacityRules, areBookingsInSameGroup } from '@/lib/beds24';
 import { getChannelBadge, CHANNEL_COLLECT_OTAS, keepsOtaPrice } from '@/lib/channels';
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
@@ -376,6 +379,7 @@ export default function CalendarPage() {
     setEditedDailyRate(String(Math.round(newPrice / nights)));
   };
   const [editedDeposit, setEditedDeposit] = useState('');
+  const [editProof, setEditProof] = useState(EMPTY_PROOF);
   const [editedNotes, setEditedNotes] = useState('');
   const [isSavingChanges, setIsSavingChanges] = useState(false);
   const [isEditingRes, setIsEditingRes] = useState(false);
@@ -425,6 +429,7 @@ export default function CalendarPage() {
   // States for abono (anticipo)
   const [showAbonoFlow, setShowAbonoFlow] = useState(false);
   const [abonoAmount, setAbonoAmount] = useState('');
+  const [abonoVoucher, setAbonoVoucher] = useState<File | null>(null);
   const [abonoFlowPaymentMethod, setAbonoFlowPaymentMethod] = useState<'efectivo' | 'tarjeta' | 'transferencia' | null>(null);
   const [abonoFlowAccountId, setAbonoFlowAccountId] = useState('');
   const [abonoFlowLoading, setAbonoFlowLoading] = useState(false);
@@ -655,6 +660,7 @@ export default function CalendarPage() {
       setEditedPrice(String(priceEstimate));
       setEditedDailyRate(String(Math.round(priceEstimate / nights)));
       setEditedDeposit(String(selectedReserva.deposit || '0'));
+      setEditProof(EMPTY_PROOF);
       setEditedNotes(selectedReserva.notes || '');
       setIsReassigning(false);
       setTargetRoomName('');
@@ -954,10 +960,24 @@ export default function CalendarPage() {
     }
   };
 
+  // Dinero nuevo que se está anotando al editar; vacío si el anticipo no sube
+  const getEditNewPayments = () => splitDepositIncrease(
+    [{ id: String(selectedReserva?.id), before: selectedReserva?.deposit, after: editedDeposit }]
+  );
+
   const handleSaveChanges = async () => {
     if (!selectedReserva) return;
+    const newAmount = getEditNewPayments()[String(selectedReserva.id)] || 0;
+    if (newAmount > 0 && !isProofComplete(editProof)) {
+      alert('⚠️ El anticipo sube: indica el método de pago, la cuenta destino y, con tarjeta o transferencia, adjunta el comprobante.');
+      return;
+    }
     setIsSavingChanges(true);
     try {
+      // Se sube antes de tocar la reserva: si la foto no se guarda, no se cambia nada
+      const voucherUrl = newAmount > 0 && editProof.file
+        ? await uploadGuestFile(editProof.file, `voucher_anticipo_${selectedReserva.id}`)
+        : null;
       const res = await fetch('/api/reservas', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -970,11 +990,23 @@ export default function CalendarPage() {
           splitExtraGuestCharge: true,
           price: Number(editedPrice),
           deposit: Number(editedDeposit),
+          newPayment: newAmount > 0 ? { amount: newAmount, method: editProof.method } : undefined,
           notes: editedNotes
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al guardar los cambios');
+
+      if (newAmount > 0) {
+        const financeError = await registerDepositIncome(supabase, {
+          amount: newAmount,
+          proof: editProof,
+          voucherUrl,
+          description: `${editedGuestName} (ID: ${selectedReserva.id}) - Hab ${selectedReserva.room} - Anticipo Directo (desde Calendario)`
+        });
+        if (financeError) alert(`⚠️ Se guardó la reserva, pero el anticipo de $${newAmount} no quedó bien en Finanzas: ${financeError}`);
+        setEditProof(EMPTY_PROOF);
+      }
       
       setAbonoPaymentMode(null);
       setAbonoAccountId('');
@@ -1009,7 +1041,8 @@ export default function CalendarPage() {
                 numChild: editedChildren,
                 price: Number(editedPrice),
                 deposit: Number(editedDeposit),
-                notes: editedNotes
+                notes: editedNotes,
+                voucherUrl
               }
             })
           })
@@ -1079,8 +1112,18 @@ export default function CalendarPage() {
 
   const handleRegisterAbono = async () => {
     if (!selectedReserva || !abonoAmount || !abonoFlowPaymentMethod || !abonoFlowAccountId) return;
+    // Cobro con tarjeta o transferencia: la foto del comprobante es obligatoria
+    const needsVoucher = methodRequiresVoucher(abonoFlowPaymentMethod);
+    if (needsVoucher && !abonoVoucher) {
+      alert('⚠️ Adjunta la foto del voucher / comprobante para registrar el pago.');
+      return;
+    }
     setAbonoFlowLoading(true);
     try {
+      // Se sube antes de tocar la reserva: si la foto no se guarda, no se registra nada
+      const voucherUrl = needsVoucher && abonoVoucher
+        ? await uploadGuestFile(abonoVoucher, `voucher_anticipo_${selectedReserva.id}`)
+        : null;
       const amountNum = Number(abonoAmount);
       const oldDeposit = selectedReserva.deposit || 0;
       const newDeposit = oldDeposit + amountNum;
@@ -1090,7 +1133,9 @@ export default function CalendarPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: selectedReserva.id,
-          deposit: newDeposit
+          deposit: newDeposit,
+          newPayment: { amount: amountNum, method: abonoFlowPaymentMethod },
+          addPaymentToDeposit: true
         })
       });
       const data = await res.json();
@@ -1103,7 +1148,7 @@ export default function CalendarPage() {
         type: 'ingreso',
         amount: amountNum,
         category: 'Alojamiento',
-        description: baseDesc,
+        description: voucherUrl ? `${baseDesc} | Voucher: ${voucherUrl}` : baseDesc,
         payment_method: abonoFlowPaymentMethod,
         account_id: abonoFlowAccountId,
         date: todayStr
@@ -1147,7 +1192,8 @@ export default function CalendarPage() {
                 bookingId: selectedReserva.id,
                 amount: amountNum,
                 paymentMethod: abonoFlowPaymentMethod,
-                accountId: abonoFlowAccountId
+                accountId: abonoFlowAccountId,
+                voucherUrl
               }
             })
           })
@@ -1181,8 +1227,18 @@ export default function CalendarPage() {
   const handleRegisterAbonoGrupal = async () => {
     if (!selectedReserva || !abonoAmount || !abonoFlowPaymentMethod || !abonoFlowAccountId) return;
     if (directGroupBookings.length === 0) return;
+    // Cobro con tarjeta o transferencia: la foto del comprobante es obligatoria
+    const needsVoucher = methodRequiresVoucher(abonoFlowPaymentMethod);
+    if (needsVoucher && !abonoVoucher) {
+      alert('⚠️ Adjunta la foto del voucher / comprobante para registrar el pago.');
+      return;
+    }
     setAbonoFlowLoading(true);
     try {
+      // Se sube antes de tocar la reserva: si la foto no se guarda, no se registra nada
+      const voucherUrl = needsVoucher && abonoVoucher
+        ? await uploadGuestFile(abonoVoucher, `voucher_anticipo_${selectedReserva.id}`)
+        : null;
       const totalAmount = Number(abonoAmount);
       const totalBalance = directGroupTotalBalance;
       const todayStr = new Date().toLocaleDateString('sv-SE');
@@ -1190,33 +1246,40 @@ export default function CalendarPage() {
       const employeeNum = emp.employee_num;
       const employeeName = emp.full_name;
 
-      for (const booking of directGroupBookings) {
+      // Reparto proporcional al saldo pendiente de cada habitación (a partes iguales si no hay saldo)
+      const amounts = new Map<string, number>(directGroupBookings.map(booking => {
         const bookingBalance = booking.balance !== undefined
           ? booking.balance
           : Math.max(0, (booking.price_estimate || 0) - (booking.deposit || 0));
-        const proportion = totalBalance > 0
-          ? bookingBalance / totalBalance
-          : 1 / directGroupBookings.length;
-        const bookingAmount = Math.round(totalAmount * proportion * 100) / 100;
-        if (bookingAmount <= 0) continue;
-        const newDeposit = (booking.deposit || 0) + bookingAmount;
+        const proportion = totalBalance > 0 ? bookingBalance / totalBalance : 1 / directGroupBookings.length;
+        return [String(booking.id), Math.max(0, Math.round(totalAmount * proportion * 100) / 100)];
+      }));
+      // Una sola petición: el servidor verifica en Beds24, guarda y dice qué habitaciones quedaron registradas
+      const { saved, failed } = await sendGroupDeposit(selectedReserva.id, abonoFlowPaymentMethod, Array.from(amounts, ([id, amount]) => ({ id, amount })));
+      const roomLabel = (bookingId: string) => {
+        const booking = directGroupBookings.find(b => String(b.id) === bookingId);
+        return `Hab ${(booking && (booking.room)) || bookingId}`;
+      };
+      const financeFailed: string[] = [];
+      let appliedTotal = 0;
 
-        const res = await fetch('/api/reservas', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: booking.id, deposit: newDeposit })
-        });
-        if (!res.ok) { console.error(`Error actualizando depósito de reserva ${booking.id}`); continue; }
+      for (const booking of directGroupBookings) {
+        const bookingAmount = amounts.get(String(booking.id)) || 0;
+        const newDeposit = saved.get(String(booking.id));
+        if (newDeposit === undefined || bookingAmount <= 0) continue;
 
-        await supabase.from('finances').insert({
+        const groupDesc = `Anticipo Grupal – ${booking.guest_name} (ID: ${booking.id}) Hab ${booking.room}`;
+        const { error: financeErr } = await supabase.from('finances').insert({
           type: 'ingreso',
           amount: bookingAmount,
           category: 'Alojamiento',
-          description: `Anticipo Grupal – ${booking.guest_name} (ID: ${booking.id}) Hab ${booking.room}`,
+          description: voucherUrl ? `${groupDesc} | Voucher: ${voucherUrl}` : groupDesc,
           payment_method: abonoFlowPaymentMethod,
           account_id: abonoFlowAccountId,
           date: todayStr
         });
+        if (financeErr) financeFailed.push(roomLabel(String(booking.id)));
+        else appliedTotal = Math.round((appliedTotal + bookingAmount) * 100) / 100;
 
         try {
           await fetch('/api/employee-logs', {
@@ -1231,7 +1294,7 @@ export default function CalendarPage() {
               room: booking.room || 'General',
               details: JSON.stringify({
                 text: `Anticipo grupal de MX$${bookingAmount} aplicado a ${booking.guest_name} Hab ${booking.room} (proporcional del total MX$${totalAmount})`,
-                abono: { bookingId: booking.id, amount: bookingAmount, method: abonoFlowPaymentMethod, accountId: abonoFlowAccountId }
+                abono: { bookingId: booking.id, amount: bookingAmount, method: abonoFlowPaymentMethod, accountId: abonoFlowAccountId, voucherUrl }
               })
             })
           });
@@ -1243,18 +1306,14 @@ export default function CalendarPage() {
       }
 
       const matchedAcc = accounts.find(a => a.id === abonoFlowAccountId);
-      if (matchedAcc) {
-        const newBalance = matchedAcc.balance + totalAmount;
+      if (matchedAcc && appliedTotal > 0) {
+        const newBalance = matchedAcc.balance + appliedTotal;
         const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', abonoFlowAccountId);
         if (!accErr) setAccounts(prev => prev.map(a => a.id === abonoFlowAccountId ? { ...a, balance: newBalance } : a));
       }
 
-      const mainBooking = directGroupBookings.find(b => String(b.id) === String(selectedReserva.id));
-      if (mainBooking) {
-        const mainBal = mainBooking.balance !== undefined ? mainBooking.balance : Math.max(0, (mainBooking.price_estimate || 0) - (mainBooking.deposit || 0));
-        const mainProp = totalBalance > 0 ? mainBal / totalBalance : 1 / directGroupBookings.length;
-        const mainAmt = Math.round(totalAmount * mainProp * 100) / 100;
-        const newMainDeposit = (selectedReserva.deposit || 0) + mainAmt;
+      const newMainDeposit = saved.get(String(selectedReserva.id));
+      if (newMainDeposit !== undefined) {
         setSelectedReserva((prev: any) => ({ ...prev, deposit: newMainDeposit, balance: Math.max(0, (prev.price_estimate || 0) - newMainDeposit) }));
       }
 
@@ -1263,7 +1322,8 @@ export default function CalendarPage() {
       setAbonoAmount('');
       setAbonoFlowPaymentMethod(null);
       setAbonoFlowAccountId('');
-      alert(`✅ Anticipo grupal distribuido en ${directGroupBookings.length} habitaciones.`);
+      alert(groupDepositWarning(appliedTotal, totalAmount, failed.map(roomLabel), financeFailed)
+        || `✅ Anticipo grupal distribuido en ${directGroupBookings.length} habitaciones.`);
       setTimeout(() => { fetchData(true); }, 1500);
     } catch (err: any) {
       console.error(err);
@@ -2564,7 +2624,7 @@ export default function CalendarPage() {
               <div className="flex items-center gap-2">
                 {selectedReserva.status !== 'cancelled' && !selectedReserva.checked_out && userRole === 'admin' && (
                   <button
-                    onClick={() => setIsEditingRes(!isEditingRes)}
+                    onClick={() => { setEditProof(EMPTY_PROOF); setIsEditingRes(!isEditingRes); }}
                     className="px-2.5 py-1 text-[11px] font-bold text-zinc-650 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors cursor-pointer"
                   >
                     {isEditingRes ? 'Cancelar' : 'Editar 📝'}
@@ -2722,6 +2782,14 @@ export default function CalendarPage() {
                       />
                     </div>
                   </div>
+
+                  <AnticipoComprobante
+                    amount={getEditNewPayments()[String(selectedReserva.id)] || 0}
+                    proof={editProof}
+                    onChange={setEditProof}
+                    accounts={accounts}
+                    guestName={selectedReserva.guest_name}
+                  />
 
                   {/* 8. Adeudo Pendiente */}
                   <div className="bg-zinc-50 border border-zinc-200/80 p-4 rounded-2xl flex justify-between items-center shadow-[0_2px_8px_rgba(0,0,0,0.01)]">
@@ -3204,9 +3272,13 @@ export default function CalendarPage() {
                             </div>
                           )}
 
+                          {methodRequiresVoucher(abonoFlowPaymentMethod) && (
+                            <VoucherPicker method={abonoFlowPaymentMethod} file={abonoVoucher} onChange={setAbonoVoucher} />
+                          )}
+
                           <button
                             onClick={abonoGrupalMode ? handleRegisterAbonoGrupal : handleRegisterAbono}
-                            disabled={abonoFlowLoading || !abonoAmount || Number(abonoAmount) <= 0 || !abonoFlowPaymentMethod || !abonoFlowAccountId}
+                            disabled={abonoFlowLoading || !abonoAmount || Number(abonoAmount) <= 0 || !abonoFlowPaymentMethod || !abonoFlowAccountId || (methodRequiresVoucher(abonoFlowPaymentMethod) && !abonoVoucher)}
                             className={`w-full py-3 text-white font-extrabold text-[12px] rounded-xl transition-all shadow-md active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 ${abonoGrupalMode ? 'bg-blue-600 hover:bg-blue-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
                           >
                             {abonoFlowLoading ? 'Procesando...' : abonoGrupalMode ? `Distribuir en ${directGroupBookings.length} habitaciones` : 'Confirmar Registro de Anticipo'}
@@ -3221,6 +3293,7 @@ export default function CalendarPage() {
                                 setAbonoFlowPaymentMethod(null);
                                 setAbonoFlowAccountId('');
                                 setAbonoGrupalMode(false);
+                                setAbonoVoucher(null);
                                 setShowAbonoFlow(true);
                               }}
                               className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[13px] rounded-xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-md shadow-emerald-600/10 cursor-pointer animate-in fade-in"

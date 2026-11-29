@@ -8,6 +8,8 @@ import { getUnitName, getRoomMetadata, getParentMapping, getCapacityRules } from
 import { format, parseISO, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
+import { uploadGuestFile } from '@/lib/files-client';
+import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -160,6 +162,7 @@ export default function VercelActionForm() {
   const [formPaymentMethod, setFormPaymentMethod] = useState<'efectivo' | 'tarjeta' | 'transferencia' | null>(null);
   const [formAccountId, setFormAccountId] = useState('');
   const [selectedEnvelope, setSelectedEnvelope] = useState('');
+  const [depositVoucher, setDepositVoucher] = useState<File | null>(null);
   const [rateSource, setRateSource] = useState<'beds24' | 'fallback' | 'edited' | null>(null);
 
   useEffect(() => {
@@ -678,6 +681,9 @@ export default function VercelActionForm() {
         if (formPaymentMethod === 'efectivo' && !selectedEnvelope) {
           return alert('⚠️ El número de sobre es OBLIGATORIO cuando el método de pago es Efectivo. Por favor, selecciona el sobre (S01 - S99).');
         }
+        if (methodRequiresVoucher(formPaymentMethod) && !depositVoucher) {
+          return alert('⚠️ Adjunta la foto del voucher / comprobante del anticipo.');
+        }
       }
     }
 
@@ -699,6 +705,10 @@ export default function VercelActionForm() {
       const totalDeposit = isBlock ? 0 : Number(form.deposit || 0);
       const depositPerRoom = Math.round(totalDeposit / totalRooms);
       const roomNamesList = roomsToBook.map(r => r.name).join(', ');
+      // Se sube antes de crear la reserva: si la foto no se guarda, no se registra nada
+      const voucherUrl = depositPerRoom > 0 && methodRequiresVoucher(formPaymentMethod) && depositVoucher
+        ? await uploadGuestFile(depositVoucher, 'voucher_anticipo_nueva')
+        : null;
 
       for (let i = 0; i < roomsToBook.length; i++) {
         const room = roomsToBook[i];
@@ -729,6 +739,7 @@ export default function VercelActionForm() {
           isBlock,
           price: isBlock ? 0 : roomTotal,
           deposit: depositPerRoom,
+          ...(!isBlock && depositPerRoom > 0 ? { newPayment: { amount: depositPerRoom, method: formPaymentMethod } } : {}),
           phone: isBlock ? '' : form.phone,
           numAdult: isBlock ? 1 : roomAdults,
           numChild: isBlock ? 0 : roomChildren,
@@ -793,7 +804,8 @@ export default function VercelActionForm() {
                   deposit: depositPerRoom,
                   channel: form.channel,
                   isBlock,
-                  bookingId: b24Id
+                  bookingId: b24Id,
+                  voucherUrl
                 }
               })
             })
@@ -826,7 +838,7 @@ export default function VercelActionForm() {
               type: 'ingreso',
               amount: depositPerRoom,
               category: financeCategory,
-              description: baseDesc,
+              description: voucherUrl ? `${baseDesc} | Voucher: ${voucherUrl}` : baseDesc,
               payment_method: formPaymentMethod,
               account_id: formAccountId,
               date: financeDate
@@ -1628,6 +1640,12 @@ export default function VercelActionForm() {
                         </select>
                       )}
                     </div>
+
+                    {methodRequiresVoucher(formPaymentMethod) && (
+                      <div className="col-span-2">
+                        <VoucherPicker method={formPaymentMethod} file={depositVoucher} onChange={setDepositVoucher} />
+                      </div>
+                    )}
                   </div>
                 )}
               </>

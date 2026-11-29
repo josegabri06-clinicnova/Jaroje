@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice } from '@/lib/channels';
 import { getSessionFromRequest } from '@/lib/session';
-import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal } from '@/lib/beds24';
+import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment } from '@/lib/beds24';
+import { parseGroupDeposit, registerGroupDeposit } from '@/lib/group-deposit';
 import { beds24FetchTracked } from '@/lib/beds24-credits';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { deleteCancelledReservationFinances } from '@/lib/finances';
@@ -399,24 +400,9 @@ export async function GET(req: Request) {
 
           // 2. Calcular el total del depósito del grupo de forma segura
           const totalPaidFromInvoices = group.reduce((sum, b) => sum + (b.actualPaid || 0), 0);
-          let totalDepositInGroup = 0;
-          if (totalPaidFromInvoices > 0) {
-            totalDepositInGroup = totalPaidFromInvoices;
-          } else {
-            const nonZeroDeps = group.map(b => Number(b.rawDeposit || b.deposit || 0)).filter(d => d > 0);
-            if (nonZeroDeps.length > 0) {
-              const firstDep = nonZeroDeps[0];
-              const allSame = nonZeroDeps.every(d => d === firstDep);
-              const totalSumOfDeps = nonZeroDeps.reduce((sum, d) => sum + d, 0);
-              if (allSame && group.length > 1 && totalSumOfDeps > totalPriceInGroup) {
-                totalDepositInGroup = firstDep;
-              } else {
-                totalDepositInGroup = totalSumOfDeps;
-              }
-            }
-          }
-
-          totalDepositInGroup = Math.min(totalDepositInGroup, totalPriceInGroup);
+          const depositsInGroup = depositsInGroupTotal(group.map(b => Number(b.rawDeposit || b.deposit || 0)), totalPriceInGroup);
+          const isOtaGroup = group.some(b => keepsOtaPrice(b.channel));
+          const totalDepositInGroup = Math.min(groupPaidTotal(totalPaidFromInvoices, depositsInGroup, isOtaGroup, group.some(hasAppAnticipo)), totalPriceInGroup);
 
           // 3. Redistribuir proporcionalmente
           group.forEach((b: any) => {
@@ -509,6 +495,9 @@ export async function POST(req: Request) {
     if (checkIn >= checkOut) {
       return NextResponse.json({ error: 'La fecha de check-out debe ser posterior a la fecha de check-in' }, { status: 400 });
     }
+
+    const paymentDenied = await rejectInvalidPayments(req, body.newPayment !== undefined ? [body.newPayment] : []);
+    if (paymentDenied) return paymentDenied;
 
     // Normalizar teléfono a formato canónico de dígitos puros para que no se atore ninguna plantilla
     const cleanPhone = phone ? normalizePhone(phone) : '';
@@ -716,6 +705,13 @@ export async function POST(req: Request) {
         assignBooking: true
       }
     }];
+
+    // Anticipo cobrado al crear la reserva: se anota además como pago en Payments de Beds24
+    const newPaymentItem = isBlock ? null : anticipoPaymentItem(body.newPayment);
+    if (newPaymentItem) {
+      const item = bookingPayload[0] as { invoiceItems?: object[] };
+      item.invoiceItems = [...(item.invoiceItems || []), newPaymentItem];
+    }
 
     console.log("[Reservas POST] Payload Beds24:", JSON.stringify(bookingPayload, null, 2));
 
@@ -1240,6 +1236,19 @@ export async function DELETE(req: Request) {
   }
 }
 
+/** Un cobro solo lo anotan Administrador y Recepción, y con importe y método válidos. Se comprueba antes de escribir nada. */
+async function rejectInvalidPayments(req: Request, payments: Parameters<typeof anticipoPaymentItem>[0][]): Promise<NextResponse | null> {
+  if (payments.length === 0) return null;
+  const role = (await getSessionFromRequest(req))?.role;
+  if (role !== 'admin' && role !== 'recepcion') {
+    return NextResponse.json({ error: 'No autorizado para registrar cobros.' }, { status: 403 });
+  }
+  if (payments.some(p => !anticipoPaymentItem(p))) {
+    return NextResponse.json({ error: 'Anticipo no válido: revisa el importe y el método de pago.' }, { status: 400 });
+  }
+  return null;
+}
+
 // PUT: Modificar datos de una reserva en Beds24 y en Supabase (habitación, nombre, teléfono, pax, tarifa)
 export async function PUT(req: Request) {
   try {
@@ -1254,6 +1263,24 @@ export async function PUT(req: Request) {
 
     if (checkIn && checkOut && checkIn >= checkOut) {
       return NextResponse.json({ error: 'La fecha de check-out debe ser posterior a la fecha de check-in' }, { status: 400 });
+    }
+
+    const requestedPayments = [body, ...(Array.isArray(body.groupBookings) ? body.groupBookings : [])]
+      .map((x: { newPayment?: { amount?: unknown; method?: unknown } | null }) => x?.newPayment)
+      .filter((p: unknown) => p !== undefined);
+    const paymentDenied = await rejectInvalidPayments(req, requestedPayments);
+    if (paymentDenied) return paymentDenied;
+
+    // "Registrar anticipo" de un grupo: una sola petición para todas las habitaciones
+    if (body.groupDeposit !== undefined) {
+      const groupDeposit = parseGroupDeposit(body.groupDeposit);
+      if (!groupDeposit) {
+        return NextResponse.json({ error: 'Anticipo grupal no válido: revisa los importes y el método de pago.' }, { status: 400 });
+      }
+      const denied = await rejectInvalidPayments(req, groupDeposit.rooms.filter(r => r.amount > 0).map(r => ({ amount: r.amount, method: groupDeposit.method })));
+      if (denied) return denied;
+      const result = await registerGroupDeposit(groupDeposit);
+      return NextResponse.json(result.body, { status: result.status });
     }
 
     if (body.action === 'reactivate') {
@@ -1711,6 +1738,8 @@ export async function PUT(req: Request) {
 
             b24Item.invoiceItems = invoiceItemsUpdate;
           }
+
+          if (m.newPayment) b24Item.invoiceItems = [...(b24Item.invoiceItems || []), anticipoPaymentItem(m.newPayment)];
 
           beds24BatchPayload.push(b24Item);
           updatedBeds24Ids.push(mIdStr);
@@ -2425,6 +2454,24 @@ export async function PUT(req: Request) {
     if (deposit !== undefined) {
       updatePayload.deposit = Number(deposit);
     }
+    // Anticipo registrado desde la app: además del depósito se anota como pago en Payments de Beds24
+    const paymentItem = anticipoPaymentItem(body.newPayment);
+    if (paymentItem) {
+      if (body.addPaymentToDeposit === true) {
+        // "Registrar anticipo": el depósito se calcula con lo que hay en Beds24. Lectura aparte a propósito:
+        // llenar currentBooking haría que se reescribieran los cargos de la reserva.
+        const depRes = await beds24FetchTracked('anticipo:verificar', 'reserva-id', `https://api.beds24.com/v2/bookings?id=${id}&includeInvoiceItems=true`, {
+          headers: { 'token': BEDS24_TOKEN },
+          cache: 'no-store'
+        }, { ids: [String(id)] });
+        const depBooking = (await depRes.json().catch(() => null))?.data?.[0];
+        if (!depRes.ok || !depBooking || String(depBooking.id) !== String(id)) {
+          return NextResponse.json({ error: 'No se pudo consultar la reserva en Beds24. No se ha registrado el anticipo; reinténtalo.' }, { status: 502 });
+        }
+        updatePayload.deposit = depositAfterPayment(depBooking, paymentItem.amount);
+      }
+      updatePayload.invoiceItems = [...(updatePayload.invoiceItems || []), paymentItem];
+    }
     if (notes !== undefined) {
       updatePayload.notes = notes;
     }
@@ -2481,11 +2528,11 @@ export async function PUT(req: Request) {
     // 3. Actualización directa e inmediata en beds24_reservations (anti-desfase de caché)
     try {
       const b24DirectUpdate: any = { updated_at: new Date().toISOString() };
-      if (deposit !== undefined) b24DirectUpdate.deposit = Number(deposit);
+      if (updatePayload.deposit !== undefined) b24DirectUpdate.deposit = Number(updatePayload.deposit);
       if (updatePayload.price !== undefined) b24DirectUpdate.price = Number(updatePayload.price);
-      if (deposit !== undefined || updatePayload.price !== undefined) {
+      if (updatePayload.deposit !== undefined || updatePayload.price !== undefined) {
         const p = updatePayload.price !== undefined ? Number(updatePayload.price) : Number(currentBooking?.price || 0);
-        const d = deposit !== undefined ? Number(deposit) : Number(currentBooking?.deposit || 0);
+        const d = updatePayload.deposit !== undefined ? Number(updatePayload.deposit) : Number(currentBooking?.deposit || 0);
         b24DirectUpdate.balance = Math.max(0, p - d);
       }
       if (notes !== undefined) b24DirectUpdate.notes = notes;
