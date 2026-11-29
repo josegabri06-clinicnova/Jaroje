@@ -3,6 +3,7 @@ import { normalizePhone } from '@/lib/phone';
 import { maskPhone } from '@/lib/log-mask';
 import { trackBeds24, beds24FetchTracked } from '@/lib/beds24-credits';
 import { mapBeds24Status } from '@/lib/beds24-status';
+import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR } from '@/lib/ota-multipliers';
 
 // ─── SERVICIO CENTRALIZADO DE BEDS24 JAROJE ─────────────────────────────────────
 // Fuente de verdad para reservas del Hotel Condominios Jaroje.
@@ -395,10 +396,10 @@ export function getChannelMultiplier(
   customMultipliers?: { airbnb?: number; booking?: number; google?: number; expedia?: number; directo?: number }
 ): number {
   const r = String(referer || '').toLowerCase();
-  const multAirbnb = customMultipliers?.airbnb !== undefined ? customMultipliers.airbnb : 1.20;
-  const multBooking = customMultipliers?.booking !== undefined ? customMultipliers.booking : 1.35;
-  const multGoogle = customMultipliers?.google !== undefined ? customMultipliers.google : 1.4024745;
-  const multExpedia = customMultipliers?.expedia !== undefined ? customMultipliers.expedia : 1.446;
+  const multAirbnb = customMultipliers?.airbnb !== undefined ? customMultipliers.airbnb : OTA_MULTIPLIERS.airbnb;
+  const multBooking = customMultipliers?.booking !== undefined ? customMultipliers.booking : OTA_MULTIPLIERS.booking;
+  const multGoogle = customMultipliers?.google !== undefined ? customMultipliers.google : OTA_MULTIPLIERS.google;
+  const multExpedia = customMultipliers?.expedia !== undefined ? customMultipliers.expedia : OTA_MULTIPLIERS.expedia;
   const multDirecto = customMultipliers?.directo !== undefined ? customMultipliers.directo : 1.00;
 
   if (r.includes('airbnb')) return multAirbnb;
@@ -1205,13 +1206,13 @@ export async function checkIfOtaIsAlreadyAdjusted(
     let expectedPrice = calculatedTotal;
     const channelLower = channel.toLowerCase();
     if (channelLower.includes('airbnb')) {
-      expectedPrice = Math.round((calculatedTotal / 1.19) * 1.21 * (otaMultipliers.airbnb || 1.20));
+      expectedPrice = Math.round((calculatedTotal / 1.19) * 1.21 * (otaMultipliers.airbnb || OTA_MULTIPLIERS.airbnb));
     } else if (channelLower.includes('booking')) {
-      expectedPrice = Math.round(calculatedTotal * (otaMultipliers.booking || 1.35) * 0.90);
+      expectedPrice = Math.round(calculatedTotal * (otaMultipliers.booking || OTA_MULTIPLIERS.booking) * OTA_PROMO_FACTOR);
     } else if (channelLower.includes('google')) {
-      expectedPrice = Math.round((calculatedTotal / 1.19) * (otaMultipliers.google || 1.4024745));
+      expectedPrice = Math.round((calculatedTotal / 1.19) * (otaMultipliers.google || OTA_MULTIPLIERS.google));
     } else if (channelLower.includes('expedia')) {
-      expectedPrice = Math.round((calculatedTotal / 1.19) * (otaMultipliers.expedia || 1.446));
+      expectedPrice = Math.round((calculatedTotal / 1.19) * (otaMultipliers.expedia || OTA_MULTIPLIERS.expedia) * OTA_PROMO_FACTOR);
     }
 
     const diff = Math.abs(priceVal - expectedPrice);
@@ -1445,7 +1446,7 @@ async function doFetchAndMapBeds24Bookings(fast: boolean = false, includeCancell
   // Cargar pricing rules, capacitySettings y otaMultipliers de la base de datos
   let rulesList: any[] = [];
   let capacitySettings: any = null;
-  let otaMultipliers = { airbnb: 1.20, booking: 1.35, google: 1.4024745, expedia: 1.446 };
+  let otaMultipliers = { ...OTA_MULTIPLIERS };
 
   try {
     const { data: rulesData } = await supabase.from('pricing_rules').select('*');
@@ -2446,7 +2447,7 @@ export function getDirectStayBreakdown(
   seasonBasePrices?: Record<string, any>,
   seasonRanges?: any[],
   channel: string = 'Directo',
-  otaMultipliers: { airbnb?: number; booking?: number; google?: number; expedia?: number } = { airbnb: 1.20, booking: 1.35, google: 1.4024745, expedia: 1.446 }
+  otaMultipliers: { airbnb?: number; booking?: number; google?: number; expedia?: number } = OTA_MULTIPLIERS
 ): DirectStayBreakdown | null {
   const roomB24 = getBeds24RoomIdAndUnit(roomName);
   if (!roomB24) return null;
@@ -2622,16 +2623,16 @@ export function getDirectStayBreakdown(
   let channelLabel = 'Directo (1.0x)';
   const channelLower = String(channel || '').toLowerCase();
   if (channelLower.includes('airbnb')) {
-    channelMultiplier = otaMultipliers.airbnb || 1.20;
+    channelMultiplier = otaMultipliers.airbnb || OTA_MULTIPLIERS.airbnb;
     channelLabel = `Airbnb (+${Math.round((channelMultiplier - 1) * 100)}%)`;
   } else if (channelLower.includes('booking')) {
-    channelMultiplier = otaMultipliers.booking || 1.35;
+    channelMultiplier = otaMultipliers.booking || OTA_MULTIPLIERS.booking;
     channelLabel = `Booking.com (+${Math.round((channelMultiplier - 1) * 100)}%)`;
   } else if (channelLower.includes('google')) {
-    channelMultiplier = otaMultipliers.google || 1.4024745;
+    channelMultiplier = otaMultipliers.google || OTA_MULTIPLIERS.google;
     channelLabel = `Google Ads (+${Math.round((channelMultiplier - 1) * 100)}%)`;
   } else if (channelLower.includes('expedia')) {
-    channelMultiplier = otaMultipliers.expedia || 1.446;
+    channelMultiplier = otaMultipliers.expedia || OTA_MULTIPLIERS.expedia;
     channelLabel = `Expedia (+${Math.round((channelMultiplier - 1) * 100)}%)`;
   }
 
@@ -2642,26 +2643,26 @@ export function getDirectStayBreakdown(
 
   let finalTotal = totalDirect;
   if (isAirbnbChannel) {
-    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.airbnb || 1.20) * 1.21);
+    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.airbnb || OTA_MULTIPLIERS.airbnb) * 1.21);
   } else if (isBookingChannel) {
-    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.booking || 1.35) * 1.19 * 0.90);
+    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.booking || OTA_MULTIPLIERS.booking) * 1.19 * OTA_PROMO_FACTOR);
   } else if (isGoogleChannel) {
-    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.google || 1.4024745));
+    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.google || OTA_MULTIPLIERS.google));
   } else if (isExpediaChannel) {
-    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.expedia || 1.446));
+    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.expedia || OTA_MULTIPLIERS.expedia) * OTA_PROMO_FACTOR);
   } else if (channelMultiplier !== 1.0) {
     finalTotal = Math.round(totalDirect * channelMultiplier);
   }
 
   let summaryFormula = `${nights} ${nights === 1 ? 'noche' : 'noches'} × $${sampleTotalPerNight.toLocaleString('es-MX')} MXN`;
   if (isAirbnbChannel) {
-    summaryFormula += ` × ${channelMultiplier} (Airbnb * 1.20 MUL * 1.21 TAX) = $${finalTotal.toLocaleString('es-MX')} MXN`;
+    summaryFormula += ` × ${channelMultiplier} (Airbnb * ${channelMultiplier} MUL * 1.21 TAX) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else if (isBookingChannel) {
-    summaryFormula += ` × ${channelMultiplier} (Booking * 1.35 MUL * 1.19 TAX - 10% Promoción) = $${finalTotal.toLocaleString('es-MX')} MXN`;
+    summaryFormula += ` × ${channelMultiplier} (Booking * ${channelMultiplier} MUL * 1.19 TAX - 10% Promoción) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else if (isGoogleChannel) {
     summaryFormula += ` × ${channelMultiplier} (Google * 1.4024745 MUL) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else if (isExpediaChannel) {
-    summaryFormula += ` × ${channelMultiplier} (Expedia * 1.446 MUL) = $${finalTotal.toLocaleString('es-MX')} MXN`;
+    summaryFormula += ` × ${channelMultiplier} (Expedia * ${channelMultiplier} MUL - 10% Promoción) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else if (channelMultiplier !== 1.0) {
     summaryFormula += ` × ${channelMultiplier} (${channelLabel}) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else {
@@ -3127,7 +3128,7 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
   // Cargar pricing rules, capacitySettings y otaMultipliers de la base de datos
   let rulesList: any[] = [];
   let capacitySettings: any = null;
-  let otaMultipliers = { airbnb: 1.20, booking: 1.35, google: 1.4024745, expedia: 1.446 };
+  let otaMultipliers = { ...OTA_MULTIPLIERS };
 
   try {
     const { data: rulesData } = await supabase.from('pricing_rules').select('*');
@@ -3348,7 +3349,7 @@ export async function syncBeds24ReservationsRange(
   // Cargar pricing rules, capacitySettings y otaMultipliers de la base de datos
   let rulesList: any[] = [];
   let capacitySettings: any = null;
-  let otaMultipliers = { airbnb: 1.20, booking: 1.35, google: 1.4024745, expedia: 1.446 };
+  let otaMultipliers = { ...OTA_MULTIPLIERS };
 
   try {
     const { data: rulesData } = await supabase.from('pricing_rules').select('*');

@@ -2,6 +2,7 @@ import { writeRatesToMirror } from '@/lib/rates-mirror';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getBeds24Token, getSeason, getAllChildRoomIds } from '@/lib/beds24';
+import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR } from '@/lib/ota-multipliers';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,7 +93,7 @@ function buildTiers(
   multipliers: { airbnb: number; booking: number; google?: number; expedia?: number }
 ) {
   const multGoogle = multipliers.google !== undefined ? multipliers.google : 1.4024745;
-  const multExpedia = multipliers.expedia !== undefined ? multipliers.expedia : 1.446;
+  const multExpedia = multipliers.expedia !== undefined ? multipliers.expedia : OTA_MULTIPLIERS.expedia;
   return fallbackTiers.map(ft => {
     const tierRaw = baseRaw > 0 ? baseRaw * (1 + ft.offsetPct / 100) : 0;
     return {
@@ -102,10 +103,10 @@ function buildTiers(
       offsetPct: ft.offsetPct,
       priceRaw:     Math.round(tierRaw * 100) / 100,
       priceDirecto: tierRaw > 0 ? Math.round(tierRaw * TAX_FACTOR) : 0,
-      priceAirbnb:  tierRaw > 0 ? Math.round(tierRaw * (multipliers.airbnb || 1.20) * AIRBNB_TAX_FACTOR) : 0,
-      priceBooking: tierRaw > 0 ? Math.round(tierRaw * (multipliers.booking || 1.35) * TAX_FACTOR * 0.90) : 0,
+      priceAirbnb:  tierRaw > 0 ? Math.round(tierRaw * (multipliers.airbnb || OTA_MULTIPLIERS.airbnb) * AIRBNB_TAX_FACTOR) : 0,
+      priceBooking: tierRaw > 0 ? Math.round(tierRaw * (multipliers.booking || OTA_MULTIPLIERS.booking) * TAX_FACTOR * OTA_PROMO_FACTOR) : 0,
       priceGoogle:  tierRaw > 0 ? Math.round(tierRaw * multGoogle) : 0,
-      priceExpedia: tierRaw > 0 ? Math.round(tierRaw * (multipliers.expedia || 1.446)) : 0,
+      priceExpedia: tierRaw > 0 ? Math.round(tierRaw * (multipliers.expedia || OTA_MULTIPLIERS.expedia) * OTA_PROMO_FACTOR) : 0,
     };
   });
 }
@@ -148,10 +149,10 @@ export async function GET() {
       ? (typeof settingsRow.value === 'string'
           ? JSON.parse(settingsRow.value)
           : settingsRow.value)
-      : { airbnb: 1.20, booking: 1.35, google: 1.4024745, expedia: 1.446 };
+      : { ...OTA_MULTIPLIERS };
 
     if (!multipliers.google) multipliers.google = 1.4024745;
-    if (!multipliers.expedia) multipliers.expedia = 1.446;
+    if (!multipliers.expedia) multipliers.expedia = OTA_MULTIPLIERS.expedia;
 
     const seasonRanges = seasonRow?.value
       ? (typeof seasonRow.value === 'string'
@@ -264,10 +265,10 @@ export async function GET() {
             badge: SEASON_BADGE[season] || 'zinc',
             priceRaw,
             priceDirecto: Math.round(priceRaw * TAX_FACTOR),
-            priceAirbnb:  Math.round(priceRaw * (multipliers.airbnb || 1.20) * AIRBNB_TAX_FACTOR),
-            priceBooking: Math.round(priceRaw * (multipliers.booking || 1.35) * TAX_FACTOR * 0.90),
+            priceAirbnb:  Math.round(priceRaw * (multipliers.airbnb || OTA_MULTIPLIERS.airbnb) * AIRBNB_TAX_FACTOR),
+            priceBooking: Math.round(priceRaw * (multipliers.booking || OTA_MULTIPLIERS.booking) * TAX_FACTOR * OTA_PROMO_FACTOR),
             priceGoogle:  Math.round(priceRaw * (multipliers.google || 1.4024745)),
-            priceExpedia: Math.round(priceRaw * (multipliers.expedia || 1.446)),
+            priceExpedia: Math.round(priceRaw * (multipliers.expedia || OTA_MULTIPLIERS.expedia) * OTA_PROMO_FACTOR),
           };
         });
 
@@ -415,12 +416,12 @@ export async function POST(req: Request) {
 
     if (typeof airbnb === 'number' || typeof booking === 'number' || typeof google === 'number' || typeof expedia === 'number') {
       const { data: currentOta } = await supabase.from('settings').select('value').eq('key', 'ota_multipliers').maybeSingle();
-      const current = currentOta?.value ? (typeof currentOta.value === 'string' ? JSON.parse(currentOta.value) : currentOta.value) : { airbnb: 1.20, booking: 1.35, google: 1.4024745, expedia: 1.446 };
+      const current = currentOta?.value ? (typeof currentOta.value === 'string' ? JSON.parse(currentOta.value) : currentOta.value) : { ...OTA_MULTIPLIERS };
       const updatedOta = {
-        airbnb: typeof airbnb === 'number' ? airbnb : (current.airbnb || 1.20),
-        booking: typeof booking === 'number' ? booking : (current.booking || 1.35),
+        airbnb: typeof airbnb === 'number' ? airbnb : (current.airbnb || OTA_MULTIPLIERS.airbnb),
+        booking: typeof booking === 'number' ? booking : (current.booking || OTA_MULTIPLIERS.booking),
         google: typeof google === 'number' ? google : (current.google || 1.4024745),
-        expedia: typeof expedia === 'number' ? expedia : (current.expedia || 1.446),
+        expedia: typeof expedia === 'number' ? expedia : (current.expedia || OTA_MULTIPLIERS.expedia),
       };
       const { error } = await supabase
         .from('settings')
