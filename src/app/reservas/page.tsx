@@ -390,6 +390,8 @@ function ReservasListInner() {
   const [portalLanguage, setPortalLanguage] = useState('es');
   const [portalMuteNotifications, setPortalMuteNotifications] = useState(false);
   const [waLogs, setWaLogs] = useState<any[]>([]);
+  const [waOtaLogs, setWaOtaLogs] = useState<any[]>([]);
+  const [waExcludedContact, setWaExcludedContact] = useState<{ excluded: boolean; name: string; source: 'personal' | 'employee' | 'admin' } | null>(null);
   const [waLogsLoading, setWaLogsLoading] = useState(false);
   const [waLogsError, setWaLogsError] = useState<string | null>(null);
   const [isEditingNotes, setIsEditingNotes] = useState(false);
@@ -416,6 +418,8 @@ function ReservasListInner() {
   const fetchWaLogs = useCallback(async (resObj: any) => {
     if (!resObj || !resObj.id || resObj.id === 'walkin' || resObj.status === 'black') {
       setWaLogs([]);
+      setWaOtaLogs([]);
+      setWaExcludedContact(null);
       setWaLogsError(null);
       return;
     }
@@ -436,9 +440,13 @@ function ReservasListInner() {
         throw new Error(json.error || 'No se pudo cargar el historial de WhatsApp');
       }
       setWaLogs(Array.isArray(json.logs) ? json.logs : []);
+      setWaOtaLogs(Array.isArray(json.otaLogs) ? json.otaLogs : []);
+      setWaExcludedContact(json.excludedContact?.excluded ? json.excludedContact : null);
     } catch (err: any) {
       setWaLogsError(err?.message || 'Error cargando envíos de WhatsApp');
       setWaLogs([]);
+      setWaOtaLogs([]);
+      setWaExcludedContact(null);
     } finally {
       setWaLogsLoading(false);
     }
@@ -652,6 +660,8 @@ function ReservasListInner() {
 
       setPortalMuteNotifications(false);
       setWaLogs([]);
+      setWaOtaLogs([]);
+      setWaExcludedContact(null);
       setWaLogsError(null);
     }
   }, [selectedRes, fetchWaLogs]);
@@ -5486,20 +5496,28 @@ function ReservasListInner() {
                               waDigits = (portalLanguage === 'en' || selectedRes.guest_country === 'US' || selectedRes.country === 'US' || String(rawPhone).startsWith('+1')) ? '1' + waDigits : '52' + waDigits;
                             }
                             return (rawPhone && !isDummy) ? (
-                              <a 
-                                href={`https://wa.me/${waDigits}`} 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                className="text-[13px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1.5 cursor-pointer mt-0.5 w-fit"
-                              >
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                <span>{rawPhone}</span>
-                                <svg className="w-2.5 h-2.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                                  <polyline points="15 3 21 3 21 9"></polyline>
-                                  <line x1="10" y1="14" x2="21" y2="3"></line>
-                                </svg>
-                              </a>
+                              <div className="space-y-1">
+                                <a 
+                                  href={`https://wa.me/${waDigits}`} 
+                                  target="_blank" 
+                                  rel="noopener noreferrer"
+                                  className="text-[13px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1.5 cursor-pointer mt-0.5 w-fit"
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${waExcludedContact?.excluded ? 'bg-rose-500' : 'bg-emerald-500 animate-pulse'}`} />
+                                  <span>{rawPhone}</span>
+                                  <svg className="w-2.5 h-2.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                                    <polyline points="15 3 21 3 21 9"></polyline>
+                                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                                  </svg>
+                                </a>
+                                {waExcludedContact?.excluded && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">
+                                    <AlertTriangle size={10} className="shrink-0" />
+                                    <span>WhatsApp bloqueado · Excluido (&quot;{waExcludedContact.name}&quot;)</span>
+                                  </span>
+                                )}
+                              </div>
                             ) : (
                               <p className="text-[13px] font-medium text-zinc-500 mt-0.5">Sin teléfono</p>
                             );
@@ -6265,6 +6283,30 @@ function ReservasListInner() {
                         </button>
                       </div>
 
+                      {waExcludedContact?.excluded && (() => {
+                        const srcLabel = waExcludedContact.source === 'employee'
+                          ? 'Empleados'
+                          : waExcludedContact.source === 'admin'
+                          ? 'Teléfono de Administración'
+                          : 'Contactos Excluidos';
+                        return (
+                          <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-left flex items-start gap-2.5">
+                            <AlertTriangle size={15} className="text-rose-600 shrink-0 mt-0.5" />
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="text-[11px] font-extrabold text-rose-800 leading-snug">
+                                WhatsApp automático bloqueado para este número
+                              </p>
+                              <p className="text-[10.5px] text-rose-700 leading-relaxed">
+                                Registrado en <strong>{srcLabel}</strong> como <strong>&quot;{waExcludedContact.name}&quot;</strong>. El sistema bloquea por seguridad todas las plantillas automáticas y de API hacia este teléfono.
+                                {waExcludedContact.source === 'personal' && (
+                                  <> Si es un huésped real, quítalo en <strong>Ajustes → Contactos</strong>.</>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       {waLogsLoading && waLogs.length === 0 ? (
                         <div className="py-3 flex items-center justify-center gap-2 text-xs text-zinc-400 font-medium">
                           <Loader2 size={14} className="animate-spin" />
@@ -6319,6 +6361,29 @@ function ReservasListInner() {
                               </div>
                             );
                           })}
+                        </div>
+                      )}
+
+                      {waOtaLogs.length > 0 && (
+                        <div className="pt-2 border-t border-zinc-100 space-y-2 text-left">
+                          <span className="text-[10px] font-black text-blue-600 uppercase tracking-widest flex items-center gap-1.5">
+                            <MessageCircle size={12} className="text-blue-600" />
+                            Enviados al chat de {waOtaLogs[0]?.channel || 'OTA'}
+                          </span>
+                          <div className="space-y-1.5">
+                            {waOtaLogs.map((oLog: any) => (
+                              <div key={oLog.id} className="bg-blue-50/50 border border-blue-100 rounded-xl px-3 py-2 flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-[11.5px] font-bold text-zinc-800 leading-snug truncate">{oLog.label}</p>
+                                  <p className="text-[10px] text-zinc-500 font-medium">{formatWaDateTime(oLog.created_at)}</p>
+                                </div>
+                                <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold bg-blue-50 text-blue-700 border-blue-200">
+                                  <Check size={11} className="text-blue-600" />
+                                  Enviado OTA
+                                </span>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
 
@@ -7158,6 +7223,14 @@ function ReservasListInner() {
                       </div>
 
                       {/* Selector de Plantilla (Plantillas oficiales de Meta WhatsApp) */}
+                      {waExcludedContact?.excluded && (
+                        <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[10.5px] text-amber-800 font-semibold flex items-start gap-2 text-left">
+                          <AlertTriangle size={14} className="text-amber-600 shrink-0 mt-0.5" />
+                          <span>
+                            Teléfono en lista excluida (<strong>&quot;{waExcludedContact.name}&quot;</strong>): el botón verde de API automática está bloqueado. Usa <strong>&quot;Copiar y Enviar Manual&quot;</strong> si deseas escribirle manualmente.
+                          </span>
+                        </div>
+                      )}
                       <div className="space-y-1.5">
                         <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest block">
                           {portalLanguage === 'en' ? 'Select Template' : 'Seleccionar Plantilla Oficial'}

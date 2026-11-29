@@ -4,6 +4,8 @@ import {
   findConversationsByPhone,
   WHATSAPP_STATUS_RANK,
 } from '@/lib/whatsapp';
+import { isExcludedPersonalContact } from '@/lib/personal-contacts';
+import { isTesterPhone } from '@/lib/test-phones';
 import { normalizePhone } from '@/lib/phone';
 
 export const dynamic = 'force-dynamic';
@@ -224,9 +226,69 @@ export async function GET(req: NextRequest) {
       };
     });
 
+    // Consultar también envíos realizados al chat oficial de la OTA (Booking.com / Airbnb / Expedia)
+    let otaLogs: Array<{ id: string; booking_id: string; channel: string; template_type: string; label: string; created_at: string }> = [];
+    if (bookingIds.length > 0) {
+      try {
+        const { data: otaData } = await supabase
+          .from('ota_messages_log')
+          .select('id, booking_id, channel, template_type, status, created_at')
+          .in('booking_id', bookingIds)
+          .eq('status', 'sent')
+          .order('created_at', { ascending: false })
+          .limit(40);
+
+        for (const row of (otaData || []) as any[]) {
+          const tplType = String(row.template_type || '');
+          const createdAt = String(row.created_at || '');
+          const rowMs = Date.parse(createdAt) || 0;
+          // Colapsar envíos del mismo tipo en grupo dentro de 2 minutos
+          const alreadyGrouped = otaLogs.some(prev => {
+            if (prev.template_type !== tplType) return false;
+            const prevMs = Date.parse(prev.created_at) || 0;
+            return Math.abs(prevMs - rowMs) <= 120_000;
+          });
+          if (!alreadyGrouped) {
+            otaLogs.push({
+              id: String(row.id),
+              booking_id: String(row.booking_id || ''),
+              channel: String(row.channel || 'OTA'),
+              template_type: tplType,
+              label: TEMPLATE_LABELS[tplType] || tplType,
+              created_at: createdAt,
+            });
+          }
+        }
+      } catch (otaErr) {
+        console.warn('[WhatsApp Logs API] Error consultando ota_messages_log:', otaErr);
+      }
+    }
+
+    // Verificar si el teléfono pertenece a la lista de Contactos Excluidos / Empleados / Admin
+    let excludedContact: { excluded: boolean; name: string; source: 'personal' | 'employee' | 'admin' } | null = null;
+    if (lookupPhone && lookupPhone !== 'desconocido') {
+      try {
+        const exCheck = await isExcludedPersonalContact(lookupPhone);
+        if (exCheck.isExcluded && !isTesterPhone(lookupPhone)) {
+          const rawSource = exCheck.contact?.source;
+          const safeSource: 'personal' | 'employee' | 'admin' =
+            rawSource === 'employee' || rawSource === 'admin' ? rawSource : 'personal';
+          excludedContact = {
+            excluded: true,
+            name: exCheck.contact?.name || 'Contacto Excluido',
+            source: safeSource,
+          };
+        }
+      } catch (exErr) {
+        console.warn('[WhatsApp Logs API] Error verificando exclusión:', exErr);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       logs: enrichedLogs,
+      otaLogs,
+      excludedContact,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Error interno consultando logs';
