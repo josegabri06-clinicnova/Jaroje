@@ -807,7 +807,11 @@ export async function sendWhatsAppTemplate(
               'seguimiento_satisfaccion': ['seguimiento_satisfaccion', 'seguimiento_satisfaccion_v2'],
               'seguimiento_satisfaccion_v2': ['seguimiento_satisfaccion', 'seguimiento_satisfaccion_v2'],
             };
-            const checkedVariants = templateVariantsMap[templateName] || [templateName];
+            const baseName = templateName.replace(/_v2$/, '');
+            const checkedVariants = [
+              ...(templateVariantsMap[templateName] || [templateName]),
+              `omitido_multi_habitacion_${baseName}`,
+            ];
 
             const { data: existingBookingLog } = await supabase
               .from('whatsapp_logs')

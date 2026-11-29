@@ -3748,23 +3748,6 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
             dni_image: finalDniUrl || undefined
           });
 
-          // Enviar plantilla de bienvenida de WhatsApp en segundo plano
-          const walkinPhone = selectedReserva.phone || selectedReserva.mobile || selectedReserva.guest_phone || (selectedReserva as any).guestPhone || '';
-          fetch('/api/whatsapp/send-template', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              template: 'bienvenida_checkin',
-              booking: {
-                ...selectedReserva,
-                id: beds24AssignedId,
-                guest_name: selectedReserva.guest_name || 'Huésped',
-                phone: walkinPhone,
-                is_checked_in: true
-              }
-            })
-          }).catch(err => console.error("Error al enviar WhatsApp bienvenida_checkin walk-in:", err));
-
           if (emp) {
             await fetch('/api/employee-logs', {
               method: 'POST',
@@ -3780,6 +3763,26 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               })
             });
           }
+        }
+
+        // Enviar plantilla de bienvenida de WhatsApp una sola vez para todo el grupo Walk-In
+        if (bookedBeds24Ids.length > 0) {
+          const walkinPhone = selectedReserva.phone || selectedReserva.mobile || selectedReserva.guest_phone || (selectedReserva as any).guestPhone || '';
+          fetch('/api/whatsapp/send-template', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              template: 'bienvenida_checkin',
+              booking: {
+                ...selectedReserva,
+                id: bookedBeds24Ids[0],
+                guest_name: selectedReserva.guest_name || 'Huésped',
+                phone: walkinPhone,
+                is_checked_in: true,
+                group_members: bookedBeds24Ids.map(id => ({ id }))
+              }
+            })
+          }).catch(err => console.error("Error al enviar WhatsApp bienvenida_checkin walk-in:", err));
         }
 
         setReservas(prev => [...prev, ...bookedReservas]);
@@ -4195,7 +4198,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                   id: r.id,
                   guest_name: r.guest_name || 'Huésped',
                   phone: rawMemberPhone,
-                  is_checked_in: true
+                  is_checked_in: true,
+                  group_members: groupBookings.map((m: any) => ({ id: m.id }))
                 }
               })
             }).catch(err => console.error(`Error al enviar WhatsApp bienvenida_checkin a ${r.guest_name}:`, err));

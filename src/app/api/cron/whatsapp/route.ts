@@ -306,7 +306,8 @@ export async function GET(req: Request) {
       const bIdStr = String(bId || '').trim();
       const phoneDigits = String(phone || '').replace(/\D/g, '').slice(-10);
 
-      const variants = [tmpl, `${tmpl}_v2`, tmpl.replace(/_v2$/, '')];
+      const baseTmpl = tmpl.replace(/_v2$/, '');
+      const variants = [tmpl, `${baseTmpl}_v2`, baseTmpl, `omitido_multi_habitacion_${baseTmpl}`];
       for (const t of variants) {
         if (bIdStr && sentBookingSet.has(`${bIdStr}_${t}`)) return true;
         if (phoneDigits && phoneDigits.length >= 7 && sentPhoneSet.has(`${phoneDigits}_${t}`)) return true;
@@ -458,8 +459,14 @@ export async function GET(req: Request) {
           if (logKey === 'bienvenida_checkin' && stayInStr && stayInStr < yesterdayStr) return false; // la bienvenida solo al llegar
           return true;
         };
+        const groupSiblings = allBookings.filter(b => areBookingsInSameGroup(booking, b));
+        const isTemplateSentToGroup = (logKey: string): boolean => {
+          if (isTemplateAlreadySent(bookingIdStr, guestPhone, logKey)) return true;
+          return groupSiblings.some(sib => isTemplateAlreadySent(String(sib.id), undefined, logKey));
+        };
+
         const shouldDispatch = (logKey: string): boolean => {
-          if (!isTemplateAlreadySent(bookingIdStr, guestPhone, logKey)) return true;
+          if (guestPhone && !isTemplateSentToGroup(logKey)) return true;
           return otaCanSend(logKey);
         };
 
@@ -472,7 +479,7 @@ export async function GET(req: Request) {
           logTemplateKey?: string
         ) => {
           const logKey = logTemplateKey || templateName;
-          if (guestPhone && !isTemplateAlreadySent(bookingIdStr, guestPhone, logKey)) {
+          if (guestPhone && !isTemplateSentToGroup(logKey)) {
             const res = await waSender();
             if (res.success) {
               // sendWhatsAppTemplate ya registra/actualiza whatsapp_logs con templateName.
@@ -719,10 +726,10 @@ export async function GET(req: Request) {
         );
 
         if (shouldEvaluateInitial && guestPhone) {
-            const hasInitialMessage = isTemplateAlreadySent(bookingIdStr, guestPhone, 'solicitud_recibida') || 
-                                      isTemplateAlreadySent(bookingIdStr, guestPhone, 'reservacion_confirmada') ||
-                                      isTemplateAlreadySent(bookingIdStr, guestPhone, 'bienvenida_checkin') ||
-                                      isTemplateAlreadySent(bookingIdStr, guestPhone, 'omitido_multi_habitacion');
+            const hasInitialMessage = isTemplateSentToGroup('solicitud_recibida') ||
+                                      isTemplateSentToGroup('reservacion_confirmada') ||
+                                      isTemplateSentToGroup('bienvenida_checkin') ||
+                                      isTemplateSentToGroup('omitido_multi_habitacion');
 
             if (!hasInitialMessage) {
               // Bloquear inmediatamente en memoria antes del await para prevenir tormentas de reintentos concurrentes
@@ -813,7 +820,11 @@ export async function GET(req: Request) {
         }
 
         // --- MENSAJE 6: Bienvenidos a Condominios Jaroje (Automático en Check-In) ---
-        if (booking.checked_in || booking.status === 'checked_in') {
+        // Solo en ventana de llegada (check-in hoy, o ayer si aún no es día de salida); nunca el día de check-out ni días después.
+        const isWelcomeWindow =
+          (!cleanCheckIn || cleanCheckIn >= yesterdayStr) &&
+          (!cleanCheckOut || cleanCheckOut > todayStr || cleanCheckIn === todayStr);
+        if ((booking.checked_in || booking.status === 'checked_in') && isWelcomeWindow) {
           if (shouldDispatch('bienvenida_checkin')) {
             await dispatchTemplate('bienvenida_checkin', () => sendTemplate6_BienvenidaCheckin(booking), 'Mensaje 6 (Bienvenida Check-In)');
           }
@@ -856,11 +867,11 @@ export async function GET(req: Request) {
         // --- MENSAJE 10: ¡Nos encantará recibirte nuevamente! (5 y 10 meses posteriores al Check-In) ---
         if (currentHour >= 10 && currentHour < 14) {
           if (cleanCheckIn === fiveMonthsAgoCheckinStr) {
-            if (!isTemplateAlreadySent(bookingIdStr, guestPhone, 'recibimiento_nuevamente_5m')) {
+            if (!isTemplateSentToGroup('recibimiento_nuevamente_5m')) {
               await dispatchTemplate('recibimiento_nuevamente', () => sendTemplate10_RecibimientoNuevamente(booking), 'Mensaje 10 (Fidelización 5 meses)', 'recibimiento_nuevamente_5m');
             }
           } else if (cleanCheckIn === tenMonthsAgoCheckinStr) {
-            if (!isTemplateAlreadySent(bookingIdStr, guestPhone, 'recibimiento_nuevamente_10m')) {
+            if (!isTemplateSentToGroup('recibimiento_nuevamente_10m')) {
               await dispatchTemplate('recibimiento_nuevamente', () => sendTemplate10_RecibimientoNuevamente(booking), 'Mensaje 10 (Fidelización 10 meses)', 'recibimiento_nuevamente_10m');
             }
           }

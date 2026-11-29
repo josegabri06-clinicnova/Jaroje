@@ -1518,7 +1518,8 @@ function ReservasListInner() {
                 id: room.id || selectedRes?.id,
                 guest_name: room.guest_name || selectedRes?.guest_name || 'Huésped',
                 phone: rawPhone,
-                is_checked_in: true
+                is_checked_in: true,
+                group_members: selectedCheckInBookings.map((m: any) => ({ id: m.id || selectedRes?.id })).filter((m: any) => m.id)
               }
             })
           }).catch(err => console.error("Error al enviar WhatsApp bienvenida_checkin:", err));

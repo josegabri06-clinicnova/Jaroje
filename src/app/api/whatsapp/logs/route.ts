@@ -115,9 +115,10 @@ export async function GET(req: NextRequest) {
           { status: 500 }
         );
       }
-      rawLogs = ((data || []) as WhatsAppLogRow[]).filter(
-        r => !SKIPPED_INTERNAL_MARKERS.has(String(r.template_name || ''))
-      );
+      rawLogs = ((data || []) as WhatsAppLogRow[]).filter(r => {
+        const tpl = String(r.template_name || '');
+        return !SKIPPED_INTERNAL_MARKERS.has(tpl) && !tpl.startsWith('omitido_multi_habitacion');
+      });
     }
 
     // Colapsar dobles registros históricos del mismo envío (< 20s entre sí)

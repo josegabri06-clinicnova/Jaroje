@@ -287,6 +287,16 @@ export async function POST(req: Request) {
           } else {
             await supabase.from('beds24_reservations').upsert({ id: mId, is_acknowledged: true });
           }
+        } else if (template === 'bienvenida_checkin' && !res.data?.deduplicated) {
+          if (mId !== String(activeBooking.id)) {
+            await supabase.from('whatsapp_logs').insert([{
+              reservation_id: mId,
+              template_name: 'omitido_multi_habitacion_bienvenida_checkin',
+              phone: activeBooking.phone || booking.phone || booking.mobile || booking.guest_phone || '',
+              sent_at: new Date().toISOString(),
+              status: 'sent'
+            }]);
+          }
         } else if (template === 'ultimo_aviso') {
           if (mIsLocal) {
             await supabase.from('local_reservas').update({ last_notice_sent: true, is_acknowledged: true }).eq('id', mId);
