@@ -2,12 +2,11 @@ import { writeRatesToMirror } from '@/lib/rates-mirror';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getBeds24Token, getSeason, getAllChildRoomIds } from '@/lib/beds24';
-import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR } from '@/lib/ota-multipliers';
+import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 
 export const dynamic = 'force-dynamic';
 
 const TAX_FACTOR = 1.19;
-const AIRBNB_TAX_FACTOR = 1.21; // 21% IVA para Airbnb
 
 // Cache en memoria para evitar saturar el rate limit de Beds24 en peticiones recurrentes
 let _cachedPricesResponse: any = null;
@@ -88,6 +87,7 @@ function fmtDate(iso: string) {
 }
 
 function buildTiers(
+  roomId: string,
   baseRaw: number,
   fallbackTiers: { minStay: number; maxStay: number; offsetPct: number; name: string }[],
   multipliers: { airbnb: number; booking: number; google?: number; expedia?: number }
@@ -103,7 +103,7 @@ function buildTiers(
       offsetPct: ft.offsetPct,
       priceRaw:     Math.round(tierRaw * 100) / 100,
       priceDirecto: tierRaw > 0 ? Math.round(tierRaw * TAX_FACTOR) : 0,
-      priceAirbnb:  tierRaw > 0 ? Math.round(tierRaw * (multipliers.airbnb || OTA_MULTIPLIERS.airbnb) * AIRBNB_TAX_FACTOR) : 0,
+      priceAirbnb:  tierRaw > 0 ? Math.round(tierRaw * (multipliers.airbnb || OTA_MULTIPLIERS.airbnb) * airbnbTaxFor(roomId)) : 0,
       priceBooking: tierRaw > 0 ? Math.round(tierRaw * (multipliers.booking || OTA_MULTIPLIERS.booking) * TAX_FACTOR * OTA_PROMO_FACTOR) : 0,
       priceGoogle:  tierRaw > 0 ? Math.round(tierRaw * multGoogle) : 0,
       priceExpedia: tierRaw > 0 ? Math.round(tierRaw * (multipliers.expedia || OTA_MULTIPLIERS.expedia) * OTA_PROMO_FACTOR) : 0,
@@ -241,7 +241,7 @@ export async function GET() {
           name: room.name,
           icon: room.icon,
           seasonBlocks: [],
-          tiers: buildTiers(0, fallbackTiers, multipliers),
+          tiers: buildTiers(room.id, 0, fallbackTiers, multipliers),
           losSource,
           hasCalendarData: false,
         };
@@ -265,7 +265,7 @@ export async function GET() {
             badge: SEASON_BADGE[season] || 'zinc',
             priceRaw,
             priceDirecto: Math.round(priceRaw * TAX_FACTOR),
-            priceAirbnb:  Math.round(priceRaw * (multipliers.airbnb || OTA_MULTIPLIERS.airbnb) * AIRBNB_TAX_FACTOR),
+            priceAirbnb:  Math.round(priceRaw * (multipliers.airbnb || OTA_MULTIPLIERS.airbnb) * airbnbTaxFor(room.id)),
             priceBooking: Math.round(priceRaw * (multipliers.booking || OTA_MULTIPLIERS.booking) * TAX_FACTOR * OTA_PROMO_FACTOR),
             priceGoogle:  Math.round(priceRaw * (multipliers.google || 1.4024745)),
             priceExpedia: Math.round(priceRaw * (multipliers.expedia || OTA_MULTIPLIERS.expedia) * OTA_PROMO_FACTOR),
@@ -274,7 +274,7 @@ export async function GET() {
 
       // LOS tiers calculados sobre el primer bloque (como referencia)
       const firstPrice = seasonBlocks[0]?.priceRaw ?? 0;
-      const tiers = buildTiers(firstPrice, fallbackTiers, multipliers);
+      const tiers = buildTiers(room.id, firstPrice, fallbackTiers, multipliers);
 
       return {
         id: room.id,

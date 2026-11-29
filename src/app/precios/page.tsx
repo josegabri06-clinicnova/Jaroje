@@ -11,6 +11,7 @@ import {
   priceDirectoOf, priceAirbnbOf, priceBookingOf, priceGoogleOf, priceExpediaOf,
   formulaDirecto, formulaAirbnb, formulaBooking, formulaGoogle, formulaExpedia, asBaseFormula,
 } from '@/lib/ota-display-prices';
+import { DOUBLE_ROOM_ID } from '@/lib/ota-multipliers';
 
 const fmtDate = (isoStr: string) => {
   if (!isoStr) return '';
@@ -197,7 +198,7 @@ export default function PreciosPage() {
     }
 
     const precioDirecto = priceDirectoOf(newPriceRaw).toLocaleString('es-MX');
-    const precioAirbnb  = priceAirbnbOf(newPriceRaw).toLocaleString('es-MX');
+    const precioAirbnb  = priceAirbnbOf(newPriceRaw, params.roomId).toLocaleString('es-MX');
     const precioBooking = priceBookingOf(newPriceRaw).toLocaleString('es-MX');
     const precioGoogle  = priceGoogleOf(newPriceRaw).toLocaleString('es-MX');
     const precioExpedia = priceExpediaOf(newPriceRaw).toLocaleString('es-MX');
@@ -210,7 +211,7 @@ export default function PreciosPage() {
       `Nuevo precio base para toda la temporada: $${newPriceRaw.toLocaleString('es-MX')} (sin impuestos)\n\n` +
       `Los huéspedes verán (1-6 noches):\n` +
       `  · Directo:    $${precioDirecto} (${formulaDirecto()})\n` +
-      `  · Airbnb:     $${precioAirbnb} (${formulaAirbnb()})\n` +
+      `  · Airbnb:     $${precioAirbnb} (${formulaAirbnb(params.roomId)})\n` +
       `  · Booking:    $${precioBooking} (${formulaBooking()})\n` +
       `  · Google Ads: $${precioGoogle} (${formulaGoogle()})\n` +
       `  · Expedia:    $${precioExpedia} (${formulaExpedia()})\n\n` +
@@ -261,7 +262,7 @@ export default function PreciosPage() {
               ...b,
               priceRaw: newPriceRaw,
               priceDirecto: priceDirectoOf(newPriceRaw),
-              priceAirbnb: priceAirbnbOf(newPriceRaw),
+              priceAirbnb: priceAirbnbOf(newPriceRaw, params.roomId),
               priceBooking: priceBookingOf(newPriceRaw),
               priceGoogle: priceGoogleOf(newPriceRaw),
               priceExpedia: priceExpediaOf(newPriceRaw),
@@ -349,7 +350,7 @@ export default function PreciosPage() {
                 ...b,
                 priceRaw: newPriceRaw,
                 priceDirecto: priceDirectoOf(newPriceRaw),
-                priceAirbnb: priceAirbnbOf(newPriceRaw),
+                priceAirbnb: priceAirbnbOf(newPriceRaw, room.id),
                 priceBooking: priceBookingOf(newPriceRaw),
                 priceGoogle: priceGoogleOf(newPriceRaw),
                 priceExpedia: priceExpediaOf(newPriceRaw),
@@ -567,7 +568,12 @@ export default function PreciosPage() {
 
   // El input ahora es Precio Base (sin impuestos)
   const tdPriceRaw = evaluatedPrice ? Math.round(evaluatedPrice * 100) / 100 : 0;
-  const tdPriceAirbnb = tdPriceRaw > 0 ? priceAirbnbOf(tdPriceRaw) : 0;
+  // Airbnb cambia de impuesto según la habitación: un precio por cada impuesto presente en la selección (doble primero)
+  const tdAirbnbRooms = [
+    ...(tdSelectedRooms.includes(DOUBLE_ROOM_ID) ? [{ id: DOUBLE_ROOM_ID, label: 'Doble' }] : []),
+    ...tdSelectedRooms.filter(id => id !== DOUBLE_ROOM_ID).slice(0, 1).map(id => ({ id, label: 'Resto' })),
+  ];
+  if (tdAirbnbRooms.length === 0) tdAirbnbRooms.push({ id: DOUBLE_ROOM_ID, label: 'Doble' });
   const tdPriceBooking = tdPriceRaw > 0 ? priceBookingOf(tdPriceRaw) : 0;
   const tdPriceGoogle = tdPriceRaw > 0 ? priceGoogleOf(tdPriceRaw) : 0;
   const tdPriceExpedia = tdPriceRaw > 0 ? priceExpediaOf(tdPriceRaw) : 0;
@@ -815,7 +821,7 @@ export default function PreciosPage() {
                     </div>
                     <div className="bg-pink-900/40 rounded-xl p-2.5 text-center border border-pink-800/30">
                       <span className="text-[9px] text-pink-300 font-bold uppercase tracking-wide block mb-1">🏠 Airbnb</span>
-                      <span className="text-[14px] font-black text-white">${tdPriceAirbnb.toLocaleString('es-MX')}</span>
+                      <span className="text-[14px] font-black text-white">{tdAirbnbRooms.map(r => `${tdAirbnbRooms.length > 1 ? `${r.label} ` : ''}$${priceAirbnbOf(tdPriceRaw, r.id).toLocaleString('es-MX')}`).join(' · ')}</span>
                     </div>
                     <div className="bg-blue-900/40 rounded-xl p-2.5 text-center border border-blue-800/30">
                       <span className="text-[9px] text-blue-300 font-bold uppercase tracking-wide block mb-1">🌐 Booking.com</span>
@@ -831,7 +837,7 @@ export default function PreciosPage() {
                     </div>
                   </div>
                   <p className="text-[9.5px] text-zinc-500 italic">
-                    Airbnb ({formulaAirbnb()}) · Booking ({formulaBooking()}) · Google ({formulaGoogle()}) · Expedia ({formulaExpedia()}) · impuestos incluidos
+                    Airbnb ({tdAirbnbRooms.map(r => `${r.label}: ${formulaAirbnb(r.id)}`).join(' | ')}) · Booking ({formulaBooking()}) · Google ({formulaGoogle()}) · Expedia ({formulaExpedia()}) · impuestos incluidos
                   </p>
                 </div>
               )}
@@ -1127,7 +1133,8 @@ export default function PreciosPage() {
             <span className="text-[10px] font-black text-zinc-400 uppercase tracking-widest">Fórmulas de Cálculo:</span>
             <div className="flex items-center gap-2 flex-wrap text-[11px] font-bold">
               <span className="px-2.5 py-1.5 bg-blue-950/80 border border-blue-800/40 text-blue-300 rounded-lg">Directo: {asBaseFormula(formulaDirecto())}</span>
-              <span className="px-2.5 py-1.5 bg-rose-950/80 border border-rose-800/40 text-rose-300 rounded-lg">Airbnb: {asBaseFormula(formulaAirbnb())}</span>
+              <span className="px-2.5 py-1.5 bg-rose-950/80 border border-rose-800/40 text-rose-300 rounded-lg">Airbnb Doble: {asBaseFormula(formulaAirbnb(DOUBLE_ROOM_ID))}</span>
+              <span className="px-2.5 py-1.5 bg-rose-950/80 border border-rose-800/40 text-rose-300 rounded-lg">Airbnb resto: {asBaseFormula(formulaAirbnb(''))}</span>
               <span className="px-2.5 py-1.5 bg-sky-950/80 border border-sky-800/40 text-sky-300 rounded-lg">Booking: {asBaseFormula(formulaBooking())}</span>
               <span className="px-2.5 py-1.5 bg-emerald-950/80 border border-emerald-800/40 text-emerald-300 rounded-lg">Google Ads: {asBaseFormula(formulaGoogle())}</span>
               <span className="px-2.5 py-1.5 bg-amber-950/80 border border-amber-800/40 text-amber-300 rounded-lg">Expedia: {asBaseFormula(formulaExpedia())}</span>
@@ -1269,7 +1276,7 @@ export default function PreciosPage() {
 
                               // Previews de precios calculados
                               const pDirecto = currentPriceNum > 0 ? priceDirectoOf(currentPriceNum) : 0;
-                              const pAirbnb  = currentPriceNum > 0 ? priceAirbnbOf(currentPriceNum) : 0;
+                              const pAirbnb  = currentPriceNum > 0 ? priceAirbnbOf(currentPriceNum, room.id) : 0;
                               const pBooking = currentPriceNum > 0 ? priceBookingOf(currentPriceNum) : 0;
                               const pGoogle  = currentPriceNum > 0 ? priceGoogleOf(currentPriceNum) : 0;
                               const pExpedia = currentPriceNum > 0 ? priceExpediaOf(currentPriceNum) : 0;
@@ -1316,7 +1323,7 @@ export default function PreciosPage() {
 
                                     {/* Airbnb */}
                                     <div className="flex flex-col pl-1">
-                                      <span className="text-[9px] font-bold text-rose-500 uppercase tracking-wider">Airbnb ({formulaAirbnb()})</span>
+                                      <span className="text-[9px] font-bold text-rose-500 uppercase tracking-wider">Airbnb ({formulaAirbnb(room.id)})</span>
                                       <span className="text-[12px] font-black text-rose-600 mt-1">${pAirbnb > 0 ? pAirbnb.toLocaleString('es-MX') : '—'}</span>
                                     </div>
 
@@ -1436,7 +1443,7 @@ export default function PreciosPage() {
                                 <span className="truncate">{stayLabel}</span>
                               </div>
                               <span className="text-right">{tier.priceRaw > 0 ? `$${priceDirectoOf(tier.priceRaw).toLocaleString('es-MX')}` : '—'}</span>
-                              <span className={`text-right ${isBase ? 'text-rose-600 font-extrabold' : 'text-rose-450'}`}>{tier.priceRaw > 0 ? `$${priceAirbnbOf(tier.priceRaw).toLocaleString('es-MX')}` : '—'}</span>
+                              <span className={`text-right ${isBase ? 'text-rose-600 font-extrabold' : 'text-rose-450'}`}>{tier.priceRaw > 0 ? `$${priceAirbnbOf(tier.priceRaw, room.id).toLocaleString('es-MX')}` : '—'}</span>
                               <span className={`text-right ${isBase ? 'text-sky-600 font-extrabold' : 'text-sky-450'}`}>{tier.priceRaw > 0 ? `$${priceBookingOf(tier.priceRaw).toLocaleString('es-MX')}` : '—'}</span>
                             </div>
                           );

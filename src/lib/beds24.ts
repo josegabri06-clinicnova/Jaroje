@@ -3,7 +3,7 @@ import { normalizePhone } from '@/lib/phone';
 import { maskPhone } from '@/lib/log-mask';
 import { trackBeds24, beds24FetchTracked } from '@/lib/beds24-credits';
 import { mapBeds24Status } from '@/lib/beds24-status';
-import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR } from '@/lib/ota-multipliers';
+import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 
 // ─── SERVICIO CENTRALIZADO DE BEDS24 JAROJE ─────────────────────────────────────
 // Fuente de verdad para reservas del Hotel Condominios Jaroje.
@@ -1206,7 +1206,9 @@ export async function checkIfOtaIsAlreadyAdjusted(
     let expectedPrice = calculatedTotal;
     const channelLower = channel.toLowerCase();
     if (channelLower.includes('airbnb')) {
-      expectedPrice = Math.round((calculatedTotal / 1.19) * 1.21 * (otaMultipliers.airbnb || OTA_MULTIPLIERS.airbnb));
+      const airbnbRoom = getBeds24RoomIdAndUnit(cleanRoomNum);
+      const airbnbTax = airbnbTaxFor(airbnbRoom ? getParentMapping(airbnbRoom.roomId, airbnbRoom.unitId).roomId : '');
+      expectedPrice = Math.round((calculatedTotal / 1.19) * airbnbTax * (otaMultipliers.airbnb || OTA_MULTIPLIERS.airbnb));
     } else if (channelLower.includes('booking')) {
       expectedPrice = Math.round(calculatedTotal * (otaMultipliers.booking || OTA_MULTIPLIERS.booking) * OTA_PROMO_FACTOR);
     } else if (channelLower.includes('google')) {
@@ -2641,9 +2643,10 @@ export function getDirectStayBreakdown(
   const isGoogleChannel = channelLower.includes('google');
   const isExpediaChannel = channelLower.includes('expedia');
 
+  const airbnbTax = airbnbTaxFor(parentRoom.roomId);
   let finalTotal = totalDirect;
   if (isAirbnbChannel) {
-    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.airbnb || OTA_MULTIPLIERS.airbnb) * 1.21);
+    finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.airbnb || OTA_MULTIPLIERS.airbnb) * airbnbTax);
   } else if (isBookingChannel) {
     finalTotal = Math.round(subtotalBaseStay * (otaMultipliers.booking || OTA_MULTIPLIERS.booking) * 1.19 * OTA_PROMO_FACTOR);
   } else if (isGoogleChannel) {
@@ -2656,7 +2659,7 @@ export function getDirectStayBreakdown(
 
   let summaryFormula = `${nights} ${nights === 1 ? 'noche' : 'noches'} × $${sampleTotalPerNight.toLocaleString('es-MX')} MXN`;
   if (isAirbnbChannel) {
-    summaryFormula += ` × ${channelMultiplier} (Airbnb * ${channelMultiplier} MUL * 1.21 TAX) = $${finalTotal.toLocaleString('es-MX')} MXN`;
+    summaryFormula += ` × ${channelMultiplier} (Airbnb * ${channelMultiplier} MUL * ${airbnbTax} TAX) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else if (isBookingChannel) {
     summaryFormula += ` × ${channelMultiplier} (Booking * ${channelMultiplier} MUL * 1.19 TAX - 10% Promoción) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else if (isGoogleChannel) {
