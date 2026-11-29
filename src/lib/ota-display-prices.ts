@@ -4,11 +4,10 @@
  * así que no pueden decir cosas distintas.
  */
 
-import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR } from './ota-multipliers';
+import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from './ota-multipliers';
 
 export const DIRECT_TAX = 1.19;
 export const AIRBNB_MUL = OTA_MULTIPLIERS.airbnb;
-export const AIRBNB_TAX = 1.21;
 export const BOOKING_MUL = OTA_MULTIPLIERS.booking;
 export const BOOKING_TAX = 1.19;
 export const GOOGLE_MUL = 1.5148;
@@ -17,7 +16,7 @@ export const PROMO_PCT = Math.round((1 - OTA_PROMO_FACTOR) * 100); // promoción
 const PROMO_FACTOR = OTA_PROMO_FACTOR;
 
 export const priceDirectoOf = (raw: number) => Math.round(raw * DIRECT_TAX);
-export const priceAirbnbOf = (raw: number) => Math.round(raw * AIRBNB_MUL * AIRBNB_TAX);
+export const priceAirbnbOf = (raw: number, roomId: string) => Math.round(raw * AIRBNB_MUL * airbnbTaxFor(roomId));
 export const priceBookingOf = (raw: number) => Math.round(raw * BOOKING_MUL * BOOKING_TAX * PROMO_FACTOR);
 export const priceGoogleOf = (raw: number) => Math.round(raw * GOOGLE_MUL);
 export const priceExpediaOf = (raw: number) => Math.round(raw * EXPEDIA_MUL * PROMO_FACTOR);
@@ -29,7 +28,7 @@ const fmt = (n: number) => {
 };
 
 export const formulaDirecto = () => `* ${fmt(DIRECT_TAX)} TAX`;
-export const formulaAirbnb = () => `* ${fmt(AIRBNB_MUL)} MUL * ${fmt(AIRBNB_TAX)} TAX`;
+export const formulaAirbnb = (roomId: string) => `* ${fmt(AIRBNB_MUL)} MUL * ${fmt(airbnbTaxFor(roomId))} TAX`;
 export const formulaBooking = () => `* ${fmt(BOOKING_MUL)} MUL * ${fmt(BOOKING_TAX)} TAX - ${PROMO_PCT}% Promoción`;
 export const formulaGoogle = () => `* ${fmt(GOOGLE_MUL)} MUL`;
 export const formulaExpedia = () => `* ${fmt(EXPEDIA_MUL)} MUL - ${PROMO_PCT}% Promoción`;
