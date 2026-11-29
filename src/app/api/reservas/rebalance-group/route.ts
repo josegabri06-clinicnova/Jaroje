@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getBeds24Token, clearBeds24Cache, areBookingsInSameGroup, isInvoicePayment } from '@/lib/beds24';
+import { getBeds24Token, clearBeds24Cache, areBookingsInSameGroup, isInvoicePayment, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal } from '@/lib/beds24';
+import { keepsOtaPrice } from '@/lib/channels';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 
 export const dynamic = 'force-dynamic';
@@ -109,24 +110,9 @@ async function performRebalance(bookingId: string) {
     totalPriceInGroup += Number(b.price || 0);
   });
 
-  let totalDepositInGroup = 0;
-  if (totalPaidFromInvoice > 0) {
-    totalDepositInGroup = totalPaidFromInvoice;
-  } else {
-    const nonZeroDeps = group.map((b: any) => Number(b.deposit || 0)).filter((d: number) => d > 0);
-    if (nonZeroDeps.length > 0) {
-      const firstDep = nonZeroDeps[0];
-      const allSame = nonZeroDeps.every((d: number) => d === firstDep);
-      const totalSumOfDeps = nonZeroDeps.reduce((sum: number, d: number) => sum + d, 0);
-      if (allSame && group.length > 1 && totalSumOfDeps > totalPriceInGroup) {
-        totalDepositInGroup = firstDep;
-      } else {
-        totalDepositInGroup = totalSumOfDeps;
-      }
-    }
-  }
-
-  totalDepositInGroup = Math.min(totalDepositInGroup, totalPriceInGroup);
+  const depositsInGroup = depositsInGroupTotal(group.map((b: { deposit?: unknown }) => Number(b.deposit || 0)), totalPriceInGroup);
+  const isOtaGroup = group.some((b: { referer?: string; apiSource?: string; channel?: string }) => keepsOtaPrice(`${b.referer || ''} ${b.apiSource || ''} ${b.channel || ''}`));
+  const totalDepositInGroup = Math.min(groupPaidTotal(totalPaidFromInvoice, depositsInGroup, isOtaGroup, group.some(hasAppAnticipo)), totalPriceInGroup);
 
   const results = [];
   for (const b of group) {

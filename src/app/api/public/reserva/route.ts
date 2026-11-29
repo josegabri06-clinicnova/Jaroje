@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { getBeds24Bookings, getBeds24BookingsForArrival, isWithinFullListingWindow, getBeds24Token, getUnitName, JAROJE_CATALOG, detectAndAdjustGroupGuests, clearBeds24Cache, areBookingsInSameGroup, isInvoicePayment, isDummyOrInvalidPhone } from '@/lib/beds24';
+import { getBeds24Bookings, getBeds24BookingsForArrival, isWithinFullListingWindow, getBeds24Token, getUnitName, JAROJE_CATALOG, detectAndAdjustGroupGuests, clearBeds24Cache, areBookingsInSameGroup, isInvoicePayment, isDummyOrInvalidPhone, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal } from '@/lib/beds24';
 import { normalizePhone, detectLanguageFromPhone } from '@/lib/whatsapp';
 import { isGuestAuthorized, grantGuestAccess, normalizeBookingId, guestFileRef, guestFileUrl, hasUsablePhone } from '@/lib/guest-auth';
 import { filesProxyUrl } from '@/lib/storage-files';
@@ -389,6 +389,7 @@ export async function GET(req: Request) {
             booking = {
               id: rawB.id,
               actualPaid: actualPaid,
+              hasAppAnticipo: hasAppAnticipo(rawB),
               rawDeposit: rawB.deposit !== undefined ? Number(rawB.deposit) : 0,
               guest_name: `${rawB.firstName || ''} ${rawB.lastName || ''}`.trim() || 'Huésped',
               room_name: resolvedRoomName,
@@ -493,24 +494,9 @@ export async function GET(req: Request) {
 
         // Calcular depósito del grupo Beds24 de forma segura
         const totalPaidFromInvoices = beds24GroupBookings.reduce((sum, b) => sum + (b.actualPaid || 0), 0);
-        let b24GroupDeposit = 0;
-        if (totalPaidFromInvoices > 0) {
-          b24GroupDeposit = totalPaidFromInvoices;
-        } else {
-          const nonZeroDeps = beds24GroupBookings.map(b => Number(b.rawDeposit || b.deposit || 0)).filter(d => d > 0);
-          if (nonZeroDeps.length > 0) {
-            const firstDep = nonZeroDeps[0];
-            const allSame = nonZeroDeps.every(d => d === firstDep);
-            const totalSumOfDeps = nonZeroDeps.reduce((sum, d) => sum + d, 0);
-            if (allSame && nonZeroDeps.length > 1 && totalSumOfDeps > b24GroupPrice) {
-              b24GroupDeposit = firstDep;
-            } else {
-              b24GroupDeposit = totalSumOfDeps;
-            }
-          }
-        }
-
-        b24GroupDeposit = Math.min(b24GroupDeposit, b24GroupPrice);
+        const depositsInGroup = depositsInGroupTotal(beds24GroupBookings.map(b => Number(b.rawDeposit || b.deposit || 0)), b24GroupPrice);
+        const isOtaGroup = /airbnb|booking\.com|expedia/i.test(String(booking.channel || ''));
+        const b24GroupDeposit = Math.min(groupPaidTotal(totalPaidFromInvoices, depositsInGroup, isOtaGroup, beds24GroupBookings.some(hasAppAnticipo)), b24GroupPrice);
         const b24GroupBalance = Math.max(0, b24GroupPrice - b24GroupDeposit);
 
         const isCheckedIn = checkinData?.status === 'checked_in';

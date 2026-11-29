@@ -1030,6 +1030,67 @@ export function extractOtaDetails(invoiceItems: any[], bookingId?: string | numb
   };
 }
 
+const ANTICIPO_METHODS = ['efectivo', 'tarjeta', 'transferencia'];
+
+/**
+ * Línea de Payments de Beds24 para un anticipo registrado en la app. Devuelve null si el importe o el método no son válidos.
+ * La descripción no puede contener las palabras que isInvoicePayment trata como descuento ('abono' contiene 'bono').
+ */
+export function anticipoPaymentItem(payment: { amount?: unknown; method?: unknown } | null | undefined) {
+  const amount = Math.round(Number(payment?.amount) * 100) / 100;
+  const method = String(payment?.method || '').toLowerCase();
+  if (!Number.isFinite(amount) || amount <= 0 || !ANTICIPO_METHODS.includes(method)) return null;
+  return { type: 'payment', amount, description: `Anticipo ${method.toUpperCase()} [Jaroje OS]` };
+}
+
+type InvoiceLine = { bookingId?: unknown; type?: string; description?: string; lineTotal?: unknown; amount?: unknown };
+type BookingPayments = { id?: unknown; deposit?: unknown; invoiceItems?: InvoiceLine[] };
+
+/**
+ * Depósito que queda tras cobrar un anticipo nuevo en UNA reserva, partiendo de lo que hay en Beds24 en ese momento.
+ * Solo SUMA lo cobrado: la base es el deposit actual y, si está a 0, los pagos ya anotados (lo mismo que muestra la app).
+ */
+export function depositAfterPayment(booking: BookingPayments, amount: number): number {
+  const base = Number(booking.deposit || 0) > 0 ? Number(booking.deposit) : paidInInvoice(booking);
+  return Math.round((base + amount) * 100) / 100;
+}
+
+/** Suma de los pagos anotados en Payments de una reserva de Beds24 */
+export function paidInInvoice(booking: Omit<BookingPayments, 'deposit'>): number {
+  return (booking.invoiceItems || [])
+    .filter(item => !item.bookingId || String(item.bookingId) === String(booking.id))
+    .filter(isInvoicePayment)
+    .reduce((sum, item) => sum + Math.abs(Number(item.lineTotal ?? item.amount ?? 0)), 0);
+}
+
+/**
+ * Total de los campos deposit de un grupo. Si todas las habitaciones repiten la misma cifra y la suma supera el precio del grupo,
+ * Beds24 está repitiendo el anticipo total en cada una: se cuenta una sola vez.
+ */
+export function depositsInGroupTotal(deposits: number[], totalPrice: number): number {
+  const nonZero = deposits.filter(d => d > 0);
+  const sum = nonZero.reduce((total, d) => total + d, 0);
+  const repeated = nonZero.length > 1 && nonZero.every(d => d === nonZero[0]) && sum > totalPrice;
+  return repeated ? nonZero[0] : sum;
+}
+
+/** ¿La reserva tiene un anticipo anotado en Payments por "Registrar anticipo", Nueva reserva o Editar? (anticipoPaymentItem) */
+export function hasAppAnticipo(booking: { hasAppAnticipo?: boolean; invoiceItems?: InvoiceLine[] }): boolean {
+  return booking.hasAppAnticipo === true || (booking.invoiceItems || []).some(item =>
+    item.type === 'payment' && /^Anticipo (EFECTIVO|TARJETA|TRANSFERENCIA) \[Jaroje OS\]$/.test(item.description || ''));
+}
+
+/**
+ * Total pagado de un grupo. Los pagos (Payments) y el campo deposit describen el mismo dinero, así que no se suman.
+ * Regla de siempre: si hay pagos, mandan los pagos; si no, los depósitos. Las reservas existentes se siguen viendo igual.
+ * Solo en venta directa y con un anticipo anotado por la app se toma el mayor, para no perder los anticipos que estaban
+ * únicamente en deposit.
+ */
+export function groupPaidTotal(paid: number, deposits: number, isOta: boolean, withAppAnticipo: boolean): number {
+  if (!isOta && withAppAnticipo) return Math.max(paid, deposits);
+  return paid > 0 ? paid : deposits;
+}
+
 /**
  * Determina si un ítem de la factura de Beds24 representa un PAGO real del huésped
  * vs un cargo, impuesto, descuento, cupón o voucher.
