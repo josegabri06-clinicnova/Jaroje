@@ -21,6 +21,7 @@ import { getChannelBadge, CHANNEL_COLLECT_OTAS, keepsOtaPrice } from '@/lib/chan
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
+import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -1672,19 +1673,13 @@ export default function CalendarPage() {
       let commAcc = null;
 
       if (channel === 'Airbnb') {
-        netAcc = accounts.find(a => {
-          const name = (a.name || '').toUpperCase();
-          return name === 'HSBC' || name === 'HSBC FISCAL' || name.includes('HSBC');
-        });
+        netAcc = findOtaNetAccount(accounts);
         commAcc = accounts.find(a => {
           const name = (a.name || '').toUpperCase();
           return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes('AIRBNB');
         });
       } else if (channel === 'Booking.com') {
-        netAcc = accounts.find(a => {
-          const name = (a.name || '').toUpperCase();
-          return name === 'BOOKING' || (name.includes('BOOKING') && !name.includes('COMISIO') && !name.includes('COMISIÓ'));
-        });
+        netAcc = findOtaNetAccount(accounts);
         commAcc = accounts.find(a => {
           const name = (a.name || '').toUpperCase();
           return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes('BOOKING');
@@ -1734,8 +1729,7 @@ export default function CalendarPage() {
         netRecordId = netRows?.[0]?.id;
 
         if (netAcc) {
-          const newBalance = netAcc.balance + netRevenue;
-          await supabase.from('accounts').update({ balance: newBalance }).eq('id', netAcc.id);
+          await addToAccountBalance(supabase, netAcc.id, netRevenue);
         }
       }
 
@@ -1752,8 +1746,7 @@ export default function CalendarPage() {
         });
 
         if (commAcc) {
-          const newCommBalance = commAcc.balance + commission;
-          await supabase.from('accounts').update({ balance: newCommBalance }).eq('id', commAcc.id);
+          await addToAccountBalance(supabase, commAcc.id, commission);
         }
       }
 
@@ -3399,7 +3392,7 @@ export default function CalendarPage() {
                       {['Airbnb', 'Booking.com'].includes(selectedReserva.channel || '') ? (
                         (() => {
                           const channel = selectedReserva.channel || '';
-                          const netAccName = channel === 'Airbnb' ? 'HSBC FISCAL' : 'BOOKING';
+                          const netAccName = 'HSBC FISCAL';
                           const commAccName = channel === 'Airbnb' ? 'COMISIÓN AIRBNB' : 'COMISIÓN BOOKING';
 
                           let expectedPayout = selectedReserva.expected_payout || 0;

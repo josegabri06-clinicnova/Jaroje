@@ -18,6 +18,7 @@ import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
 import { normalizePhone } from '@/lib/phone';
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
+import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -1244,13 +1245,13 @@ function ReservasListInner() {
           let commAcc = null;
 
           if (channel === 'Airbnb') {
-            netAcc = accounts.find(a => (a.name || '').toUpperCase().includes('HSBC'));
+            netAcc = findOtaNetAccount(accounts);
             commAcc = accounts.find(a => {
               const name = (a.name || '').toUpperCase();
               return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes('AIRBNB');
             });
           } else if (channel === 'Booking.com') {
-            netAcc = accounts.find(a => (a.name || '').toUpperCase() === 'BOOKING' || ((a.name || '').toUpperCase().includes('BOOKING') && !(a.name || '').toUpperCase().includes('COMISIO') && !(a.name || '').toUpperCase().includes('COMISIÓ')));
+            netAcc = findOtaNetAccount(accounts);
             commAcc = accounts.find(a => {
               const name = (a.name || '').toUpperCase();
               return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes('BOOKING');
@@ -1302,8 +1303,8 @@ function ReservasListInner() {
             if (!netErr) {
               netRecordId = netRows?.[0]?.id;
               if (netAcc) {
-                await supabase.from('accounts').update({ balance: netAcc.balance + netRevenue }).eq('id', netAcc.id);
-                setAccounts(prev => prev.map(a => a.id === netAcc.id ? { ...a, balance: a.balance + netRevenue } : a));
+                const newNetBalance = await addToAccountBalance(supabase, netAcc.id, netRevenue);
+                if (newNetBalance !== null) setAccounts(prev => prev.map(a => a.id === netAcc.id ? { ...a, balance: newNetBalance } : a));
               }
             }
           }
@@ -1321,9 +1322,8 @@ function ReservasListInner() {
             }]);
 
             if (!commErr && commAcc) {
-              const newCommBalance = commAcc.balance + commission;
-              await supabase.from('accounts').update({ balance: newCommBalance }).eq('id', commAcc.id);
-              setAccounts(prev => prev.map(a => a.id === commAcc.id ? { ...a, balance: newCommBalance } : a));
+              const newCommBalance = await addToAccountBalance(supabase, commAcc.id, commission);
+              if (newCommBalance !== null) setAccounts(prev => prev.map(a => a.id === commAcc.id ? { ...a, balance: newCommBalance } : a));
             }
           }
 
@@ -1341,9 +1341,8 @@ function ReservasListInner() {
             }]);
 
             if (!taxErr && taxAcc) {
-              const newTaxBalance = taxAcc.balance + taxesRetained;
-              await supabase.from('accounts').update({ balance: newTaxBalance }).eq('id', taxAcc.id);
-              setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
+              const newTaxBalance = await addToAccountBalance(supabase, taxAcc.id, taxesRetained);
+              if (newTaxBalance !== null) setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
             }
           }
 
@@ -1426,9 +1425,8 @@ function ReservasListInner() {
               if (finFields.accountId) {
                 const acc = accounts.find(a => a.id === finFields.accountId);
                 if (acc) {
-                  const newBal = acc.balance + finalIncome;
-                  await supabase.from('accounts').update({ balance: newBal }).eq('id', finFields.accountId);
-                  setAccounts(prev => prev.map(a => a.id === finFields.accountId ? { ...a, balance: newBal } : a));
+                  const newBal = await addToAccountBalance(supabase, acc.id, finalIncome);
+                  if (newBal !== null) setAccounts(prev => prev.map(a => a.id === finFields.accountId ? { ...a, balance: newBal } : a));
                 }
               }
             }
@@ -1451,9 +1449,8 @@ function ReservasListInner() {
               }]);
 
               if (!commErr && commAcc) {
-                const newCommBal = commAcc.balance + otaSplit.commission;
-                await supabase.from('accounts').update({ balance: newCommBal }).eq('id', commAcc.id);
-                setAccounts(prev => prev.map(a => a.id === commAcc.id ? { ...a, balance: newCommBal } : a));
+                const newCommBal = await addToAccountBalance(supabase, commAcc.id, otaSplit.commission);
+                if (newCommBal !== null) setAccounts(prev => prev.map(a => a.id === commAcc.id ? { ...a, balance: newCommBal } : a));
               }
             }
 
@@ -1472,9 +1469,8 @@ function ReservasListInner() {
               }]);
 
               if (!taxErr && taxAcc) {
-                const newTaxBal = taxAcc.balance + otaSplit.taxesRetained;
-                await supabase.from('accounts').update({ balance: newTaxBal }).eq('id', taxAcc.id);
-                setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBal } : a));
+                const newTaxBal = await addToAccountBalance(supabase, taxAcc.id, otaSplit.taxesRetained);
+                if (newTaxBal !== null) setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBal } : a));
               }
             }
 
@@ -5149,7 +5145,7 @@ function ReservasListInner() {
 
                     if (isAirbnbOrBooking) {
                       const channel = selectedRes.channel || '';
-                      const netAccName = channel === 'Airbnb' ? 'HSBC FISCAL' : 'BOOKING';
+                      const netAccName = 'HSBC FISCAL';
                       const commAccName = channel === 'Airbnb' ? 'COMISIÓN AIRBNB' : 'COMISIÓN BOOKING';
 
                       let expectedPayout = selectedRes.expected_payout || 0;

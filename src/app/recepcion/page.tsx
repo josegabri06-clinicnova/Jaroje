@@ -27,6 +27,7 @@ import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
 import { normalizePhone } from '@/lib/phone';
 import { uploadDataUrlPhotos } from '@/lib/upload-photo';
+import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -4259,19 +4260,13 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
             let commAcc = null;
 
             if (channel === 'Airbnb') {
-              netAcc = accounts.find(a => {
-                const name = (a.name || '').toUpperCase();
-                return name === 'HSBC' || name === 'HSBC FISCAL' || name.includes('HSBC');
-              });
+              netAcc = findOtaNetAccount(accounts);
               commAcc = accounts.find(a => {
                 const name = (a.name || '').toUpperCase();
                 return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes('AIRBNB');
               });
             } else if (channel === 'Booking.com') {
-              netAcc = accounts.find(a => {
-                const name = (a.name || '').toUpperCase();
-                return name === 'BOOKING' || (name.includes('BOOKING') && !name.includes('COMISIO') && !name.includes('COMISIÓ'));
-              });
+              netAcc = findOtaNetAccount(accounts);
               commAcc = accounts.find(a => {
                 const name = (a.name || '').toUpperCase();
                 return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes('BOOKING');
@@ -4320,9 +4315,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               netRecordId = netRows?.[0]?.id;
 
               if (netAcc) {
-                const newBalance = netAcc.balance + netRevenue;
-                await supabase.from('accounts').update({ balance: newBalance }).eq('id', netAcc.id);
-                setAccounts(prev => prev.map(a => a.id === netAcc.id ? { ...a, balance: newBalance } : a));
+                const newBalance = await addToAccountBalance(supabase, netAcc.id, netRevenue);
+                if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === netAcc.id ? { ...a, balance: newBalance } : a));
               }
             }
 
@@ -4339,9 +4333,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               });
 
               if (commAcc) {
-                const newCommBalance = commAcc.balance + commission;
-                await supabase.from('accounts').update({ balance: newCommBalance }).eq('id', commAcc.id);
-                setAccounts(prev => prev.map(a => a.id === commAcc.id ? { ...a, balance: newCommBalance } : a));
+                const newCommBalance = await addToAccountBalance(supabase, commAcc.id, commission);
+                if (newCommBalance !== null) setAccounts(prev => prev.map(a => a.id === commAcc.id ? { ...a, balance: newCommBalance } : a));
               }
             }
 
@@ -4359,9 +4352,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               });
 
               if (taxAcc) {
-                const newTaxBalance = taxAcc.balance + taxesRetained;
-                await supabase.from('accounts').update({ balance: newTaxBalance }).eq('id', taxAcc.id);
-                setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
+                const newTaxBalance = await addToAccountBalance(supabase, taxAcc.id, taxesRetained);
+                if (newTaxBalance !== null) setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
               }
             }
 
@@ -4519,9 +4511,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                   if (selectedAccountId) {
                     const matchedAcc = accounts.find(a => a.id === selectedAccountId);
                     if (matchedAcc) {
-                      const newBalance = matchedAcc.balance + cleanNetRevenue;
-                      await supabase.from('accounts').update({ balance: newBalance }).eq('id', selectedAccountId);
-                      setAccounts(prev => prev.map(a => a.id === selectedAccountId ? { ...a, balance: newBalance } : a));
+                      const newBalance = await addToAccountBalance(supabase, matchedAcc.id, cleanNetRevenue);
+                      if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === selectedAccountId ? { ...a, balance: newBalance } : a));
                     }
                   }
 
@@ -4544,9 +4535,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                       console.error("Error al registrar egreso comisión OTA (grupo-directo):", commErr);
                       alert(`⚠️ Error al registrar la comisión en Finanzas para la Habitación ${r.room}: ${commErr.message}`);
                     } else if (commissionAcc) {
-                      const newCommBalance = commissionAcc.balance + cleanCommission;
-                      await supabase.from('accounts').update({ balance: newCommBalance }).eq('id', commissionAcc.id);
-                      setAccounts(prev => prev.map(a => a.id === commissionAcc.id ? { ...a, balance: newCommBalance } : a));
+                      const newCommBalance = await addToAccountBalance(supabase, commissionAcc.id, cleanCommission);
+                      if (newCommBalance !== null) setAccounts(prev => prev.map(a => a.id === commissionAcc.id ? { ...a, balance: newCommBalance } : a));
                     }
                   }
 
@@ -4568,9 +4558,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                       console.error("Error al registrar egreso retención impuestos OTA (grupo-directo):", taxErr);
                       alert(`⚠️ Error al registrar la retención en Finanzas para la Habitación ${r.room}: ${taxErr.message}`);
                     } else if (taxAcc) {
-                      const newTaxBalance = taxAcc.balance + cleanTaxesRetained;
-                      await supabase.from('accounts').update({ balance: newTaxBalance }).eq('id', taxAcc.id);
-                      setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
+                      const newTaxBalance = await addToAccountBalance(supabase, taxAcc.id, cleanTaxesRetained);
+                      if (newTaxBalance !== null) setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
                     }
                   }
 
@@ -4707,9 +4696,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                   if (targetAccountId) {
                     const matchedAcc = accounts.find(a => a.id === targetAccountId);
                     if (matchedAcc) {
-                      const newBalance = matchedAcc.balance + totalReceived;
-                      await supabase.from('accounts').update({ balance: newBalance }).eq('id', targetAccountId);
-                      setAccounts(prev => prev.map(a => a.id === targetAccountId ? { ...a, balance: newBalance } : a));
+                      const newBalance = await addToAccountBalance(supabase, matchedAcc.id, totalReceived);
+                      if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === targetAccountId ? { ...a, balance: newBalance } : a));
                     }
                   }
 
@@ -4895,19 +4883,13 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
           let commAcc = null;
 
           if (channel === 'Airbnb') {
-            netAcc = accounts.find(a => {
-              const name = (a.name || '').toUpperCase();
-              return name === 'HSBC' || name === 'HSBC FISCAL' || name.includes('HSBC');
-            });
+            netAcc = findOtaNetAccount(accounts);
             commAcc = accounts.find(a => {
               const name = (a.name || '').toUpperCase();
               return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes('AIRBNB');
             });
           } else if (channel === 'Booking.com') {
-            netAcc = accounts.find(a => {
-              const name = (a.name || '').toUpperCase();
-              return name === 'BOOKING' || (name.includes('BOOKING') && !name.includes('COMISIO') && !name.includes('COMISIÓ'));
-            });
+            netAcc = findOtaNetAccount(accounts);
             commAcc = accounts.find(a => {
               const name = (a.name || '').toUpperCase();
               return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes('BOOKING');
@@ -4957,9 +4939,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
             netRecordId = netRows?.[0]?.id;
 
             if (netAcc) {
-              const newBalance = netAcc.balance + netRevenue;
-              await supabase.from('accounts').update({ balance: newBalance }).eq('id', netAcc.id);
-              setAccounts(prev => prev.map(a => a.id === netAcc.id ? { ...a, balance: newBalance } : a));
+              const newBalance = await addToAccountBalance(supabase, netAcc.id, netRevenue);
+              if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === netAcc.id ? { ...a, balance: newBalance } : a));
             }
           }
 
@@ -4976,9 +4957,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
             });
 
             if (commAcc) {
-              const newCommBalance = commAcc.balance + commission;
-              await supabase.from('accounts').update({ balance: newCommBalance }).eq('id', commAcc.id);
-              setAccounts(prev => prev.map(a => a.id === commAcc.id ? { ...a, balance: newCommBalance } : a));
+              const newCommBalance = await addToAccountBalance(supabase, commAcc.id, commission);
+              if (newCommBalance !== null) setAccounts(prev => prev.map(a => a.id === commAcc.id ? { ...a, balance: newCommBalance } : a));
             }
           }
 
@@ -4996,9 +4976,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
             });
 
             if (taxAcc) {
-              const newTaxBalance = taxAcc.balance + taxesRetained;
-              await supabase.from('accounts').update({ balance: newTaxBalance }).eq('id', taxAcc.id);
-              setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
+              const newTaxBalance = await addToAccountBalance(supabase, taxAcc.id, taxesRetained);
+              if (newTaxBalance !== null) setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
             }
           }
 
@@ -8331,7 +8310,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                     {['Airbnb', 'Booking.com'].includes(selectedReserva.channel || '') ? (
                       (() => {
                         const channel = selectedReserva.channel || '';
-                        const netAccName = channel === 'Airbnb' ? 'HSBC FISCAL' : 'BOOKING';
+                        const netAccName = 'HSBC FISCAL';
                         const commAccName = channel === 'Airbnb' ? 'COMISIÓN AIRBNB' : 'COMISIÓN BOOKING';
 
                         let expectedPayout = selectedReserva.expected_payout || 0;
