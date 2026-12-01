@@ -61,11 +61,12 @@ export function periodBounds(stays: AnalyticsStay[], start: string, end: string)
 
 /**
  * Impuestos que Airbnb retiene antes de pagar: lo que pagó el huésped, menos la comisión, menos lo que Airbnb dice que
- * entregará ("Expected Payout Amount", tal como llega de Beds24). Sin ese dato no se inventa nada: 0.
+ * entregará ("Expected Payout Amount", tal como llega de Beds24). Sin ese dato, o si viene en otra moneda (los precios de
+ * la app están en pesos), no se inventa nada: 0.
  */
 export function airbnbRetainedTaxes(channel: unknown, price: number, commission: number, rateDescription: unknown): number {
   if (!/airbnb/i.test(String(channel || ''))) return 0;
-  const match = /Expected Payout Amount\s+([\d,]+(?:\.\d+)?)/i.exec(String(rateDescription || ''));
+  const match = /Expected Payout Amount\s+([\d,]+(?:\.\d+)?)\s*MXN/i.exec(String(rateDescription || ''));
   const payout = match ? Number(match[1].replace(/,/g, '')) : 0;
   return payout > 0 ? Math.max(0, Math.round((price - commission - payout) * 100) / 100) : 0;
 }
