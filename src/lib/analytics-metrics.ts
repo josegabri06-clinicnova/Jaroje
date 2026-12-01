@@ -10,6 +10,7 @@ export type AnalyticsStay = {
   check_out?: string | null;
   status?: string | null;
   source?: string | null;
+  channel?: string | null;
 };
 
 const DAY = 86_400_000;
@@ -22,7 +23,8 @@ const dateOfDay = (day: number) => new Date(day * DAY).toISOString().slice(0, 10
 
 /** Estancia vendida: ni cancelada ni bloqueo de habitación */
 export const isSoldStay = (r: AnalyticsStay) => !['cancelled', '0', 'black'].includes(String(r.status || ''));
-export const isBlock = (r: AnalyticsStay) => r.status === 'black';
+/** Bloqueo de habitación, también el que ya se quitó (queda cancelado con el canal "Bloqueo") */
+export const isBlock = (r: AnalyticsStay) => r.status === 'black' || r.channel === 'Bloqueo';
 /** Las habitaciones 500 y 600 se crean en la app: suman ingresos, pero no entran en las 21 de Beds24 */
 export const isBeds24Room = (r: AnalyticsStay) => r.source !== 'local';
 

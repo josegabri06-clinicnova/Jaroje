@@ -300,6 +300,7 @@ export default function AnalyticsPage() {
   const availableChannels = useMemo(() => {
     const set = new Set<string>();
     reservas.forEach(r => {
+      if (isBlock(r)) return; // un bloqueo no es un canal de venta
       const ch = (r.channel || 'Directo').trim();
       if (ch) set.add(ch);
     });
@@ -1106,7 +1107,7 @@ export default function AnalyticsPage() {
               <div>
                 {isLoading ? <Skeleton /> : (
                   <p className="text-3xl font-black tracking-tight">
-                    MX${utilidadNetaPeriodo.toLocaleString('es-MX')}
+                    MX${Math.round(utilidadNetaPeriodo).toLocaleString('es-MX')}
                   </p>
                 )}
                 <p className="text-[10px] text-indigo-300 font-bold mt-2">
