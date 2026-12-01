@@ -8,7 +8,7 @@ import {
   sendTemplate4_DisponibilidadLiberada, 
   detectLanguageFromPhone 
 } from '@/lib/whatsapp';
-import { getBeds24Token, clearBeds24Cache, syncBeds24BookingLocal, isInvoicePayment, extractPhoneFromBookingData, updateBeds24BookingPhone } from '@/lib/beds24';
+import { getBeds24Token, clearBeds24Cache, syncBeds24BookingLocal, isInvoicePayment, extractPhoneFromBookingData, isDummyOrInvalidPhone, updateBeds24BookingPhone } from '@/lib/beds24';
 import { deleteCancelledReservationFinances } from '@/lib/finances';
 import { isOtaChannel, sendOtaWelcomeMessage, sendOfficialOtaTemplate } from '@/lib/beds24-messages';
 import { maskPhone } from '@/lib/log-mask';
@@ -126,11 +126,11 @@ export async function POST(req: Request) {
           try {
             const { data: dbB } = await supabase
               .from('beds24_reservations')
-              .select('guest_phone, phone')
+              .select('guest_phone')
               .eq('id', bookingIdStr)
               .maybeSingle();
-            if (dbB?.guest_phone || dbB?.phone) {
-              phone = dbB.guest_phone || dbB.phone;
+            if (dbB?.guest_phone && !isDummyOrInvalidPhone(dbB.guest_phone)) {
+              phone = dbB.guest_phone;
             }
           } catch (_) {}
         }

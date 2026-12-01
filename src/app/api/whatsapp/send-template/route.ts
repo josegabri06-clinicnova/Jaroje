@@ -49,12 +49,12 @@ export async function POST(req: Request) {
         
         const { data: dbRes } = await supabase
           .from('beds24_reservations')
-          .select('guest_phone, phone, guest_name')
+          .select('guest_phone, guest_name')
           .eq('id', bIdStr)
           .maybeSingle();
 
-        if (dbRes?.guest_phone || dbRes?.phone) {
-          activeBooking.phone = normalizePhone(dbRes.guest_phone || dbRes.phone, '');
+        if (dbRes?.guest_phone) {
+          activeBooking.phone = normalizePhone(dbRes.guest_phone, '');
           if (!activeBooking.guest_name && dbRes.guest_name) {
             activeBooking.guest_name = dbRes.guest_name;
           }

@@ -1,4 +1,7 @@
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { isVirtualPhone } from '@/lib/virtual-phone';
+
+const OTA_CHANNEL = /airbnb|expedia|booking\.com|vrbo|agoda/i;
 
 export interface BookingContact {
   phone: string | null;
@@ -31,14 +34,21 @@ export async function resolveBookingContact(bookingId: string): Promise<BookingC
   if (byNote.error) failed = true;
   if (byNote.data?.[0]) found = true;
   if (!guestName && byNote.data?.[0]?.guest_name) guestName = byNote.data[0].guest_name;
-  if (byNote.data?.[0]?.phone) return { phone: byNote.data[0].phone, guestName, failed: false, found: true };
+  // Un número intermediario copiado de la OTA no sirve: se decide abajo con la reserva de Beds24 y su canal
+  const copied = byNote.data?.[0]?.phone;
+  if (copied && !isVirtualPhone(copied)) return { phone: copied, guestName, failed: false, found: true };
 
-  const b24 = await supabaseAdmin.from('beds24_reservations').select('guest_phone, guest_name').eq('id', String(id)).maybeSingle();
+  const b24 = await supabaseAdmin.from('beds24_reservations').select('guest_phone, guest_name, channel').eq('id', String(id)).maybeSingle();
   if (b24.error) failed = true;
   if (b24.data) found = true;
   if (!guestName && b24.data?.guest_name) guestName = b24.data.guest_name;
 
-  return { phone: b24.data?.guest_phone || null, guestName, failed, found };
+  // En una OTA, un número intermediario equivale a no tener teléfono: el huésped no lo conoce y no podría verificarse con él.
+  // En venta directa no se aplica: allí el número lo dio el huésped o recepción y se sigue pidiendo.
+  const stored = b24.data?.guest_phone || null;
+  const virtual = !!stored && OTA_CHANNEL.test(String(b24.data?.channel || '')) && isVirtualPhone(stored);
+
+  return { phone: virtual ? null : stored, guestName, failed, found };
 }
 
 export async function resolveBookingPhone(bookingId: string): Promise<string | null> {

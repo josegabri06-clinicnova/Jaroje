@@ -1803,12 +1803,12 @@ export async function sendTemplate6_BienvenidaCheckin(booking: any, bypassPause:
       const bIdStr = String(booking.id).trim();
       const { data: dbRes } = await supabase
         .from('beds24_reservations')
-        .select('guest_phone, phone, guest_name')
+        .select('guest_phone, guest_name')
         .eq('id', bIdStr)
         .maybeSingle();
 
-      if (dbRes?.guest_phone || dbRes?.phone) {
-        phone = dbRes.guest_phone || dbRes.phone;
+      if (dbRes?.guest_phone) {
+        phone = dbRes.guest_phone;
         if (!guestName && dbRes.guest_name) guestName = dbRes.guest_name;
       } else {
         const { data: locRes } = await supabase

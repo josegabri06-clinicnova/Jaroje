@@ -236,7 +236,7 @@ export async function POST(req: Request) {
               .maybeSingle();
             if (dbRes) {
               const { normalizePhone } = await import('@/lib/whatsapp');
-              phone = normalizePhone(dbRes.guest_phone || dbRes.phone || '', '');
+              phone = normalizePhone(dbRes.guest_phone || '', '');
               if (guestName === 'Huésped' && dbRes.guest_name) guestName = dbRes.guest_name;
               if (!price && dbRes.price) price = Number(dbRes.price);
               if (!newDeposit && dbRes.deposit) newDeposit = Number(dbRes.deposit);
@@ -615,12 +615,12 @@ export async function POST(req: Request) {
           try {
             const { data: dbRes } = await supabase
               .from('beds24_reservations')
-              .select('guest_phone, phone, guest_name')
+              .select('guest_phone, guest_name')
               .eq('id', String(bookingId))
               .maybeSingle();
             if (dbRes) {
               const { normalizePhone } = await import('@/lib/whatsapp');
-              phone = normalizePhone(dbRes.guest_phone || dbRes.phone || '', '');
+              phone = normalizePhone(dbRes.guest_phone || '', '');
               if (guestName === 'Huésped' && dbRes.guest_name) guestName = dbRes.guest_name;
             }
           } catch (eDb) {
