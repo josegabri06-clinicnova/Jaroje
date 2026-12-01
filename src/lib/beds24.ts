@@ -4,6 +4,7 @@ import { maskPhone } from '@/lib/log-mask';
 import { trackBeds24, beds24FetchTracked } from '@/lib/beds24-credits';
 import { mapBeds24Status } from '@/lib/beds24-status';
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
+import { hasPhoneExtension, isVirtualPhone } from '@/lib/virtual-phone';
 
 // ─── SERVICIO CENTRALIZADO DE BEDS24 JAROJE ─────────────────────────────────────
 // Fuente de verdad para reservas del Hotel Condominios Jaroje.
@@ -1704,28 +1705,7 @@ async function doFetchAndMapBeds24Bookings(fast: boolean = false, includeCancell
         };
       });
 
-      // Preservar teléfonos existentes en Supabase si Beds24 viene vacío
-      const rowsNeedingPhone = upsertRows.filter((r: any) => !r.guest_phone);
-      if (rowsNeedingPhone.length > 0) {
-        try {
-          const missingIds = rowsNeedingPhone.map((r: any) => r.id);
-          for (let i = 0; i < missingIds.length; i += 100) {
-            const idChunk = missingIds.slice(i, i + 100);
-            const { data: dbPhones } = await supabase
-              .from('beds24_reservations')
-              .select('id, guest_phone, phone')
-              .in('id', idChunk);
-            if (dbPhones) {
-              const phoneMap = new Map(dbPhones.map((p: any) => [String(p.id), p.guest_phone || p.phone]));
-              upsertRows.forEach((r: any) => {
-                if (!r.guest_phone && phoneMap.has(r.id)) {
-                  r.guest_phone = phoneMap.get(r.id);
-                }
-              });
-            }
-          }
-        } catch (_) {}
-      }
+      await keepStoredPhones(upsertRows);
 
       for (let i = 0; i < upsertRows.length; i += 50) {
         const chunk = upsertRows.slice(i, i + 50);
@@ -2827,7 +2807,7 @@ export function isDummyOrInvalidPhone(
   if (digits.length < 8) return true;
   if (/^(\d)\1+$/.test(digits)) return true; // ej: 11111111111, 0000000000, 9999999999
   if (digits === '1234567890' || digits === '0123456789' || digits === '9876543210') return true;
-  if (digits === '13108951757' || digits === '3108951757') return true; // Relay virtual telefónico de Booking.com
+  if (isVirtualPhone(phone)) return true; // Intermediario de una OTA (ver virtual-phone.ts)
 
   // Si se provee contexto (apiMessage, notes, comments), verificar si coincide con Room Reservation Id
   if (rawContext) {
@@ -2874,7 +2854,7 @@ export function extractPhoneFromBookingData(b: any): string | null {
     if (digits.length < 8) return true;
     if (/^(\d)\1+$/.test(digits)) return true; // 11111111111, 0000000000
     if (digits === '1234567890' || digits === '0123456789' || digits === '9876543210') return true;
-    if (digits === '13108951757' || digits === '3108951757') return true; // Booking proxy relay
+    if (isVirtualPhone(candPhone)) return true; // Intermediario de una OTA (ver virtual-phone.ts)
 
     if (bookingIdStr && (digits === bookingIdStr || digits.endsWith(bookingIdStr))) return true;
     if (masterIdStr && (digits === masterIdStr || digits.endsWith(masterIdStr))) return true;
@@ -2903,7 +2883,8 @@ export function extractPhoneFromBookingData(b: any): string | null {
     b.telephone
   ];
   for (const cand of explicitCandidates) {
-    if (cand) {
+    // La extensión se mira antes de normalizar: después quedaría pegada al número
+    if (cand && !hasPhoneExtension(cand)) {
       const norm = normalizePhone(String(cand), b.country2 || b.country || b.guestCountry2 || b.guestCountry);
       const digits = norm.replace(/\D/g, '');
       if (digits.length >= 9 && !isCandidateDummy(norm)) {
@@ -3222,10 +3203,10 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
     try {
       const { data: prevDb } = await supabase
         .from('beds24_reservations')
-        .select('guest_phone, phone')
+        .select('guest_phone')
         .eq('id', String(b.id))
         .maybeSingle();
-      const candidateDb = prevDb?.guest_phone || prevDb?.phone;
+      const candidateDb = prevDb?.guest_phone;
       if (candidateDb && !isDummyOrInvalidPhone(candidateDb, b.notes || b.comments || b.apiMessage, channel)) {
         phone = candidateDb;
       }
@@ -3317,6 +3298,31 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
     }
   }
   return { data, error };
+}
+
+/**
+ * Si Beds24 no trae un teléfono válido (vacío o intermediario de una OTA), se conserva el que ya teníamos guardado, p. ej. el
+ * que el huésped escribió en el portal o en el chat de la OTA. Un número intermediario guardado no se recupera.
+ */
+export async function keepStoredPhones(rows: { id: string; guest_phone: string | null; channel?: string | null }[]): Promise<void> {
+  const missing = rows.filter(r => !r.guest_phone);
+  try {
+    for (let i = 0; i < missing.length; i += 100) {
+      const chunk = missing.slice(i, i + 100);
+      const { data, error } = await supabase.from('beds24_reservations').select('id, guest_phone').in('id', chunk.map(r => r.id));
+      if (error) {
+        console.error('[Beds24 Sync] No se pudieron leer los teléfonos guardados:', error.message);
+        continue;
+      }
+      const stored = new Map((data || []).map(p => [String(p.id), p.guest_phone]));
+      for (const row of chunk) {
+        const phone = stored.get(row.id);
+        if (phone && !isDummyOrInvalidPhone(phone, null, row.channel)) row.guest_phone = phone;
+      }
+    }
+  } catch (err) {
+    console.error('[Beds24 Sync] Error conservando teléfonos guardados:', err);
+  }
 }
 
 // Sincronizar un rango histórico específico de reservas de Beds24 en Supabase
@@ -3598,6 +3604,8 @@ export async function syncBeds24ReservationsRange(
         updated_at: dbUpdatedAt
       };
     });
+
+    await keepStoredPhones(upsertRows);
 
     for (let i = 0; i < upsertRows.length; i += 50) {
       const chunk = upsertRows.slice(i, i + 50);
