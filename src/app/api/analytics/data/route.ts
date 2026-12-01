@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { airbnbRetainedTaxes } from '@/lib/analytics-metrics';
+import { getUnitName } from '@/lib/beds24';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -109,7 +110,8 @@ export async function GET(req: Request) {
         ? Math.max(1, Math.round((departureDate.getTime() - arrivalDate.getTime()) / (1000 * 60 * 60 * 24)))
         : 1;
 
-      const price = Number(l.total_price || l.price || 0);
+      const price = Number(l.price || 0);
+      const roomNumber = getUnitName(String(l.room_id || ''), String(l.unit_id || '')) || ''; // 500-507 y 601-607
 
       return {
         id: String(l.id),
@@ -125,11 +127,11 @@ export async function GET(req: Request) {
         guest_email: l.email || l.guest_email || null,
         status: l.status || 'confirmed',
         source: 'local',
-        channel: l.origin || 'Directo',
-        room_name: l.room_number ? `Habitación ${l.room_number}` : 'Habitación Local',
-        room: l.room_number || '',
+        channel: l.channel || 'Directo',
+        room_name: roomNumber ? `Habitación ${roomNumber}` : 'Habitación Local',
+        room: roomNumber,
         room_id: 0,
-        unit_id: l.room_number || '',
+        unit_id: roomNumber,
         nights: nights,
         price_estimate: price,
         price: price,
