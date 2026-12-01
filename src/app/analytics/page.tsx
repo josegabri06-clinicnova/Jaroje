@@ -21,72 +21,18 @@ import {
   ShieldCheck,
   Percent
 } from 'lucide-react';
+import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, isBeds24Room, isBlock, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
 
-// Helper: calcular ingresos prorrateados de una reserva en un periodo (Criterio de Devengo)
-function getStayRevenueInPeriod(r: any, start: string, end: string) {
-  if (!r.check_in || !r.check_out) return 0;
-  if (r.status === 'cancelled' || r.status === '0') return 0;
+// Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
+const getStayRevenueInPeriod = (r: any, start: string, end: string) =>
+  isSoldStay(r) ? amountInPeriod(r, r.price_estimate || r.price, start, end) : 0;
+const getStayCommissionInPeriod = (r: any, start: string, end: string) =>
+  isSoldStay(r) ? amountInPeriod(r, r.commission, start, end) : 0;
+const getStayRetainedInPeriod = (r: any, start: string, end: string) =>
+  isSoldStay(r) ? amountInPeriod(r, r.taxesRetained, start, end) : 0;
 
-  const rIn = new Date(r.check_in + 'T12:00:00');
-  const rOut = new Date(r.check_out + 'T12:00:00');
-  const sDate = start ? new Date(start + 'T12:00:00') : null;
-  const eDate = end ? new Date(end + 'T12:00:00') : null;
-
-  if (sDate && eDate) {
-    if (rIn < eDate && rOut > sDate) {
-      const overlapStart = new Date(Math.max(rIn.getTime(), sDate.getTime()));
-      const overlapEnd = new Date(Math.min(rOut.getTime(), eDate.getTime()));
-      const diff = (overlapEnd.getTime() - overlapStart.getTime()) / 86400000;
-      const overlapNights = Math.max(0, Math.round(diff));
-
-      if (overlapNights > 0) {
-        const totalNightsOfBooking = Math.max(1, Math.round((rOut.getTime() - rIn.getTime()) / 86400000));
-        const price = Number(r.price_estimate || r.price || 0);
-        const pricePerNight = price / totalNightsOfBooking;
-        return pricePerNight * overlapNights;
-      }
-    }
-  }
-  return 0;
-}
-
-// Helper: calcular comisiones prorrateadas de una reserva en un periodo
-function getStayCommissionInPeriod(r: any, start: string, end: string) {
-  if (!r.check_in || !r.check_out) return 0;
-  if (r.status === 'cancelled' || r.status === '0') return 0;
-
-  const rIn = new Date(r.check_in + 'T12:00:00');
-  const rOut = new Date(r.check_out + 'T12:00:00');
-  const sDate = start ? new Date(start + 'T12:00:00') : null;
-  const eDate = end ? new Date(end + 'T12:00:00') : null;
-
-  if (sDate && eDate) {
-    if (rIn < eDate && rOut > sDate) {
-      const overlapStart = new Date(Math.max(rIn.getTime(), sDate.getTime()));
-      const overlapEnd = new Date(Math.min(rOut.getTime(), eDate.getTime()));
-      const diff = (overlapEnd.getTime() - overlapStart.getTime()) / 86400000;
-      const overlapNights = Math.max(0, Math.round(diff));
-
-      if (overlapNights > 0) {
-        const totalNightsOfBooking = Math.max(1, Math.round((rOut.getTime() - rIn.getTime()) / 86400000));
-        const commission = Number(r.commission || 0);
-        const commissionPerNight = commission / totalNightsOfBooking;
-        return commissionPerNight * overlapNights;
-      }
-    }
-  }
-  return 0;
-}
-
-// Helper para parsear fechas de forma segura en zona horaria local
-const parseLocalDate = (dateStr: string): Date => {
-  if (!dateStr) return new Date();
-  const cleanStr = dateStr.split('T')[0];
-  const parts = cleanStr.split('-');
-  if (parts.length < 3) return new Date(dateStr);
-  const [y, m, d] = parts.map(Number);
-  return new Date(y, m - 1, d, 12, 0, 0);
-};
+/** Fecha local "aaaa-mm-dd" (toISOString cambia de día en zonas horarias por delante de UTC) */
+const localDate = (d: Date) => d.toLocaleDateString('sv-SE');
 
 // ── COMPONENTE: GRÁFICA COMPARATIVA DE DOBLE COLUMNA (YoY) ──────────────────
 function DoubleBarChart({
@@ -336,8 +282,8 @@ export default function AnalyticsPage() {
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
     const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
     return {
-      defaultStart: start.toISOString().split('T')[0],
-      defaultEnd: end.toISOString().split('T')[0]
+      defaultStart: localDate(start),
+      defaultEnd: localDate(end)
     };
   }, []);
 
@@ -432,18 +378,18 @@ export default function AnalyticsPage() {
     if (type === 'this_month') {
       const start = new Date(now.getFullYear(), now.getMonth(), 1);
       const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      setStartDate(start.toISOString().split('T')[0]);
-      setEndDate(end.toISOString().split('T')[0]);
+      setStartDate(localDate(start));
+      setEndDate(localDate(end));
     } else if (type === 'last_month') {
       const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       const end = new Date(now.getFullYear(), now.getMonth(), 0);
-      setStartDate(start.toISOString().split('T')[0]);
-      setEndDate(end.toISOString().split('T')[0]);
+      setStartDate(localDate(start));
+      setEndDate(localDate(end));
     } else if (type === 'this_year') {
       const start = new Date(now.getFullYear(), 0, 1);
       const end = new Date(now.getFullYear(), 11, 31);
-      setStartDate(start.toISOString().split('T')[0]);
-      setEndDate(end.toISOString().split('T')[0]);
+      setStartDate(localDate(start));
+      setEndDate(localDate(end));
     } else if (type === 'all') {
       setStartDate('');
       setEndDate('');
@@ -537,24 +483,28 @@ export default function AnalyticsPage() {
     });
   }, [finanzas, startDate, endDate]);
 
+  // Periodo de las reservas: el elegido o, en "Todo", de la primera a la última noche vendida
+  const period = useMemo(() => periodBounds(channelFilteredReservas, startDate, endDate), [channelFilteredReservas, startDate, endDate]);
+
   // Ingresos Devengados (Alojamiento real consumido por noche en el rango)
   const ingresosDevengados = useMemo(() => {
-    return channelFilteredReservas
-      .filter(r => r.status !== 'cancelled' && r.status !== '0')
-      .reduce((sum, r) => sum + getStayRevenueInPeriod(r, startDate, endDate), 0);
-  }, [channelFilteredReservas, startDate, endDate]);
+    return channelFilteredReservas.reduce((sum, r) => sum + getStayRevenueInPeriod(r, period.start, period.end), 0);
+  }, [channelFilteredReservas, period]);
 
-  // Comisiones OTA estimadas/reales del periodo
+  // Comisiones OTA del periodo (las que indica Beds24)
   const comisionesOTAPeriodo = useMemo(() => {
-    return channelFilteredReservas
-      .filter(r => r.status !== 'cancelled' && r.status !== '0')
-      .reduce((sum, r) => sum + getStayCommissionInPeriod(r, startDate, endDate), 0);
-  }, [channelFilteredReservas, startDate, endDate]);
+    return channelFilteredReservas.reduce((sum, r) => sum + getStayCommissionInPeriod(r, period.start, period.end), 0);
+  }, [channelFilteredReservas, period]);
 
-  // Ingresos Netos de Alojamiento (Devengados - Comisiones OTA)
+  // Impuestos que la OTA retiene antes de pagar
+  const retenidosPeriodo = useMemo(() => {
+    return channelFilteredReservas.reduce((sum, r) => sum + getStayRetainedInPeriod(r, period.start, period.end), 0);
+  }, [channelFilteredReservas, period]);
+
+  // Ingresos Netos de Alojamiento (Devengados - Comisiones OTA - Impuestos retenidos)
   const ingresosNetos = useMemo(() => {
-    return Math.max(0, ingresosDevengados - comisionesOTAPeriodo);
-  }, [ingresosDevengados, comisionesOTAPeriodo]);
+    return Math.max(0, ingresosDevengados - comisionesOTAPeriodo - retenidosPeriodo);
+  }, [ingresosDevengados, comisionesOTAPeriodo, retenidosPeriodo]);
 
   // Egresos Operativos Jaroje (Caja/Banco local - categoría diferente de "Personal")
   const egresosJarojePeriodo = useMemo(() => {
@@ -580,88 +530,33 @@ export default function AnalyticsPage() {
     return ingresosNetos - egresosJarojePeriodo;
   }, [ingresosNetos, egresosJarojePeriodo]);
 
-  // Ocupación calculada de forma dinámica en el rango (base 22 habitaciones físicas)
-  const { ocupacionPeriodo, totalNochesPeriodo, totalPossibleNights } = useMemo(() => {
-    let sDate: Date;
-    let eDate: Date;
-    
-    if (!startDate || !endDate) {
-      if (channelFilteredReservas.length === 0) return { ocupacionPeriodo: 0, totalNochesPeriodo: 0, totalPossibleNights: 0 };
-      const checkIns = channelFilteredReservas.map(r => r.check_in).filter(Boolean).sort();
-      const checkOuts = channelFilteredReservas.map(r => r.check_out).filter(Boolean).sort();
-      if (checkIns.length === 0 || checkOuts.length === 0) return { ocupacionPeriodo: 0, totalNochesPeriodo: 0, totalPossibleNights: 0 };
-      sDate = parseLocalDate(checkIns[0]);
-      eDate = parseLocalDate(checkOuts[checkOuts.length - 1]);
-    } else {
-      sDate = parseLocalDate(startDate);
-      eDate = parseLocalDate(endDate);
-    }
-    
-    const rangeDays = Math.max(1, Math.round((eDate.getTime() - sDate.getTime()) / 86400000) + 1);
-    const totalPossibleRoomNights = 22 * rangeDays;
-
-    let occupiedNights = 0;
+  // Ocupación del periodo sobre las habitaciones de Beds24 (sin bloqueos)
+  const { ocupacionPeriodo, totalNochesPeriodo, nochesOcupadas, totalPossibleNights } = useMemo(() => {
+    const possible = BEDS24_ROOMS * daysInPeriod(period.start, period.end);
+    let sold = 0;
+    let occupied = 0;
     channelFilteredReservas.forEach(r => {
-      if (!r.check_in || !r.check_out) return;
-      if (r.status === 'cancelled' || r.status === '0') return;
-      const rIn = parseLocalDate(r.check_in);
-      const rOut = parseLocalDate(r.check_out);
-
-      if (rIn < eDate && rOut > sDate) {
-        const overlapStart = new Date(Math.max(rIn.getTime(), sDate.getTime()));
-        const overlapEnd = new Date(Math.min(rOut.getTime(), eDate.getTime()));
-        const diff = (overlapEnd.getTime() - overlapStart.getTime()) / 86400000;
-        occupiedNights += Math.max(0, Math.round(diff));
-      }
+      if (!isSoldStay(r)) return;
+      const nights = nightsInPeriod(r, period.start, period.end);
+      sold += nights;
+      if (isBeds24Room(r)) occupied += nights;
     });
-
-    const rate = totalPossibleRoomNights > 0
-      ? Math.min(100, Math.round((occupiedNights / totalPossibleRoomNights) * 100))
-      : 0;
-
     return {
-      ocupacionPeriodo: rate,
-      totalNochesPeriodo: occupiedNights,
-      totalPossibleNights: totalPossibleRoomNights
+      ocupacionPeriodo: possible > 0 ? Math.min(100, Math.round((occupied / possible) * 100)) : 0,
+      totalNochesPeriodo: sold,
+      nochesOcupadas: occupied,
+      totalPossibleNights: possible
     };
-  }, [channelFilteredReservas, startDate, endDate]);
+  }, [channelFilteredReservas, period]);
 
   // Cómputo de KPIs Hoteleros (ADR, RevPAR, ALOS, Cancelación)
   const hotelMetrics = useMemo(() => {
-    let sDate: Date;
-    let eDate: Date;
-    
-    if (!startDate || !endDate) {
-      if (channelFilteredReservas.length === 0) {
-        return { adr: 0, revpar: 0, alos: '0.0', cancellationRate: 0, totalBookings: 0, activeBookings: 0, cancelledBookings: 0 };
-      }
-      const checkIns = channelFilteredReservas.map(r => r.check_in).filter(Boolean).sort();
-      const checkOuts = channelFilteredReservas.map(r => r.check_out).filter(Boolean).sort();
-      if (checkIns.length === 0 || checkOuts.length === 0) {
-        return { adr: 0, revpar: 0, alos: '0.0', cancellationRate: 0, totalBookings: 0, activeBookings: 0, cancelledBookings: 0 };
-      }
-      sDate = parseLocalDate(checkIns[0]);
-      eDate = parseLocalDate(checkOuts[checkOuts.length - 1]);
-    } else {
-      sDate = parseLocalDate(startDate);
-      eDate = parseLocalDate(endDate);
-    }
-    
-    const rangeDays = Math.max(1, Math.round((eDate.getTime() - sDate.getTime()) / 86400000) + 1);
-    const totalPossibleRoomNights = 22 * rangeDays;
+    const totalBookingsInPeriod = channelFilteredReservas.filter(r => !isBlock(r) && nightsInPeriod(r, period.start, period.end) > 0);
+    const activeBookings = totalBookingsInPeriod.filter(isSoldStay);
+    const cancelledBookings = totalBookingsInPeriod.filter(r => !isSoldStay(r));
 
-    const totalBookingsInPeriod = channelFilteredReservas.filter(r => {
-      if (!r.check_in || !r.check_out) return false;
-      const rIn = parseLocalDate(r.check_in);
-      const rOut = parseLocalDate(r.check_out);
-      return rIn < eDate && rOut > sDate;
-    });
-
-    const activeBookings = totalBookingsInPeriod.filter(r => r.status !== 'cancelled' && r.status !== '0');
-    const cancelledBookings = totalBookingsInPeriod.filter(r => r.status === 'cancelled' || r.status === '0');
-
-    const alos = activeBookings.length > 0 
-      ? (totalNochesPeriodo / activeBookings.length).toFixed(1) 
+    const alos = activeBookings.length > 0
+      ? (totalNochesPeriodo / activeBookings.length).toFixed(1)
       : '0.0';
 
     const cancellationRate = totalBookingsInPeriod.length > 0
@@ -669,36 +564,26 @@ export default function AnalyticsPage() {
       : 0;
 
     const adr = totalNochesPeriodo > 0 ? Math.round(ingresosDevengados / totalNochesPeriodo) : 0;
-    const revpar = totalPossibleRoomNights > 0 ? Math.round(ingresosDevengados / totalPossibleRoomNights) : 0;
+    // RevPAR: ingresos de las habitaciones de Beds24 entre sus noches disponibles
+    const ingresosBeds24 = activeBookings.filter(isBeds24Room)
+      .reduce((sum, r) => sum + getStayRevenueInPeriod(r, period.start, period.end), 0);
+    const revpar = totalPossibleNights > 0 ? Math.round(ingresosBeds24 / totalPossibleNights) : 0;
 
-    return { 
-      adr, 
-      revpar, 
-      alos, 
+    return {
+      adr,
+      revpar,
+      alos,
       cancellationRate,
       totalBookings: totalBookingsInPeriod.length,
       activeBookings: activeBookings.length,
       cancelledBookings: cancelledBookings.length
     };
-  }, [channelFilteredReservas, startDate, endDate, totalNochesPeriodo, ingresosDevengados]);
+  }, [channelFilteredReservas, period, totalNochesPeriodo, totalPossibleNights, ingresosDevengados]);
 
-  // Cómputo de rendimiento por habitación física (22 unidades)
+  // Cómputo de rendimiento por habitación física
   const roomPerformanceData = useMemo(() => {
-    let sDate: Date;
-    let eDate: Date;
-    
-    if (!startDate || !endDate) {
-      if (channelFilteredReservas.length === 0) return [];
-      const checkIns = channelFilteredReservas.map(r => r.check_in).filter(Boolean).sort();
-      const checkOuts = channelFilteredReservas.map(r => r.check_out).filter(Boolean).sort();
-      if (checkIns.length === 0 || checkOuts.length === 0) return [];
-      sDate = parseLocalDate(checkIns[0]);
-      eDate = parseLocalDate(checkOuts[checkOuts.length - 1]);
-    } else {
-      sDate = parseLocalDate(startDate);
-      eDate = parseLocalDate(endDate);
-    }
-    const rangeDays = Math.max(1, Math.round((eDate.getTime() - sDate.getTime()) / 86400000) + 1);
+    if (!period.start || !period.end) return [];
+    const rangeDays = daysInPeriod(period.start, period.end);
 
     const coreRooms = [
       '101', '102', '103', '104', '105', '106', '107',
@@ -714,37 +599,21 @@ export default function AnalyticsPage() {
     statsMap['Sin asignar'] = { roomName: 'Sin asignar', occupiedNights: 0, revenue: 0 };
 
     channelFilteredReservas.forEach(r => {
-      if (!r.check_in || !r.check_out) return;
-      if (r.status === 'cancelled' || r.status === '0') return;
+      if (!isSoldStay(r)) return;
+      const overlapNights = nightsInPeriod(r, period.start, period.end);
+      if (overlapNights === 0) return;
 
-      const rIn = parseLocalDate(r.check_in);
-      const rOut = parseLocalDate(r.check_out);
-
-      if (rIn < eDate && rOut > sDate) {
-        const overlapStart = new Date(Math.max(rIn.getTime(), sDate.getTime()));
-        const overlapEnd = new Date(Math.min(rOut.getTime(), eDate.getTime()));
-        const diff = (overlapEnd.getTime() - overlapStart.getTime()) / 86400000;
-        const overlapNights = Math.max(0, Math.round(diff));
-
-        if (overlapNights > 0) {
-          const totalNightsOfBooking = Math.max(1, Math.round((rOut.getTime() - rIn.getTime()) / 86400000));
-          const price = Number(r.price_estimate || r.price || 0);
-          const pricePerNight = price / totalNightsOfBooking;
-          const proportionalRevenue = pricePerNight * overlapNights;
-
-          let roomKey = String(r.room || '').trim();
-          if (!roomKey || roomKey === '0') {
-            roomKey = 'Sin asignar';
-          }
-
-          if (!statsMap[roomKey]) {
-            statsMap[roomKey] = { roomName: roomKey, occupiedNights: 0, revenue: 0 };
-          }
-
-          statsMap[roomKey].occupiedNights += overlapNights;
-          statsMap[roomKey].revenue += proportionalRevenue;
-        }
+      let roomKey = String(r.room || '').trim();
+      if (!roomKey || roomKey === '0') {
+        roomKey = 'Sin asignar';
       }
+
+      if (!statsMap[roomKey]) {
+        statsMap[roomKey] = { roomName: roomKey, occupiedNights: 0, revenue: 0 };
+      }
+
+      statsMap[roomKey].occupiedNights += overlapNights;
+      statsMap[roomKey].revenue += getStayRevenueInPeriod(r, period.start, period.end);
     });
 
     return Object.values(statsMap).map(s => {
@@ -762,7 +631,7 @@ export default function AnalyticsPage() {
         adr
       };
     });
-  }, [channelFilteredReservas, startDate, endDate]);
+  }, [channelFilteredReservas, period]);
 
   const sortedRoomPerformance = useMemo(() => {
     return [...roomPerformanceData].sort((a, b) => {
@@ -825,16 +694,13 @@ export default function AnalyticsPage() {
         });
 
         // Ingresos Devengados del mes
-        const ingresos = reservas
-          .filter(r => r.status !== 'cancelled' && r.status !== '0')
-          .reduce((sum, r) => sum + getStayRevenueInPeriod(r, startOfMonthStr, endOfMonthStr), 0);
+        const ingresos = reservas.reduce((sum, r) => sum + getStayRevenueInPeriod(r, startOfMonthStr, endOfMonthStr), 0);
 
-        // Comisiones del mes
-        const comisiones = reservas
-          .filter(r => r.status !== 'cancelled' && r.status !== '0')
-          .reduce((sum, r) => sum + getStayCommissionInPeriod(r, startOfMonthStr, endOfMonthStr), 0);
+        // Comisiones e impuestos retenidos del mes
+        const comisiones = reservas.reduce((sum, r) => sum + getStayCommissionInPeriod(r, startOfMonthStr, endOfMonthStr), 0);
+        const retenidos = reservas.reduce((sum, r) => sum + getStayRetainedInPeriod(r, startOfMonthStr, endOfMonthStr), 0);
 
-        const ingresosNetosMes = Math.max(0, ingresos - comisiones);
+        const ingresosNetosMes = Math.max(0, ingresos - comisiones - retenidos);
 
         const egresosJaroje = monthFinances
           .filter(f => f.type === 'gasto' && (f.category || '').trim().toLowerCase() !== 'personal')
@@ -848,26 +714,9 @@ export default function AnalyticsPage() {
         const utilidadNeta = ingresosNetosMes - egresosJaroje;
 
         // Ocupación del mes
-        const daysInMonth = endOfMonthDate.getDate();
-        const possibleRoomNights = 22 * daysInMonth;
-
-        let occupiedNights = 0;
-        reservas.forEach(r => {
-          if (!r.check_in || !r.check_out) return;
-          if (r.status === 'cancelled' || r.status === '0') return;
-          const rIn = new Date(r.check_in + 'T12:00:00');
-          const rOut = new Date(r.check_out + 'T12:00:00');
-
-          const sDateM = new Date(startOfMonthStr + 'T12:00:00');
-          const eDateM = new Date(endOfMonthStr + 'T12:00:00');
-
-          if (rIn <= eDateM && rOut >= sDateM) {
-            const overlapStart = new Date(Math.max(rIn.getTime(), sDateM.getTime()));
-            const overlapEnd = new Date(Math.min(rOut.getTime(), eDateM.getTime()));
-            const diff = (overlapEnd.getTime() - overlapStart.getTime()) / 86400000;
-            occupiedNights += Math.max(0, Math.round(diff));
-          }
-        });
+        const possibleRoomNights = BEDS24_ROOMS * endOfMonthDate.getDate();
+        const occupiedNights = reservas.reduce((sum, r) =>
+          sum + (isSoldStay(r) && isBeds24Room(r) ? nightsInPeriod(r, startOfMonthStr, endOfMonthStr) : 0), 0);
 
         const ocupacion = possibleRoomNights > 0
           ? Math.min(100, Math.round((occupiedNights / possibleRoomNights) * 100))
@@ -895,27 +744,11 @@ export default function AnalyticsPage() {
       const utilidadNetaTotal = ingresosNetosTotal - egresosJarojeTotal;
 
       // Ocupación promedio anual
-      const isLeap = (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
-      const daysInYear = isLeap ? 366 : 365;
-      const possibleNightsYear = 22 * daysInYear;
-
-      const startOfYear = new Date(`${year}-01-01T12:00:00`);
-      const endOfYear = new Date(`${year}-12-31T12:00:00`);
-
-      let occupiedYear = 0;
-      reservas.forEach(r => {
-        if (!r.check_in || !r.check_out) return;
-        if (r.status === 'cancelled' || r.status === '0') return;
-        const rIn = new Date(r.check_in + 'T12:00:00');
-        const rOut = new Date(r.check_out + 'T12:00:00');
-
-        if (rIn <= endOfYear && rOut >= startOfYear) {
-          const overlapStart = new Date(Math.max(rIn.getTime(), startOfYear.getTime()));
-          const overlapEnd = new Date(Math.min(rOut.getTime(), endOfYear.getTime()));
-          const diff = (overlapEnd.getTime() - overlapStart.getTime()) / 86400000;
-          occupiedYear += Math.max(0, Math.round(diff));
-        }
-      });
+      const startOfYear = `${year}-01-01`;
+      const endOfYear = `${year}-12-31`;
+      const possibleNightsYear = BEDS24_ROOMS * daysInPeriod(startOfYear, endOfYear);
+      const occupiedYear = reservas.reduce((sum, r) =>
+        sum + (isSoldStay(r) && isBeds24Room(r) ? nightsInPeriod(r, startOfYear, endOfYear) : 0), 0);
 
       const ocupacionTotal = possibleNightsYear > 0
         ? Math.min(100, Math.round((occupiedYear / possibleNightsYear) * 100))
@@ -963,61 +796,33 @@ export default function AnalyticsPage() {
 
   // ── SECCIÓN AUXILIAR: BREAKDOWN DE CANALES BEDS24 (FILTRADO POR RANGO) ────
   const { channelData, totalNochesCanales, reservasRevenuePeriodo } = useMemo(() => {
-    let sDate = startDate ? new Date(startDate + 'T12:00:00') : null;
-    let eDate = endDate ? new Date(endDate + 'T12:00:00') : null;
-
-    if (!sDate || !eDate) {
-      if (reservas.length === 0) return { channelData: [], totalNochesCanales: 0, reservasRevenuePeriodo: 0 };
-      const checkIns = reservas.map(r => r.check_in).filter(Boolean).sort();
-      const checkOuts = reservas.map(r => r.check_out).filter(Boolean).sort();
-      sDate = checkIns.length > 0 ? new Date(checkIns[0] + 'T12:00:00') : new Date();
-      eDate = checkOuts.length > 0 ? new Date(checkOuts[checkOuts.length - 1] + 'T12:00:00') : new Date();
-    }
+    const range = periodBounds(reservas, startDate, endDate);
 
     let totalN = 0;
     let totalRev = 0;
-    const channelMap: Record<string, { nights: number; grossRevenue: number; commission: number; netRevenue: number; bookingsCount: number }> = {};
+    const channelMap: Record<string, { nights: number; grossRevenue: number; commission: number; retained: number; netRevenue: number; bookingsCount: number }> = {};
 
     reservas.forEach(r => {
-      if (!r.check_in || !r.check_out) return;
-      if (r.status === 'cancelled' || r.status === '0') return;
+      if (!isSoldStay(r)) return;
+      const overlapNights = nightsInPeriod(r, range.start, range.end);
+      if (overlapNights === 0) return;
 
-      const rIn = new Date(r.check_in + 'T12:00:00');
-      const rOut = new Date(r.check_out + 'T12:00:00');
+      const gross = getStayRevenueInPeriod(r, range.start, range.end);
+      const commission = getStayCommissionInPeriod(r, range.start, range.end);
+      const retained = getStayRetainedInPeriod(r, range.start, range.end);
+      totalN += overlapNights;
+      totalRev += gross;
 
-      if (rIn < eDate! && rOut > sDate!) {
-        const overlapStart = new Date(Math.max(rIn.getTime(), sDate!.getTime()));
-        const overlapEnd = new Date(Math.min(rOut.getTime(), eDate!.getTime()));
-        const diff = (overlapEnd.getTime() - overlapStart.getTime()) / 86400000;
-        const overlapNights = Math.max(0, Math.round(diff));
-
-        if (overlapNights > 0) {
-          totalN += overlapNights;
-
-          const totalNightsOfBooking = Math.max(1, Math.round((rOut.getTime() - rIn.getTime()) / 86400000));
-          const price = Number(r.price_estimate || r.price || 0);
-          const commission = Number(r.commission || 0);
-          
-          const pricePerNight = price / totalNightsOfBooking;
-          const commissionPerNight = commission / totalNightsOfBooking;
-
-          const proportionalGross = pricePerNight * overlapNights;
-          const proportionalCommission = commissionPerNight * overlapNights;
-          const proportionalNet = Math.max(0, proportionalGross - proportionalCommission);
-
-          totalRev += proportionalGross;
-
-          const ch = r.channel || 'Directo';
-          if (!channelMap[ch]) {
-            channelMap[ch] = { nights: 0, grossRevenue: 0, commission: 0, netRevenue: 0, bookingsCount: 0 };
-          }
-          channelMap[ch].nights += overlapNights;
-          channelMap[ch].grossRevenue += proportionalGross;
-          channelMap[ch].commission += proportionalCommission;
-          channelMap[ch].netRevenue += proportionalNet;
-          channelMap[ch].bookingsCount += 1;
-        }
+      const ch = r.channel || 'Directo';
+      if (!channelMap[ch]) {
+        channelMap[ch] = { nights: 0, grossRevenue: 0, commission: 0, retained: 0, netRevenue: 0, bookingsCount: 0 };
       }
+      channelMap[ch].nights += overlapNights;
+      channelMap[ch].grossRevenue += gross;
+      channelMap[ch].commission += commission;
+      channelMap[ch].retained += retained;
+      channelMap[ch].netRevenue += Math.max(0, gross - commission - retained);
+      channelMap[ch].bookingsCount += 1;
     });
 
     const data = Object.entries(channelMap)
@@ -1026,6 +831,7 @@ export default function AnalyticsPage() {
         nights: d.nights,
         grossRevenue: Math.round(d.grossRevenue),
         commission: Math.round(d.commission),
+        retained: Math.round(d.retained),
         netRevenue: Math.round(d.netRevenue),
         bookingsCount: d.bookingsCount,
         pct: totalN > 0 ? Math.round((d.nights / totalN) * 100) : 0,
@@ -1305,8 +1111,8 @@ export default function AnalyticsPage() {
                 )}
                 <p className="text-[10px] text-indigo-300 font-bold mt-2">
                   {selectedChannel !== 'all'
-                    ? `Ingresos Netos (${selectedChannel}) deducidas comisiones`
-                    : 'Ingresos Netos (Beds24 post-comisión) - Egresos Operativos'}
+                    ? `Ingresos Netos (${selectedChannel}) sin comisiones ni impuestos retenidos`
+                    : 'Ingresos Netos (sin comisiones ni impuestos retenidos) - Egresos Operativos'}
                 </p>
               </div>
             </div>
@@ -1349,8 +1155,11 @@ export default function AnalyticsPage() {
                 )}
                 <p className="text-[10px] text-zinc-400 font-bold mt-2">
                   {selectedChannel !== 'all'
-                    ? `Total de comisión retenida por ${selectedChannel}`
-                    : 'Booking (17.5%), Airbnb (3%), Expedia deducidos'}
+                    ? `Comisión de ${selectedChannel} según Beds24`
+                    : 'Comisiones según Beds24'}
+                </p>
+                <p className="text-[11px] text-rose-500 font-bold mt-1">
+                  + Impuestos retenidos: MX${Math.round(retenidosPeriodo).toLocaleString('es-MX')}
                 </p>
               </div>
             </div>
@@ -1392,7 +1201,7 @@ export default function AnalyticsPage() {
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Porcentaje Ocupación</span>
                 <span className="text-[11px] font-bold text-zinc-500 flex items-center gap-1">
-                  <Moon size={11} /> {totalNochesPeriodo} noches
+                  <Moon size={11} /> {nochesOcupadas} noches
                 </span>
               </div>
               <div>
@@ -1404,7 +1213,7 @@ export default function AnalyticsPage() {
                 <div className="mt-2.5 w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
                   <div className="h-full bg-zinc-900 rounded-full transition-all duration-700" style={{ width: `${ocupacionPeriodo}%` }} />
                 </div>
-                <p className="text-[10px] text-zinc-400 font-bold mt-2">Basado en 22 habitaciones físicas ({totalPossibleNights} noches disp.)</p>
+                <p className="text-[10px] text-zinc-400 font-bold mt-2">Basado en {BEDS24_ROOMS} habitaciones de Beds24 ({totalPossibleNights} noches disp.)</p>
               </div>
             </div>
 
@@ -1436,7 +1245,7 @@ export default function AnalyticsPage() {
                     MX${hotelMetrics.revpar.toLocaleString('es-MX')}
                   </p>
                 )}
-                <p className="text-[10px] text-zinc-400 font-bold mt-2">Ingreso promedio sobre las 22 habitaciones totales</p>
+                <p className="text-[10px] text-zinc-400 font-bold mt-2">Ingreso promedio sobre las {BEDS24_ROOMS} habitaciones de Beds24</p>
               </div>
             </div>
 
@@ -1468,7 +1277,7 @@ export default function AnalyticsPage() {
               <div className="flex items-center justify-between mb-5 select-none">
                 <div>
                   <h3 className="text-[14px] font-extrabold text-zinc-950 uppercase tracking-wider">Desglose por Canal de Venta (Beds24)</h3>
-                  <p className="text-[11px] text-zinc-400 font-semibold mt-0.5">Ingresos brutos, comisiones deducidas y cuota de mercado</p>
+                  <p className="text-[11px] text-zinc-400 font-semibold mt-0.5">Ingresos brutos, comisiones, impuestos retenidos y cuota de mercado</p>
                 </div>
                 <span className="text-[10px] font-extrabold text-zinc-500 flex items-center gap-1">
                   <Moon size={11} /> {totalNochesCanales} noches totales
@@ -1487,7 +1296,10 @@ export default function AnalyticsPage() {
                         <div className="text-right">
                           <span className="text-[13px] font-black text-zinc-950">MX${ch.grossRevenue.toLocaleString('es-MX')}</span>
                           {ch.commission > 0 && (
-                            <span className="text-[10px] text-rose-500 font-bold ml-2">(-MX${ch.commission.toLocaleString('es-MX')})</span>
+                            <span className="text-[10px] text-rose-500 font-bold ml-2">(-MX${ch.commission.toLocaleString('es-MX')} comisión)</span>
+                          )}
+                          {ch.retained > 0 && (
+                            <span className="text-[10px] text-rose-500 font-bold ml-2">(-MX${ch.retained.toLocaleString('es-MX')} retenido)</span>
                           )}
                         </div>
                       </div>
@@ -1514,7 +1326,7 @@ export default function AnalyticsPage() {
           <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
               <div>
-                <h3 className="text-[14px] font-extrabold text-zinc-950 uppercase tracking-wider">Rendimiento por Habitación (22 Unidades)</h3>
+                <h3 className="text-[14px] font-extrabold text-zinc-950 uppercase tracking-wider">Rendimiento por Habitación</h3>
                 <p className="text-[11px] text-zinc-400 font-semibold mt-0.5">Métricas de ocupación, ingresos devengados y ADR por unidad física</p>
               </div>
               <button
@@ -1694,7 +1506,7 @@ export default function AnalyticsPage() {
               {/* 1. UTILIDAD NETA */}
               <DoubleBarChart
                 title="UTILIDAD NETA ANUAL"
-                description={`Ingresos Netos (post-comisiones Beds24) - Egresos Operativos (${selectedYoYYear} vs ${previousYoYYear})`}
+                description={`Ingresos Netos (sin comisiones ni retenciones) - Egresos Operativos (${selectedYoYYear} vs ${previousYoYYear})`}
                 prevYear={previousYoYYear}
                 currYear={selectedYoYYear}
                 prevTotal={yearlyComparisonData.prevData.totals.utilidadNeta}
@@ -1746,7 +1558,7 @@ export default function AnalyticsPage() {
               {/* 5. % OCUPACIÓN */}
               <DoubleBarChart
                 title="% OCUPACIÓN DE HABITACIONES"
-                description={`Tasa de ocupación mensual (sobre 22 unidades físicas) (${selectedYoYYear} vs ${previousYoYYear})`}
+                description={`Tasa de ocupación mensual (sobre ${BEDS24_ROOMS} habitaciones de Beds24) (${selectedYoYYear} vs ${previousYoYYear})`}
                 prevYear={previousYoYYear}
                 currYear={selectedYoYYear}
                 prevTotal={yearlyComparisonData.prevData.totals.ocupacion}

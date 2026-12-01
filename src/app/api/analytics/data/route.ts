@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
+import { airbnbRetainedTaxes } from '@/lib/analytics-metrics';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -12,7 +13,8 @@ async function fetchAllRows(tableName: string, selectFields = '*', filterFn?: (q
   let hasMore = true;
 
   while (hasMore) {
-    let query = supabase.from(tableName).select(selectFields).range(from, from + PAGE_SIZE - 1);
+    // Con orden fijo: sin él, al leer por páginas pueden faltar o repetirse filas
+    let query = supabase.from(tableName).select(selectFields).order('id').range(from, from + PAGE_SIZE - 1);
     if (filterFn) {
       query = filterFn(query);
     }
@@ -57,27 +59,11 @@ export async function GET(req: Request) {
         ? Math.max(1, Math.round((departureDate.getTime() - arrivalDate.getTime()) / (1000 * 60 * 60 * 24)))
         : 1;
 
-      // Extraer comisión si existe en invoice_items o campo dedicado
-      let commissionVal = Number(b.commission || 0);
-      if (commissionVal <= 0 && Array.isArray(b.invoice_items)) {
-        const commMeta = b.invoice_items.find((it: any) => it.metaType === 'beds24_commission_info');
-        if (commMeta && commMeta.commission) {
-          commissionVal = Number(commMeta.commission);
-        }
-      }
-
-      // Si no viene comisión registrada y es OTA, estimar según porcentaje estándar
+      // Comisión y descripción de la tarifa tal como llegan de Beds24. Si no trae comisión, es 0: no se estima
+      const beds24Info = Array.isArray(b.invoice_items) ? b.invoice_items.find((it: any) => it.metaType === 'beds24_commission_info') : null;
+      const commissionVal = Number(b.commission || beds24Info?.commission || 0);
       const channel = b.channel || 'Directo';
       const price = Number(b.price || b.price_estimate || 0);
-      if (commissionVal <= 0) {
-        if (channel === 'Booking.com') {
-          commissionVal = Math.round(price * 0.175 * 100) / 100;
-        } else if (channel === 'Airbnb') {
-          commissionVal = Math.round(price * 0.03 * 100) / 100;
-        } else if (channel === 'Expedia') {
-          commissionVal = Math.round(price * 0.18 * 100) / 100;
-        }
-      }
 
       return {
         id: String(b.id),
@@ -107,6 +93,7 @@ export async function GET(req: Request) {
         num_adult: Number(b.num_adult || 1),
         num_child: Number(b.num_child || 0),
         commission: commissionVal,
+        taxesRetained: airbnbRetainedTaxes(channel, price, commissionVal, beds24Info?.rateDescription),
         rate_description: b.rate_description || '',
         invoice_items: b.invoice_items || [],
         created_at: b.created_at || b.check_in || null,
@@ -152,6 +139,7 @@ export async function GET(req: Request) {
         num_adult: Number(l.num_adult || 1),
         num_child: Number(l.num_child || 0),
         commission: 0,
+        taxesRetained: 0,
         rate_description: 'Reserva Directa Local',
         invoice_items: [],
         created_at: l.created_at || l.check_in || null,
