@@ -294,6 +294,7 @@ export async function POST(req: Request) {
             .from('whatsapp_logs')
             .select('id, reservation_id')
             .in('template_name', ['solicitud_recibida', 'reservacion_confirmada', 'bienvenida_checkin', 'omitido_multi_habitacion'])
+            .or('status.is.null,status.neq.failed')
             .gte('sent_at', fifteenMinutesAgo)
             .limit(50);
 

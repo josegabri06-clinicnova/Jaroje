@@ -4,6 +4,7 @@ import { maskPhone } from '@/lib/log-mask';
 import { isExpediaWithBalance } from '@/lib/expedia-payable';
 import { trackBeds24, knownRemainingCredits } from '@/lib/beds24-credits';
 import { splitOtaPolls, OTA_POLL_FRESH_WINDOW_MS, OTA_POLL_LOW_CREDITS } from '@/lib/ota-poll-plan';
+import { MAX_SEND_ATTEMPTS, retryBlockReason } from '@/lib/send-retry-policy';
 import {
   normalizePhone,
   sendTemplate3_ReservacionConfirmada,
@@ -433,36 +434,27 @@ export async function hasOtaMessageBeenSent(
   return false;
 }
 
-/** Tras un envío fallido a la bandeja de una OTA se espera esto antes de reintentar (igual que el cron de WhatsApp) */
-export const OTA_RETRY_COOLDOWN_MS = 30 * 60 * 1000;
-/** Máximo de envíos fallidos de un mismo mensaje a una misma reserva en 24 h; pasado el tope no se insiste hasta el día siguiente */
-export const OTA_MAX_FAILURES_PER_DAY = 6;
-
 /**
- * ¿Se debe esperar antes de reintentar este mensaje a esta reserva? true si el último fallo fue hace menos de 30 minutos
- * o ya hubo OTA_MAX_FAILURES_PER_DAY fallos en las últimas 24 h. Ante un error al consultar el registro, no bloquea.
+ * ¿Se puede volver a intentar este mensaje a esta reserva? Devuelve el motivo si no se puede (cada intento gasta créditos de
+ * Beds24): misma regla que WhatsApp. Si no se puede consultar el registro tampoco se envía: se evaluará en la siguiente ejecución.
  */
-export async function shouldBackOffOtaRetry(
+export async function otaRetryBlock(
   bookingId: string | number,
   templateType: string
-): Promise<boolean> {
+): Promise<string | null> {
   try {
-    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data, error } = await supabase
       .from('ota_messages_log')
       .select('created_at')
       .eq('booking_id', String(bookingId).trim())
       .eq('template_type', templateType)
       .eq('status', 'failed')
-      .gte('created_at', dayAgo)
       .order('created_at', { ascending: false })
-      .limit(OTA_MAX_FAILURES_PER_DAY);
-    if (error || !data || data.length === 0) return false;
-    if (data.length >= OTA_MAX_FAILURES_PER_DAY) return true;
-    const last = Date.parse(String(data[0].created_at));
-    return !isNaN(last) && Date.now() - last < OTA_RETRY_COOLDOWN_MS;
+      .limit(MAX_SEND_ATTEMPTS);
+    if (error) return 'No se pudo consultar el historial de intentos';
+    return retryBlockReason((data || []).map(row => Date.parse(String(row.created_at))));
   } catch {
-    return false;
+    return 'No se pudo consultar el historial de intentos';
   }
 }
 
@@ -615,6 +607,11 @@ export async function sendOfficialOtaTemplate(
     return { success: false, error: 'paused' };
   }
 
+  // Un mensaje que falla (p. ej. un chat que no admite mensajes) no se insiste sin fin; vale también para los envíos con force
+  if (await otaRetryBlock(cleanId, templateName)) {
+    return { success: false, error: 'retry_blocked' };
+  }
+
   // Expedia con saldo pendiente: el texto de "reservación confirmada" incluye la invitación (opcional) a pagar desde el portal
   const expediaPayable = templateName === 'reservacion_confirmada' && String(channel || '').toLowerCase().includes('expedia')
     ? await isExpediaWithBalance({ id: cleanId, channel })
@@ -667,9 +664,9 @@ export async function sendOtaWelcomeMessage({
     return { success: false, error: 'paused' };
   }
 
-  // Un envío que falló no se reintenta en cada ejecución del cron (cada intento gasta créditos de Beds24): se espera 30 min y hay tope diario
-  if (!force && await shouldBackOffOtaRetry(cleanId, 'ota_welcome_request_phone')) {
-    return { success: false, error: 'cooldown' };
+  // Un envío que falló no se reintenta sin fin (cada intento gasta créditos de Beds24)
+  if (!force && await otaRetryBlock(cleanId, 'ota_welcome_request_phone')) {
+    return { success: false, error: 'retry_blocked' };
   }
 
   const messageText = generateOtaWelcomeMessage(guestName, country);

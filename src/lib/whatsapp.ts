@@ -5,6 +5,7 @@ import { isTesterPhone } from '@/lib/test-phones';
 import { maskPhone } from '@/lib/log-mask';
 import { normalizePhone } from '@/lib/phone';
 import { EXPEDIA_CONFIRMED_META_TEMPLATE, isExpediaWithBalance, isMetaTemplateUnavailableError } from '@/lib/expedia-payable';
+import { automaticRetryBlock, closeFailedSend, hasRetryLimit } from '@/lib/whatsapp-retry-limit';
 
 // Se sigue exportando desde aquí: el resto del código servidor lo importa de whatsapp.ts
 export { normalizePhone };
@@ -832,6 +833,16 @@ export async function sendWhatsAppTemplate(
       }
     }
 
+    // Envíos automáticos que ya fallaron: 3 envíos como máximo en unos 30 minutos (los manuales del personal no se limitan)
+    if (bIdStr && !bypassPause && hasRetryLimit(templateName)) {
+      const blocked = await automaticRetryBlock(bIdStr, cleanedPhone, templateName);
+      if (blocked) {
+        groupMessageLocks.delete(lockKey); // no se ha enviado nada: un envío manual inmediato no debe darse por duplicado
+        console.log(`[WhatsApp Reintentos] No se envía ${templateName} a la reserva ${bIdStr}: ${blocked}.`);
+        return { success: false, error: blocked, data: { retryBlocked: true } };
+      }
+    }
+
     // C. Candado Atómico Previo en Base de Datos (Pre-Send DB Lock)
     try {
       const { data: insertedLock } = await supabase
@@ -1185,9 +1196,9 @@ export async function sendWhatsAppTemplate(
       }
 
       if (status !== 200) {
-        if (lockLogId) {
-          try { await supabase.from('whatsapp_logs').delete().eq('id', lockLogId); } catch (_) {}
-        }
+        // Si falta la plantilla alternativa no cuenta como intento: a continuación se envía la normal
+        const alternativeMissing = Boolean(metaTemplateOverride) && isMetaTemplateUnavailableError(resBody.error?.message);
+        await closeFailedSend(lockLogId, Boolean(bookingId) && hasRetryLimit(templateName) && !alternativeMissing);
         // Si falló el intento con una plantilla alternativa (p. ej. la de Expedia aún sin aprobar), se libera el candado en memoria
         // para que el reintento con la plantilla normal (mismo nombre interno) no se descarte como duplicado.
         if (metaTemplateOverride) groupMessageLocks.delete(lockKey);
@@ -1430,9 +1441,7 @@ Nuestro equipo lo está validando (este proceso puede tardar hasta 24 horas). Te
 
     return { success: true, data: resBody };
   } catch (err: any) {
-    if (lockLogId) {
-      try { await supabase.from('whatsapp_logs').delete().eq('id', lockLogId); } catch (_) {}
-    }
+    await closeFailedSend(lockLogId, Boolean(bookingId) && hasRetryLimit(templateName));
     console.error(`Exception sending WhatsApp template ${templateName}:`, err);
     return { success: false, error: err.message || 'Error de red' };
   }
