@@ -1035,7 +1035,7 @@ const ANTICIPO_METHODS = ['efectivo', 'tarjeta', 'transferencia'];
 
 /**
  * Línea de Payments de Beds24 para un anticipo registrado en la app. Devuelve null si el importe o el método no son válidos.
- * La descripción no puede contener las palabras que isInvoicePayment trata como descuento ('abono' contiene 'bono').
+ * La descripción no puede contener las palabras que isInvoicePayment trata como descuento.
  */
 export function anticipoPaymentItem(payment: { amount?: unknown; method?: unknown } | null | undefined) {
   const amount = Math.round(Number(payment?.amount) * 100) / 100;
@@ -1101,9 +1101,11 @@ export function isInvoicePayment(item: any): boolean {
   const type = String(item.type || '').toLowerCase().trim();
   const desc = String(item.description || '').toLowerCase().trim();
   
-  // Si la descripción o el tipo explícitamente indican descuento/cupón/voucher/promoción/código
-  const isDiscount = type === 'discount' || 
-    ['descuento', 'cupon', 'cupón', 'voucher', 'discount', 'promo', 'promocion', 'promoción', 'codigo', 'código', 'rebate', 'bono', 'oferta'].some(w => desc.includes(w));
+  // Si la descripción o el tipo explícitamente indican descuento/cupón/voucher/promoción/código.
+  // "bono" solo cuenta si empieza palabra: "Abono por transferencia" es dinero cobrado, y tomarlo por descuento
+  // restaba el anticipo dos veces (la reserva aparecía sin deuda y con el total rebajado).
+  const isDiscount = type === 'discount' || /\bbono/.test(desc) ||
+    ['descuento', 'cupon', 'cupón', 'voucher', 'discount', 'promo', 'promocion', 'promoción', 'codigo', 'código', 'rebate', 'oferta'].some(w => desc.includes(w));
   
   if (isDiscount) return false;
   
