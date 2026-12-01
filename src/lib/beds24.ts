@@ -1033,6 +1033,9 @@ export function extractOtaDetails(invoiceItems: any[], bookingId?: string | numb
 
 const ANTICIPO_METHODS = ['efectivo', 'tarjeta', 'transferencia'];
 
+/** Marca que llevan en Beds24 los cobros registrados desde la app */
+export const APP_PAYMENT_MARK = '[Jaroje OS]';
+
 /**
  * Línea de Payments de Beds24 para un anticipo registrado en la app. Devuelve null si el importe o el método no son válidos.
  * La descripción no puede contener las palabras que isInvoicePayment trata como descuento.
@@ -1041,7 +1044,7 @@ export function anticipoPaymentItem(payment: { amount?: unknown; method?: unknow
   const amount = Math.round(Number(payment?.amount) * 100) / 100;
   const method = String(payment?.method || '').toLowerCase();
   if (!Number.isFinite(amount) || amount <= 0 || !ANTICIPO_METHODS.includes(method)) return null;
-  return { type: 'payment', amount, description: `Anticipo ${method.toUpperCase()} [Jaroje OS]` };
+  return { type: 'payment', amount, description: `Anticipo ${method.toUpperCase()} ${APP_PAYMENT_MARK}` };
 }
 
 type InvoiceLine = { bookingId?: unknown; type?: string; description?: string; lineTotal?: unknown; amount?: unknown };
@@ -1100,7 +1103,10 @@ export function isInvoicePayment(item: any): boolean {
   if (!item) return false;
   const type = String(item.type || '').toLowerCase().trim();
   const desc = String(item.description || '').toLowerCase().trim();
-  
+
+  // Cobros registrados por la app (check-in, anticipos): son dinero recibido diga lo que diga el texto que escriba el personal
+  if (type === 'payment' && desc.includes(APP_PAYMENT_MARK.toLowerCase())) return true;
+
   // Si la descripción o el tipo explícitamente indican descuento/cupón/voucher/promoción/código.
   // "bono" solo cuenta si empieza palabra: "Abono por transferencia" es dinero cobrado, y tomarlo por descuento
   // restaba el anticipo dos veces (la reserva aparecía sin deuda y con el total rebajado).

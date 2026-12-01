@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getBeds24Token, getBeds24Bookings, clearBeds24Cache } from '@/lib/beds24';
+import { getBeds24Token, getBeds24Bookings, clearBeds24Cache, APP_PAYMENT_MARK } from '@/lib/beds24';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { sendTemplate3_ReservacionConfirmada, sendTemplate11_PagoAnticipoRecibido, sendTemplate6_BienvenidaCheckin } from '@/lib/whatsapp';
 
@@ -164,7 +164,9 @@ export async function POST(req: Request) {
     // Estructurar el pago según la especificación contable de Beds24 API v2:
     // - Las entradas de dinero (pagos recibidos) se mandan con qty = -1 y price = valor positivo.
     // - Se envía deposit: newDeposit para que el resumen del depósito se actualice explícitamente.
-    const description = customDescription || `Cobro Check-In ${paymentMethod.toUpperCase()}${employeeNum ? ` (Operador: ${employeeNum})` : ''} [Jaroje OS]`;
+    // La marca va siempre, también con texto escrito por el personal: así "voucher" o "promo" no convierten el cobro en descuento
+    const baseDescription = String(customDescription || `Cobro Check-In ${paymentMethod.toUpperCase()}${employeeNum ? ` (Operador: ${employeeNum})` : ''}`);
+    const description = baseDescription.includes(APP_PAYMENT_MARK) ? baseDescription : `${baseDescription} ${APP_PAYMENT_MARK}`;
 
     const beds24Response = await fetch('https://api.beds24.com/v2/bookings', {
       method: 'POST',
