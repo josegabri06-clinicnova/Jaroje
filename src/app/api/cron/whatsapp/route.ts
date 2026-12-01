@@ -22,6 +22,7 @@ import {
 } from '@/lib/whatsapp';
 import { isOtaChannel, sendOfficialOtaTemplate, isDummyOrInvalidPhone } from '@/lib/beds24-messages';
 import { expediaNeedsArrivalReminder } from '@/lib/expedia-payable';
+import { RETRY_WAIT_MS } from '@/lib/send-retry-policy';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // Hasta 5 minutos de ejecución continua en Vercel Pro
@@ -267,12 +268,11 @@ export async function GET(req: Request) {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const validLogs = (sentLogs || []).filter((l: any) => l.status !== 'failed');
 
-    // Cooldown de 30 minutos para reintentos de fallas recientes:
-    // Si un mensaje falló hace menos de 30 minutos, se pausa temporalmente para no saturar la API
-    const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    // Espera entre reintentos de fallos recientes (el máximo de intentos lo aplica cada canal al enviar, ver send-retry-policy.ts)
+    const retryWaitAgo = new Date(Date.now() - RETRY_WAIT_MS).toISOString();
     const recentFailedSet = new Set<string>();
     (sentLogs || []).forEach((l: any) => {
-      if (l.status === 'failed' && l.sent_at && l.sent_at >= thirtyMinutesAgo) {
+      if (l.status === 'failed' && l.sent_at && l.sent_at >= retryWaitAgo) {
         const rId = String(l.reservation_id || '').trim();
         const tmpl = String(l.template_name || '').trim();
         if (rId && tmpl) {
@@ -311,7 +311,7 @@ export async function GET(req: Request) {
       for (const t of variants) {
         if (bIdStr && sentBookingSet.has(`${bIdStr}_${t}`)) return true;
         if (phoneDigits && phoneDigits.length >= 7 && sentPhoneSet.has(`${phoneDigits}_${t}`)) return true;
-        // Pausa temporal de 30 minutos si falló recientemente
+        // Pausa temporal si falló recientemente
         if (bIdStr && recentFailedSet.has(`${bIdStr}_${t}`)) return true;
       }
       return false;
@@ -329,12 +329,11 @@ export async function GET(req: Request) {
     // Plantillas ya enviadas por la bandeja de las OTAs (una sola consulta por ejecución). El envío por la bandeja es
     // independiente del de WhatsApp: cada uno lleva su propio registro y un fallo en uno no bloquea ni repite el otro.
     const otaSentSet = new Set<string>();
-    // Envíos a la bandeja que fallaron hace menos de 30 minutos: se espera antes de reintentar (igual que con WhatsApp),
+    // Envíos a la bandeja que fallaron hace poco: se espera antes de reintentar (igual que con WhatsApp),
     // para no gastar una llamada a Beds24 en cada ejecución del cron con un chat que no acepta mensajes.
     const otaRecentFailedSet = new Set<string>();
     try {
       const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-      const thirtyMinAgoIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
       const { data: otaLogs } = await supabase
         .from('ota_messages_log')
         .select('booking_id, template_type, status, created_at')
@@ -345,7 +344,7 @@ export async function GET(req: Request) {
       (otaLogs || []).forEach((l: any) => {
         const key = `${String(l.booking_id).trim()}_${String(l.template_type).trim()}`;
         if (l.status === 'sent') otaSentSet.add(key);
-        else if (l.created_at && String(l.created_at) >= thirtyMinAgoIso) otaRecentFailedSet.add(key);
+        else if (l.created_at && Date.parse(String(l.created_at)) >= Date.now() - RETRY_WAIT_MS) otaRecentFailedSet.add(key);
       });
     } catch (otaLogErr) {
       console.warn('[Cron WhatsApp] No se pudo precargar ota_messages_log:', otaLogErr);
@@ -495,7 +494,7 @@ export async function GET(req: Request) {
               }
               markTemplateAsSent(bookingIdStr, guestPhone, logKey);
               reports.push(`Enviado ${friendlyLabel} (WhatsApp) a ${booking.guest_name} (ID: ${bookingIdStr})`);
-            } else {
+            } else if (!res.data?.retryBlocked) {
               console.warn(`[Cron WhatsApp] Error enviando ${templateName} a ${booking.guest_name}:`, res.error);
             }
           }
@@ -508,7 +507,7 @@ export async function GET(req: Request) {
             if (res.success) {
               if (!res.alreadySent) reports.push(`Enviado ${friendlyLabel} (OTA ${rawChannel}) a ${booking.guest_name} (ID: ${bookingIdStr})`);
               otaSentSet.add(`${bookingIdStr}_${logKey}`);
-            } else if (res.error !== 'paused') {
+            } else if (res.error !== 'paused' && res.error !== 'retry_blocked') {
               otaRecentFailedSet.add(`${bookingIdStr}_${logKey}`);
               console.warn(`[Cron WhatsApp] Error enviando ${templateName} a OTA ${rawChannel} (reserva ${bookingIdStr}):`, res.error);
             }
@@ -739,14 +738,14 @@ export async function GET(req: Request) {
                 const waRes = await sendTemplate3_ReservacionConfirmada(booking, false);
                 if (waRes.success) {
                   reports.push(`Enviado Mensaje 3 (Confirmada - Reciente/T-7) a ${booking.guest_name} (ID: ${bookingIdStr})`);
-                } else {
+                } else if (!(waRes.data as { retryBlocked?: boolean } | undefined)?.retryBlocked) {
                   console.error(`[Cron WhatsApp] Error enviando Mensaje 3 a ${booking.guest_name}:`, waRes.error);
                 }
               } else {
                 const waRes = await sendTemplate1_SolicitudRecibida(booking, false);
                 if (waRes.success) {
                   reports.push(`Enviado Mensaje 1 (Solicitud Recibida) a ${booking.guest_name} (ID: ${bookingIdStr})`);
-                } else {
+                } else if (!waRes.data?.retryBlocked) {
                   console.error(`[Cron WhatsApp] Error enviando Mensaje 1 a ${booking.guest_name}:`, waRes.error);
                 }
               }
@@ -766,7 +765,7 @@ export async function GET(req: Request) {
             if (otaRes.success) {
               otaSentSet.add(`${bookingIdStr}_${initialOtaTemplate}`);
               if (!otaRes.alreadySent) reports.push(`Enviado mensaje inicial (OTA ${rawChannel}) a ${booking.guest_name} (ID: ${bookingIdStr})`);
-            } else if (otaRes.error !== 'paused') {
+            } else if (otaRes.error !== 'paused' && otaRes.error !== 'retry_blocked') {
               otaRecentFailedSet.add(`${bookingIdStr}_${initialOtaTemplate}`);
               console.warn(`[Cron WhatsApp] Error enviando ${initialOtaTemplate} a OTA ${rawChannel} (reserva ${bookingIdStr}):`, otaRes.error);
             }

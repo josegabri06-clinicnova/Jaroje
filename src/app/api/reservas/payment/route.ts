@@ -69,6 +69,7 @@ export async function POST(req: Request) {
               .select('id')
               .eq('reservation_id', String(localRes.id))
               .eq('template_name', 'reservacion_confirmada')
+              .or('status.is.null,status.neq.failed')
               .limit(1);
 
             if (existingLogs && existingLogs.length > 0) {
@@ -222,6 +223,7 @@ export async function POST(req: Request) {
             .select('id')
             .eq('reservation_id', String(bookId))
             .eq('template_name', 'reservacion_confirmada')
+            .or('status.is.null,status.neq.failed')
             .limit(1);
 
           if (existingLogs && existingLogs.length > 0) {
