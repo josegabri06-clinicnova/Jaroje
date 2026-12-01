@@ -1078,10 +1078,13 @@ export function depositsInGroupTotal(deposits: number[], totalPrice: number): nu
   return repeated ? nonZero[0] : sum;
 }
 
-/** ¿La reserva tiene un anticipo anotado en Payments por "Registrar anticipo", Nueva reserva o Editar? (anticipoPaymentItem) */
+/**
+ * ¿La reserva tiene un anticipo anotado en Payments por la app? Cuenta "Registrar anticipo", Nueva reserva y Editar
+ * (anticipoPaymentItem) y los pagos del portal aprobados ("Abono por transferencia bancaria").
+ */
 export function hasAppAnticipo(booking: { hasAppAnticipo?: boolean; invoiceItems?: InvoiceLine[] }): boolean {
   return booking.hasAppAnticipo === true || (booking.invoiceItems || []).some(item =>
-    item.type === 'payment' && /^Anticipo (EFECTIVO|TARJETA|TRANSFERENCIA) \[Jaroje OS\]$/.test(item.description || ''));
+    item.type === 'payment' && /^(Anticipo (EFECTIVO|TARJETA|TRANSFERENCIA) \[Jaroje OS\]$|Abono por transferencia bancaria)/.test(item.description || ''));
 }
 
 /**
