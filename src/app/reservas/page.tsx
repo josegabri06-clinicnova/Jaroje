@@ -42,7 +42,7 @@ function getFinanceAccountFields(selectedVal: string, baseDesc: string): { accou
   };
 }
 
-const TABS = ['Todas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Completadas', 'Canceladas', 'Bloqueos'];
+const TABS = ['Todas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Completadas', 'Canceladas', 'Bloqueos'];
 
 const PHYSICAL_ROOM_GROUPS = [
   {
@@ -3913,7 +3913,8 @@ function ReservasListInner() {
       case 'Directas': return 'directas';
       case 'WhatsApp': return 'vía WhatsApp';
       case 'Airbnb': return 'de Airbnb';
-      case 'Booking': return 'de Booking.com';
+      case 'Booking.com': return 'de Booking.com';
+      case 'Expedia': return 'de Expedia';
       case 'Completadas': return 'completadas';
       case 'Canceladas': return 'canceladas';
       case 'Bloqueos': return 'bloqueadas por mantenimiento';
