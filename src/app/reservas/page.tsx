@@ -44,6 +44,21 @@ function getFinanceAccountFields(selectedVal: string, baseDesc: string): { accou
 
 const TABS = ['Todas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Completadas', 'Canceladas', 'Bloqueos'];
 
+// Nombres de las plantillas automáticas de WhatsApp para el aviso de "sin entregar"
+const WA_ALERT_LABELS: Record<string, string> = {
+  solicitud_recibida: 'Solicitud recibida',
+  reservacion_confirmada: 'Reservación confirmada',
+  recordatorio_7_dias: 'Recordatorio de 7 días',
+  preparacion_llegada: 'Preparación de llegada',
+  alojamiento_listo: 'Alojamiento listo',
+  bienvenida_checkin: 'Bienvenida de check-in',
+  seguimiento_satisfaccion: 'Seguimiento de estancia',
+  salida_checkout: 'Recordatorio de salida',
+  comparte_experiencia: 'Solicitud de reseña',
+  recibimiento_nuevamente: 'Seguimiento post-estancia',
+  disponibilidad_liberada: 'Disponibilidad liberada',
+};
+
 const PHYSICAL_ROOM_GROUPS = [
   {
     category: 'Apartamentos de 3 dormitorios (101-107)',
@@ -366,6 +381,8 @@ function ReservasListInner() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [userRole, setUserRole] = useState<string | null>(null);
+  // Plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan, por id de reserva
+  const [whatsappAlerts, setWhatsappAlerts] = useState<Record<string, { template: string; attempts: number }[]>>({});
   const [selectedMessageIndex, setSelectedMessageIndex] = useState<number>(1);
   const [copiedManualSuccess, setCopiedManualSuccess] = useState<boolean>(false);
   const [sendingTemplate, setSendingTemplate] = useState<boolean>(false);
@@ -2074,16 +2091,32 @@ function ReservasListInner() {
         }
       };
 
-      const [res, chk, acc, capRes, trData, billRes] = await Promise.all([
+      // Si falla, se conservan los avisos que ya había (nunca rompe la carga de reservas)
+      const fetchWhatsappAlerts = async () => {
+        try {
+          const r = await fetch('/api/whatsapp/undelivered', { cache: 'no-store' });
+          const j = await r.json();
+          if (!j.success || !Array.isArray(j.items)) return null;
+          const map: Record<string, { template: string; attempts: number }[]> = {};
+          for (const it of j.items) (map[String(it.reservationId)] ||= []).push({ template: String(it.template), attempts: Number(it.attempts) || 0 });
+          return map;
+        } catch {
+          return null;
+        }
+      };
+
+      const [res, chk, acc, capRes, trData, billRes, waAlerts] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()),
         supabase.from('checkins').select('*'),
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
         supabase.from('settings').select('value').eq('key', 'capacity_settings').maybeSingle(),
         fetchTransferReceipts(),
-        supabase.from('billing_requests').select('*').order('created_at', { ascending: false })
+        supabase.from('billing_requests').select('*').order('created_at', { ascending: false }),
+        fetchWhatsappAlerts()
       ]);
       const json = await res.json();
       if (billRes.data) setBillingRequests(billRes.data);
+      if (waAlerts) setWhatsappAlerts(waAlerts);
       
       let checkinMap: Record<string, any> = {};
       if (acc.data) setAccounts(acc.data);
@@ -3793,6 +3826,17 @@ function ReservasListInner() {
       if (compareIn !== 0) return compareIn;
       return (a.check_out || '').localeCompare(b.check_out || '');
     });
+  // Avisos de WhatsApp sin entregar de una reserva (en una tarjeta de grupo, los de todas sus habitaciones)
+  const whatsappAlertsOf = (r: any): { template: string; attempts: number }[] =>
+    (r?.is_group_card ? (r.group_members || []) : [r]).flatMap((m: any) => whatsappAlerts[String(m?.id)] || []);
+  const alertedReservas = activeReservas.filter(r => whatsappAlertsOf(r).length > 0);
+  const openReservation = (r: any) => {
+    setSelectedRes(r);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `/reservas?id=${r.id}`);
+    }
+  };
+
   // Reservas completadas / pasadas: ya hicieron checkout O la fecha de SALIDA ya transcurrió, y no están canceladas ni bloqueadas.
   const completedReservas = reservas
     .filter(r => r.status !== 'cancelled' && r.status !== 'black' && (r.is_checked_out || r.check_out < todayStr))
@@ -4027,6 +4071,36 @@ function ReservasListInner() {
           </div>
         )}
       </div>
+
+      {/* Aviso: plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan */}
+      {alertedReservas.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-start gap-3">
+          <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="text-[13px] font-bold text-amber-900">
+              WhatsApp sin entregar en {alertedReservas.length} reserva{alertedReservas.length !== 1 ? 's' : ''}
+            </p>
+            <p className="text-[11.5px] text-amber-800 font-medium mt-0.5">
+              El sistema ya no lo reintenta. Contacta al huésped por el chat de la OTA o por llamada.
+            </p>
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {alertedReservas.slice(0, 6).map(r => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => openReservation(r)}
+                  className="px-2.5 py-1 bg-white border border-amber-200 hover:bg-amber-100 text-amber-900 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  {r.guest_name} · {r.room_name}
+                </button>
+              ))}
+              {alertedReservas.length > 6 && (
+                <span className="px-1 py-1 text-[11px] font-bold text-amber-800">+{alertedReservas.length - 6} más</span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
@@ -4270,6 +4344,14 @@ function ReservasListInner() {
                       >
                         🔗 Consolidar
                       </button>
+                    )}
+                    {whatsappAlertsOf(r).length > 0 && (
+                      <span
+                        className="px-2 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 font-extrabold rounded text-[9.5px] uppercase tracking-wide"
+                        title="WhatsApp no entregado: contactar por la OTA o por llamada"
+                      >
+                        ⚠ WhatsApp
+                      </span>
                     )}
                     <span className="px-2 py-0.5 bg-blue-50 border border-blue-100 text-blue-700 font-bold rounded text-[9.5px] uppercase tracking-wide">
                       {r.channel}
@@ -6257,6 +6339,22 @@ function ReservasListInner() {
                           <span className="w-4 h-4 bg-white rounded-full shadow-sm block" />
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  {selectedRes && whatsappAlertsOf(selectedRes).length > 0 && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 mt-2 space-y-1">
+                      <p className="text-[12.5px] font-bold text-amber-900 flex items-center gap-1.5">
+                        <AlertCircle size={14} className="text-amber-600 shrink-0" />
+                        WhatsApp sin entregar
+                      </p>
+                      <p className="text-[11.5px] text-amber-800 font-medium">
+                        {Array.from(new Set(whatsappAlertsOf(selectedRes).map(a => WA_ALERT_LABELS[a.template] || a.template))).join(', ')}.
+                        {' '}El sistema ya no lo reintenta.{' '}
+                        {['airbnb', 'booking', 'expedia'].some(c => String(selectedRes.channel || '').toLowerCase().includes(c))
+                          ? `Contacta al huésped por el chat de ${selectedRes.channel} o por llamada, y pídele que escriba al WhatsApp del hotel.`
+                          : 'Contacta al huésped por llamada o desde WhatsApp Business.'}
+                      </p>
                     </div>
                   )}
 
