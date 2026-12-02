@@ -2,7 +2,7 @@
  * Multiplicadores de canal sobre la tarifa base (sin impuestos). Deben coincidir con los configurados en Beds24: la app no se los envía.
  * Los usan la pantalla Precios y el cálculo interno de la app. En la base de datos, settings.ota_multipliers tiene prioridad en el cálculo.
  */
-export const OTA_MULTIPLIERS = { airbnb: 1.201, booking: 1.3727, google: 1.4024745, expedia: 1.6336 };
+export const OTA_MULTIPLIERS = { airbnb: 1.201, booking: 1.3727, google: 1.4407585, expedia: 1.6336 };
 
 /** Impuesto de Airbnb: 19 % en la Habitación Doble (categoría 679077 de Beds24) y 21 % en el resto */
 export const DOUBLE_ROOM_ID = '679077';

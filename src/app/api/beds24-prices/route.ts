@@ -92,7 +92,7 @@ function buildTiers(
   fallbackTiers: { minStay: number; maxStay: number; offsetPct: number; name: string }[],
   multipliers: { airbnb: number; booking: number; google?: number; expedia?: number }
 ) {
-  const multGoogle = multipliers.google !== undefined ? multipliers.google : 1.4024745;
+  const multGoogle = multipliers.google !== undefined ? multipliers.google : OTA_MULTIPLIERS.google;
   const multExpedia = multipliers.expedia !== undefined ? multipliers.expedia : OTA_MULTIPLIERS.expedia;
   return fallbackTiers.map(ft => {
     const tierRaw = baseRaw > 0 ? baseRaw * (1 + ft.offsetPct / 100) : 0;
@@ -151,7 +151,7 @@ export async function GET() {
           : settingsRow.value)
       : { ...OTA_MULTIPLIERS };
 
-    if (!multipliers.google) multipliers.google = 1.4024745;
+    if (!multipliers.google) multipliers.google = OTA_MULTIPLIERS.google;
     if (!multipliers.expedia) multipliers.expedia = OTA_MULTIPLIERS.expedia;
 
     const seasonRanges = seasonRow?.value
@@ -267,7 +267,7 @@ export async function GET() {
             priceDirecto: Math.round(priceRaw * TAX_FACTOR),
             priceAirbnb:  Math.round(priceRaw * (multipliers.airbnb || OTA_MULTIPLIERS.airbnb) * airbnbTaxFor(room.id)),
             priceBooking: Math.round(priceRaw * (multipliers.booking || OTA_MULTIPLIERS.booking) * TAX_FACTOR * OTA_PROMO_FACTOR),
-            priceGoogle:  Math.round(priceRaw * (multipliers.google || 1.4024745)),
+            priceGoogle:  Math.round(priceRaw * (multipliers.google || OTA_MULTIPLIERS.google)),
             priceExpedia: Math.round(priceRaw * (multipliers.expedia || OTA_MULTIPLIERS.expedia) * OTA_PROMO_FACTOR),
           };
         });
@@ -420,7 +420,7 @@ export async function POST(req: Request) {
       const updatedOta = {
         airbnb: typeof airbnb === 'number' ? airbnb : (current.airbnb || OTA_MULTIPLIERS.airbnb),
         booking: typeof booking === 'number' ? booking : (current.booking || OTA_MULTIPLIERS.booking),
-        google: typeof google === 'number' ? google : (current.google || 1.4024745),
+        google: typeof google === 'number' ? google : (current.google || OTA_MULTIPLIERS.google),
         expedia: typeof expedia === 'number' ? expedia : (current.expedia || OTA_MULTIPLIERS.expedia),
       };
       const { error } = await supabase

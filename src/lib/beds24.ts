@@ -2654,7 +2654,7 @@ export function getDirectStayBreakdown(
   } else if (isBookingChannel) {
     summaryFormula += ` × ${channelMultiplier} (Booking * ${channelMultiplier} MUL * 1.19 TAX - 10% Promoción) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else if (isGoogleChannel) {
-    summaryFormula += ` × ${channelMultiplier} (Google * 1.4024745 MUL) = $${finalTotal.toLocaleString('es-MX')} MXN`;
+    summaryFormula += ` × ${channelMultiplier} (Google * ${channelMultiplier} MUL) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else if (isExpediaChannel) {
     summaryFormula += ` × ${channelMultiplier} (Expedia * ${channelMultiplier} MUL - 10% Promoción) = $${finalTotal.toLocaleString('es-MX')} MXN`;
   } else if (channelMultiplier !== 1.0) {
