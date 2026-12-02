@@ -117,6 +117,49 @@ export async function findGuestBooking(phone: string): Promise<{
   return null;
 }
 
+/** Días tras la salida durante los que un huésped que escribe NO recibe plantillas automáticas (salvo palabras clave): lo atiende recepción */
+const RECENT_GUEST_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Fecha de salida (aaaa-mm-dd) de la última estancia no cancelada de ese número, o null si nunca se hospedó */
+async function lastStayCheckOut(phone: string): Promise<string | null> {
+  const suffix = phone.length >= 10 ? phone.slice(-10) : phone;
+  let last: string | null = null;
+  const keep = (date: unknown) => {
+    const d = String(date || '').slice(0, 10);
+    if (d && (!last || d > last)) last = d;
+  };
+  try {
+    const { data: b24 } = await supabase
+      .from('beds24_reservations')
+      .select('guest_phone, check_out')
+      .ilike('guest_phone', `%${suffix}%`)
+      .neq('status', 'cancelled')
+      .order('check_out', { ascending: false })
+      .limit(10);
+    (b24 || []).filter(b => phonesMatch(b.guest_phone, phone)).forEach(b => keep(b.check_out));
+
+    const { data: loc } = await supabase
+      .from('local_reservas')
+      .select('phone, check_out')
+      .ilike('phone', `%${suffix}%`)
+      .neq('status', 'cancelled')
+      .order('check_out', { ascending: false })
+      .limit(10);
+    (loc || []).filter(b => phonesMatch(b.phone, phone)).forEach(b => keep(b.check_out));
+  } catch (err) {
+    console.warn('[Inbound Handler] Error buscando la última estancia del número:', err);
+  }
+  return last;
+}
+
+/** true si la última estancia terminada de ese número acabó hace menos de RECENT_GUEST_DAYS días */
+async function leftRecently(phone: string): Promise<boolean> {
+  const checkOut = await lastStayCheckOut(phone);
+  const checkOutMs = checkOut ? new Date(checkOut + 'T23:59:59Z').getTime() : 0;
+  return checkOutMs > 0 && Date.now() - checkOutMs < RECENT_GUEST_DAYS * DAY_MS;
+}
+
 export interface InboundMessageParams {
   guest_phone: string;
   guest_name?: string;
@@ -675,7 +718,12 @@ export async function handleInboundMessage(params: InboundMessageParams) {
   // Excepción: un mensaje que solo pide WiFi/claves (texto o botón) NO dispara la bienvenida de primer contacto
   // (suele ser un familiar del huésped). Si además trae palabras clave de reserva, la bienvenida la envía el bloque D.
   const isWifiRequest = isWifiKeywordText || isWifiButton;
-  const shouldSendWelcome = !guestBooking && lastWelcomeSentAt === 0 && !isExplicitBookingIntent && !isWifiRequest;
+  // Quien salió hace menos de una semana (por ejemplo, responde a "¿Cómo estuvo tu experiencia?") no recibe la bienvenida ni otra plantilla:
+  // la conversación pasa a modo manual para que recepción le conteste en persona. Si escribe palabras clave (cotizar, wifi, portal…)
+  // se atiende como siempre. Pasados 7 días desde su salida se trata como siempre.
+  const isRecentGuestPlainMessage = !guestBooking && !isExplicitBookingIntent && !isWifiRequest && !isAutoReplyTriggered && await leftRecently(phone);
+  if (isRecentGuestPlainMessage) forceHuman = true;
+  const shouldSendWelcome = !guestBooking && lastWelcomeSentAt === 0 && !isExplicitBookingIntent && !isWifiRequest && !isRecentGuestPlainMessage;
 
   if (shouldSendWelcome) {
     try {
