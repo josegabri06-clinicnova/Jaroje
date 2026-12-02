@@ -678,7 +678,15 @@ export default function AnalyticsPage() {
     return Array.from(yearsSet).sort((a, b) => b - a);
   }, [reservas, finanzas, currentActualYear]);
 
+  // Primer día con datos de Beds24: antes no hay reservas guardadas, así que esas noches no se cuentan como disponibles en la ocupación
+  const firstDataDay = useMemo(() => periodBounds(reservas.filter(isBeds24Room), '', '').start, [reservas]);
+
   const yearlyComparisonData = useMemo(() => {
+    const availableRoomNights = (start: string, end: string) => {
+      const from = firstDataDay && firstDataDay > start ? firstDataDay : start;
+      return from > end ? 0 : BEDS24_ROOMS * daysInPeriod(from, end);
+    };
+
     const monthsNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     
     const calculateDataForYear = (year: number) => {
@@ -715,7 +723,7 @@ export default function AnalyticsPage() {
         const utilidadNeta = ingresosNetosMes - egresosJaroje;
 
         // Ocupación del mes
-        const possibleRoomNights = BEDS24_ROOMS * endOfMonthDate.getDate();
+        const possibleRoomNights = availableRoomNights(startOfMonthStr, endOfMonthStr);
         const occupiedNights = reservas.reduce((sum, r) =>
           sum + (isSoldStay(r) && isBeds24Room(r) ? nightsInPeriod(r, startOfMonthStr, endOfMonthStr) : 0), 0);
 
@@ -747,7 +755,7 @@ export default function AnalyticsPage() {
       // Ocupación promedio anual
       const startOfYear = `${year}-01-01`;
       const endOfYear = `${year}-12-31`;
-      const possibleNightsYear = BEDS24_ROOMS * daysInPeriod(startOfYear, endOfYear);
+      const possibleNightsYear = availableRoomNights(startOfYear, endOfYear);
       const occupiedYear = reservas.reduce((sum, r) =>
         sum + (isSoldStay(r) && isBeds24Room(r) ? nightsInPeriod(r, startOfYear, endOfYear) : 0), 0);
 
@@ -793,7 +801,7 @@ export default function AnalyticsPage() {
         ocupacion: generateChartData('ocupacion')
       }
     };
-  }, [finanzas, reservas, selectedYoYYear, previousYoYYear]);
+  }, [finanzas, reservas, selectedYoYYear, previousYoYYear, firstDataDay]);
 
   // ── SECCIÓN AUXILIAR: BREAKDOWN DE CANALES BEDS24 (FILTRADO POR RANGO) ────
   const { channelData, totalNochesCanales, reservasRevenuePeriodo } = useMemo(() => {
@@ -1559,7 +1567,7 @@ export default function AnalyticsPage() {
               {/* 5. % OCUPACIÓN */}
               <DoubleBarChart
                 title="% OCUPACIÓN DE HABITACIONES"
-                description={`Tasa de ocupación mensual (sobre ${BEDS24_ROOMS} habitaciones de Beds24) (${selectedYoYYear} vs ${previousYoYYear})`}
+                description={`Tasa de ocupación mensual (sobre ${BEDS24_ROOMS} habitaciones de Beds24, contando desde el primer día con datos) (${selectedYoYYear} vs ${previousYoYYear})`}
                 prevYear={previousYoYYear}
                 currYear={selectedYoYYear}
                 prevTotal={yearlyComparisonData.prevData.totals.ocupacion}
