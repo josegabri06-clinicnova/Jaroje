@@ -4081,7 +4081,7 @@ function ReservasListInner() {
               WhatsApp sin entregar en {alertedReservas.length} reserva{alertedReservas.length !== 1 ? 's' : ''}
             </p>
             <p className="text-[11.5px] text-amber-800 font-medium mt-0.5">
-              El sistema ya no lo reintenta. Contacta al huésped por el chat de la OTA o por llamada.
+              El sistema ya no lo reintenta. Escríbele por el chat de la OTA o envíale una plantilla oficial de WhatsApp a mano desde la reserva.
             </p>
             <div className="flex flex-wrap gap-1.5 mt-2">
               {alertedReservas.slice(0, 6).map(r => (
@@ -6352,9 +6352,18 @@ function ReservasListInner() {
                         {Array.from(new Set(whatsappAlertsOf(selectedRes).map(a => WA_ALERT_LABELS[a.template] || a.template))).join(', ')}.
                         {' '}El sistema ya no lo reintenta.{' '}
                         {['airbnb', 'booking', 'expedia'].some(c => String(selectedRes.channel || '').toLowerCase().includes(c))
-                          ? `Contacta al huésped por el chat de ${selectedRes.channel} o por llamada, y pídele que escriba al WhatsApp del hotel.`
-                          : 'Contacta al huésped por llamada o desde WhatsApp Business.'}
+                          ? `Escríbele por el chat de ${selectedRes.channel} o envíale una plantilla oficial de WhatsApp a mano.`
+                          : 'Envíale una plantilla oficial de WhatsApp a mano.'}
                       </p>
+                      {userRole === 'admin' && (
+                        <button
+                          type="button"
+                          onClick={() => document.getElementById('wa-templates-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                          className="mt-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11.5px] font-bold transition-colors cursor-pointer"
+                        >
+                          Enviar plantilla de WhatsApp
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -7272,7 +7281,7 @@ function ReservasListInner() {
 
                   {/* PLANTILLAS DE MENSAJES (Manual de Comunicación Oficial) */}
                   {userRole === 'admin' && selectedRes && selectedRes.id !== 'walkin' && (
-                    <div className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)] space-y-3.5 mt-4">
+                    <div id="wa-templates-section" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)] space-y-3.5 mt-4">
                       <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
                         <div className="flex items-center gap-2">
                           <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
