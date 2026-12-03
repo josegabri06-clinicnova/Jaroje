@@ -44,20 +44,8 @@ function getFinanceAccountFields(selectedVal: string, baseDesc: string): { accou
 
 const TABS = ['Todas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Completadas', 'Canceladas', 'Bloqueos'];
 
-// Nombres de las plantillas automáticas de WhatsApp para el aviso de "sin entregar"
-const WA_ALERT_LABELS: Record<string, string> = {
-  solicitud_recibida: 'Solicitud recibida',
-  reservacion_confirmada: 'Reservación confirmada',
-  recordatorio_7_dias: 'Recordatorio de 7 días',
-  preparacion_llegada: 'Preparación de llegada',
-  alojamiento_listo: 'Alojamiento listo',
-  bienvenida_checkin: 'Bienvenida de check-in',
-  seguimiento_satisfaccion: 'Seguimiento de estancia',
-  salida_checkout: 'Recordatorio de salida',
-  comparte_experiencia: 'Solicitud de reseña',
-  recibimiento_nuevamente: 'Seguimiento post-estancia',
-  disponibilidad_liberada: 'Disponibilidad liberada',
-};
+// Envíos de WhatsApp que se ven en el historial de una reserva antes de pulsar "Ver más"
+const WA_LOGS_COLLAPSED = 5;
 
 const PHYSICAL_ROOM_GROUPS = [
   {
@@ -383,6 +371,9 @@ function ReservasListInner() {
   const [userRole, setUserRole] = useState<string | null>(null);
   // Plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan, por id de reserva
   const [whatsappAlerts, setWhatsappAlerts] = useState<Record<string, { template: string; attempts: number }[]>>({});
+  const whatsappAlertsRequest = useRef(0); // para que una respuesta atrasada no pise a una más nueva
+  const [showWhatsappAlerts, setShowWhatsappAlerts] = useState(false);
+  const [showAllWhatsappAlerts, setShowAllWhatsappAlerts] = useState(false);
   const [selectedMessageIndex, setSelectedMessageIndex] = useState<number>(1);
   const [copiedManualSuccess, setCopiedManualSuccess] = useState<boolean>(false);
   const [sendingTemplate, setSendingTemplate] = useState<boolean>(false);
@@ -412,6 +403,8 @@ function ReservasListInner() {
   const [waExcludedContact, setWaExcludedContact] = useState<{ excluded: boolean; name: string; source: 'personal' | 'employee' | 'admin' } | null>(null);
   const [waLogsLoading, setWaLogsLoading] = useState(false);
   const [waLogsError, setWaLogsError] = useState<string | null>(null);
+  // Id de la reserva cuyo historial se ve completo: al abrir otra vuelve a salir recortado
+  const [waLogsExpandedFor, setWaLogsExpandedFor] = useState<string | null>(null);
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [savingNotesOnly, setSavingNotesOnly] = useState(false);
   const [savingPhoneOnly, setSavingPhoneOnly] = useState(false);
@@ -2105,18 +2098,22 @@ function ReservasListInner() {
         }
       };
 
-      const [res, chk, acc, capRes, trData, billRes, waAlerts] = await Promise.all([
+      // Sin esperar: la lista de reservas no se retrasa por los avisos de WhatsApp
+      const waRequest = ++whatsappAlertsRequest.current;
+      void fetchWhatsappAlerts().then(alerts => {
+        if (alerts && waRequest === whatsappAlertsRequest.current) setWhatsappAlerts(alerts);
+      });
+
+      const [res, chk, acc, capRes, trData, billRes] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()),
         supabase.from('checkins').select('*'),
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
         supabase.from('settings').select('value').eq('key', 'capacity_settings').maybeSingle(),
         fetchTransferReceipts(),
-        supabase.from('billing_requests').select('*').order('created_at', { ascending: false }),
-        fetchWhatsappAlerts()
+        supabase.from('billing_requests').select('*').order('created_at', { ascending: false })
       ]);
       const json = await res.json();
       if (billRes.data) setBillingRequests(billRes.data);
-      if (waAlerts) setWhatsappAlerts(waAlerts);
       
       let checkinMap: Record<string, any> = {};
       if (acc.data) setAccounts(acc.data);
@@ -4009,6 +4006,19 @@ function ReservasListInner() {
             <Download size={13} className={exportLoading ? 'animate-bounce' : ''} />
             SQL
           </button>
+          {alertedReservas.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowWhatsappAlerts(v => !v)}
+              aria-expanded={showWhatsappAlerts}
+              aria-label={`WhatsApp sin entregar: ${alertedReservas.length}`}
+              title="WhatsApp sin entregar"
+              className={`flex items-center gap-1.5 px-3 py-2 text-[12px] font-bold text-amber-800 border border-amber-200 rounded-xl shadow-sm transition-all active:scale-95 cursor-pointer ${showWhatsappAlerts ? 'bg-amber-200' : 'bg-amber-50 hover:bg-amber-100'}`}
+            >
+              <AlertTriangle size={14} className="text-amber-600" />
+              {alertedReservas.length}
+            </button>
+          )}
         </div>
 
       </div>
@@ -4073,7 +4083,7 @@ function ReservasListInner() {
       </div>
 
       {/* Aviso: plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan */}
-      {alertedReservas.length > 0 && (
+      {showWhatsappAlerts && alertedReservas.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-start gap-3">
           <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
           <div className="min-w-0">
@@ -4084,7 +4094,7 @@ function ReservasListInner() {
               El sistema ya no lo reintenta. Escríbele por el chat de la OTA o envíale una plantilla oficial de WhatsApp a mano desde la reserva.
             </p>
             <div className="flex flex-wrap gap-1.5 mt-2">
-              {alertedReservas.slice(0, 6).map(r => (
+              {(showAllWhatsappAlerts ? alertedReservas : alertedReservas.slice(0, 6)).map(r => (
                 <button
                   key={r.id}
                   type="button"
@@ -4095,7 +4105,14 @@ function ReservasListInner() {
                 </button>
               ))}
               {alertedReservas.length > 6 && (
-                <span className="px-1 py-1 text-[11px] font-bold text-amber-800">+{alertedReservas.length - 6} más</span>
+                <button
+                  type="button"
+                  onClick={() => setShowAllWhatsappAlerts(v => !v)}
+                  aria-expanded={showAllWhatsappAlerts}
+                  className="px-2.5 py-1 text-[11px] font-bold text-amber-800 underline underline-offset-2 hover:text-amber-950 cursor-pointer"
+                >
+                  {showAllWhatsappAlerts ? 'Ver menos' : `+${alertedReservas.length - 6} más`}
+                </button>
               )}
             </div>
           </div>
@@ -6342,31 +6359,6 @@ function ReservasListInner() {
                     </div>
                   )}
 
-                  {selectedRes && whatsappAlertsOf(selectedRes).length > 0 && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 mt-2 space-y-1">
-                      <p className="text-[12.5px] font-bold text-amber-900 flex items-center gap-1.5">
-                        <AlertCircle size={14} className="text-amber-600 shrink-0" />
-                        WhatsApp sin entregar
-                      </p>
-                      <p className="text-[11.5px] text-amber-800 font-medium">
-                        {Array.from(new Set(whatsappAlertsOf(selectedRes).map(a => WA_ALERT_LABELS[a.template] || a.template))).join(', ')}.
-                        {' '}El sistema ya no lo reintenta.{' '}
-                        {['airbnb', 'booking', 'expedia'].some(c => String(selectedRes.channel || '').toLowerCase().includes(c))
-                          ? `Escríbele por el chat de ${selectedRes.channel} o envíale una plantilla oficial de WhatsApp a mano.`
-                          : 'Envíale una plantilla oficial de WhatsApp a mano.'}
-                      </p>
-                      {userRole === 'admin' && (
-                        <button
-                          type="button"
-                          onClick={() => document.getElementById('wa-templates-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                          className="mt-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11.5px] font-bold transition-colors cursor-pointer"
-                        >
-                          Enviar plantilla de WhatsApp
-                        </button>
-                      )}
-                    </div>
-                  )}
-
                   {/* Historial real de WhatsApp (Meta API) */}
                   {selectedRes && selectedRes.id !== 'walkin' && selectedRes.status !== 'black' && (
                     <div className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)] space-y-3 mt-2">
@@ -6428,7 +6420,7 @@ function ReservasListInner() {
                         </div>
                       ) : (
                         <div className="space-y-2 text-left">
-                          {waLogs.map((log: any) => {
+                          {(waLogsExpandedFor === String(selectedRes.id) ? waLogs : waLogs.slice(0, WA_LOGS_COLLAPSED)).map((log: any) => {
                             const st = String(log.status || 'sent').toLowerCase();
                             const badgeCfg =
                               st === 'read'
@@ -6465,6 +6457,16 @@ function ReservasListInner() {
                               </div>
                             );
                           })}
+                          {waLogs.length > WA_LOGS_COLLAPSED && (
+                            <button
+                              type="button"
+                              onClick={() => setWaLogsExpandedFor(v => v === String(selectedRes.id) ? null : String(selectedRes.id))}
+                              aria-expanded={waLogsExpandedFor === String(selectedRes.id)}
+                              className="w-full py-2 text-[11px] font-bold text-zinc-600 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 rounded-xl transition-colors cursor-pointer"
+                            >
+                              {waLogsExpandedFor === String(selectedRes.id) ? 'Ver menos' : `Ver ${waLogs.length - WA_LOGS_COLLAPSED} más`}
+                            </button>
+                          )}
                         </div>
                       )}
 
@@ -7281,7 +7283,7 @@ function ReservasListInner() {
 
                   {/* PLANTILLAS DE MENSAJES (Manual de Comunicación Oficial) */}
                   {userRole === 'admin' && selectedRes && selectedRes.id !== 'walkin' && (
-                    <div id="wa-templates-section" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)] space-y-3.5 mt-4">
+                    <div className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)] space-y-3.5 mt-4">
                       <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
                         <div className="flex items-center gap-2">
                           <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
