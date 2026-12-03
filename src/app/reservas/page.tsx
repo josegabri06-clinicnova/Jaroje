@@ -383,6 +383,7 @@ function ReservasListInner() {
   const [userRole, setUserRole] = useState<string | null>(null);
   // Plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan, por id de reserva
   const [whatsappAlerts, setWhatsappAlerts] = useState<Record<string, { template: string; attempts: number }[]>>({});
+  const whatsappAlertsRequest = useRef(0); // para que una respuesta atrasada no pise a una más nueva
   const [showWhatsappAlerts, setShowWhatsappAlerts] = useState(false);
   const [showAllWhatsappAlerts, setShowAllWhatsappAlerts] = useState(false);
   const [selectedMessageIndex, setSelectedMessageIndex] = useState<number>(1);
@@ -2107,18 +2108,22 @@ function ReservasListInner() {
         }
       };
 
-      const [res, chk, acc, capRes, trData, billRes, waAlerts] = await Promise.all([
+      // Sin esperar: la lista de reservas no se retrasa por los avisos de WhatsApp
+      const waRequest = ++whatsappAlertsRequest.current;
+      void fetchWhatsappAlerts().then(alerts => {
+        if (alerts && waRequest === whatsappAlertsRequest.current) setWhatsappAlerts(alerts);
+      });
+
+      const [res, chk, acc, capRes, trData, billRes] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()),
         supabase.from('checkins').select('*'),
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
         supabase.from('settings').select('value').eq('key', 'capacity_settings').maybeSingle(),
         fetchTransferReceipts(),
-        supabase.from('billing_requests').select('*').order('created_at', { ascending: false }),
-        fetchWhatsappAlerts()
+        supabase.from('billing_requests').select('*').order('created_at', { ascending: false })
       ]);
       const json = await res.json();
       if (billRes.data) setBillingRequests(billRes.data);
-      if (waAlerts) setWhatsappAlerts(waAlerts);
       
       let checkinMap: Record<string, any> = {};
       if (acc.data) setAccounts(acc.data);

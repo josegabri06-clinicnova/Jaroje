@@ -40,7 +40,8 @@ const phoneKey = (phone: unknown) => String(phone ?? '').replace(/\D/g, '').slic
 export function findUndelivered(
   logs: UndeliveredLog[],
   reservations: { id: string; phone: string | null }[],
-  now: number = Date.now()
+  now: number = Date.now(),
+  max: number = MAX_ALERTS
 ): UndeliveredAlert[] {
   const currentPhone = new Map(reservations.map(r => [String(r.id), phoneKey(r.phone)]));
   const groups = new Map<string, { reservationId: string; template: string; delivered: boolean; failed: number[] }>();
@@ -79,7 +80,7 @@ export function findUndelivered(
     if ((lastReached.get(currentPhone.get(g.reservationId)!) ?? 0) > Math.max(...g.failed)) continue;
     alerts.push({ reservationId: g.reservationId, template: g.template, attempts: g.failed.length, lastFailedAt: new Date(Math.max(...g.failed)).toISOString() });
   }
-  return alerts.sort((a, b) => b.lastFailedAt.localeCompare(a.lastFailedAt)).slice(0, MAX_ALERTS);
+  return alerts.sort((a, b) => b.lastFailedAt.localeCompare(a.lastFailedAt)).slice(0, max);
 }
 
 const chunks = <T,>(items: T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size));
@@ -113,13 +114,13 @@ export async function loadUndelivered(now: number = Date.now()): Promise<Undeliv
   if (reservations.length === 0) return [];
 
   // Envíos de esas reservas: fallidos y correctos, sin límite de antigüedad
-  const logs: UndeliveredLog[] = [];
-  for (const ids of chunks(reservations.map(r => r.id), CHUNK)) {
-    logs.push(...await readAll<UndeliveredLog>((from, to) => supabase.from('whatsapp_logs').select(LOG_COLUMNS)
-      .in('reservation_id', ids).order('id').range(from, to)));
-  }
+  const logs = (await Promise.all(chunks(reservations.map(r => r.id), CHUNK).map(ids =>
+    readAll<UndeliveredLog>((from, to) => supabase.from('whatsapp_logs').select(LOG_COLUMNS)
+      .in('reservation_id', ids).order('id').range(from, to))
+  ))).flat();
 
-  const alerts = findUndelivered(logs, reservations, now);
+  // Sin tope todavía: primero se apagan avisos por teléfono y solo al final se recorta a MAX_ALERTS
+  const alerts = findUndelivered(logs, reservations, now, Infinity);
   if (alerts.length === 0) return [];
 
   // Mensajes recibidos después del primero de esos fallos, de cualquier reserva o sin reserva: pueden apagar avisos por teléfono
