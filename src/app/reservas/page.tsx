@@ -44,6 +44,9 @@ function getFinanceAccountFields(selectedVal: string, baseDesc: string): { accou
 
 const TABS = ['Todas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Completadas', 'Canceladas', 'Bloqueos'];
 
+// Días hacia atrás (por fecha de salida) que muestra la pestaña "Completadas"
+const COMPLETED_HISTORY_DAYS = 30;
+
 // Envíos de WhatsApp que se ven en el historial de una reserva antes de pulsar "Ver más"
 const WA_LOGS_COLLAPSED = 5;
 
@@ -371,6 +374,9 @@ function ReservasListInner() {
   const [userRole, setUserRole] = useState<string | null>(null);
   // Plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan, por id de reserva
   const [whatsappAlerts, setWhatsappAlerts] = useState<Record<string, { template: string; attempts: number }[]>>({});
+  // El historial de completadas solo se pide a partir de que se abre su pestaña, para no alargar la carga normal
+  const completedHistoryRef = useRef(false);
+  const reservasRequest = useRef(0); // para que una carga atrasada (sin historial) no pise a una más nueva
   const whatsappAlertsRequest = useRef(0); // para que una respuesta atrasada no pise a una más nueva
   const [showWhatsappAlerts, setShowWhatsappAlerts] = useState(false);
   const [showAllWhatsappAlerts, setShowAllWhatsappAlerts] = useState(false);
@@ -2073,6 +2079,7 @@ function ReservasListInner() {
     window.dispatchEvent(new Event('refresh-start'));
     setIsLoading(true);
     setTokenError(false);
+    const request = ++reservasRequest.current;
     try {
       const fetchTransferReceipts = async () => {
         try {
@@ -2105,7 +2112,7 @@ function ReservasListInner() {
       });
 
       const [res, chk, acc, capRes, trData, billRes] = await Promise.all([
-        fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()),
+        fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}${completedHistoryRef.current ? `&completedDays=${COMPLETED_HISTORY_DAYS}` : ''}&t=` + Date.now()),
         supabase.from('checkins').select('*'),
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
         supabase.from('settings').select('value').eq('key', 'capacity_settings').maybeSingle(),
@@ -2113,6 +2120,7 @@ function ReservasListInner() {
         supabase.from('billing_requests').select('*').order('created_at', { ascending: false })
       ]);
       const json = await res.json();
+      if (request !== reservasRequest.current) return;
       if (billRes.data) setBillingRequests(billRes.data);
       
       let checkinMap: Record<string, any> = {};
@@ -3811,6 +3819,12 @@ function ReservasListInner() {
   }, []);
 
 
+
+  useEffect(() => {
+    if (activeTab !== 'Completadas' || completedHistoryRef.current) return;
+    completedHistoryRef.current = true;
+    fetchReservasRef.current();
+  }, [activeTab]);
 
   const todayStr = getLocalDateStr();
 
