@@ -106,6 +106,10 @@ export async function GET(req: Request) {
       }
     }
 
+    // ?completedDays=30 (pestaña "Completadas"): amplía hacia atrás las salidas que se devuelven, como máximo 30 días.
+    // Sin el parámetro no cambia nada: 48 h en Beds24 y 24 h en las habitaciones locales.
+    const completedDays = Math.min(30, Math.max(0, Math.floor(Number(searchParams.get('completedDays')) || 0)));
+
     let query = supabase.from('beds24_reservations').select('*');
     if (!includeCancelled) {
       const formatter = new Intl.DateTimeFormat('fr-CA', {
@@ -114,9 +118,9 @@ export async function GET(req: Request) {
         month: '2-digit',
         day: '2-digit'
       });
-      const fortyEightHoursAgoStr = formatter.format(new Date(Date.now() - 48 * 60 * 60 * 1000));
+      const fortyEightHoursAgoStr = formatter.format(new Date(Date.now() - (completedDays ? completedDays * 24 : 48) * 60 * 60 * 1000));
       const oneMonthAgoIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      // Traer las no canceladas operativas (checkout en últimas 48h o futuro)
+      // Traer las no canceladas operativas (checkout en últimas 48h, o en los días pedidos, o futuro)
       // y las canceladas del último mes (hasta 30 días)
       query = query.or(`and(status.neq.cancelled,check_out.gte.${fortyEightHoursAgoStr}),and(status.eq.cancelled,updated_at.gte.${oneMonthAgoIso})`);
     }
@@ -199,7 +203,7 @@ export async function GET(req: Request) {
           month: '2-digit',
           day: '2-digit'
         });
-        const yesterdayStr = formatter.format(new Date(Date.now() - 24 * 60 * 60 * 1000));
+        const yesterdayStr = formatter.format(new Date(Date.now() - (completedDays || 1) * 24 * 60 * 60 * 1000));
         const oneMonthAgoIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
         // Traer las no canceladas que tengan checkout ayer o posterior (activas y completadas recientes < 24h),
         // y además las canceladas de hasta 1 mes (30 días).
