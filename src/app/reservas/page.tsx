@@ -383,6 +383,8 @@ function ReservasListInner() {
   const [userRole, setUserRole] = useState<string | null>(null);
   // Plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan, por id de reserva
   const [whatsappAlerts, setWhatsappAlerts] = useState<Record<string, { template: string; attempts: number }[]>>({});
+  const [showWhatsappAlerts, setShowWhatsappAlerts] = useState(false);
+  const [showAllWhatsappAlerts, setShowAllWhatsappAlerts] = useState(false);
   const [selectedMessageIndex, setSelectedMessageIndex] = useState<number>(1);
   const [copiedManualSuccess, setCopiedManualSuccess] = useState<boolean>(false);
   const [sendingTemplate, setSendingTemplate] = useState<boolean>(false);
@@ -4009,6 +4011,19 @@ function ReservasListInner() {
             <Download size={13} className={exportLoading ? 'animate-bounce' : ''} />
             SQL
           </button>
+          {alertedReservas.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowWhatsappAlerts(v => !v)}
+              aria-expanded={showWhatsappAlerts}
+              aria-label={`WhatsApp sin entregar: ${alertedReservas.length}`}
+              title="WhatsApp sin entregar"
+              className={`flex items-center gap-1.5 px-3 py-2 text-[12px] font-bold text-amber-800 border border-amber-200 rounded-xl shadow-sm transition-all active:scale-95 cursor-pointer ${showWhatsappAlerts ? 'bg-amber-200' : 'bg-amber-50 hover:bg-amber-100'}`}
+            >
+              <AlertTriangle size={14} className="text-amber-600" />
+              {alertedReservas.length}
+            </button>
+          )}
         </div>
 
       </div>
@@ -4073,7 +4088,7 @@ function ReservasListInner() {
       </div>
 
       {/* Aviso: plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan */}
-      {alertedReservas.length > 0 && (
+      {showWhatsappAlerts && alertedReservas.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-start gap-3">
           <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
           <div className="min-w-0">
@@ -4084,7 +4099,7 @@ function ReservasListInner() {
               El sistema ya no lo reintenta. Escríbele por el chat de la OTA o envíale una plantilla oficial de WhatsApp a mano desde la reserva.
             </p>
             <div className="flex flex-wrap gap-1.5 mt-2">
-              {alertedReservas.slice(0, 6).map(r => (
+              {(showAllWhatsappAlerts ? alertedReservas : alertedReservas.slice(0, 6)).map(r => (
                 <button
                   key={r.id}
                   type="button"
@@ -4095,7 +4110,14 @@ function ReservasListInner() {
                 </button>
               ))}
               {alertedReservas.length > 6 && (
-                <span className="px-1 py-1 text-[11px] font-bold text-amber-800">+{alertedReservas.length - 6} más</span>
+                <button
+                  type="button"
+                  onClick={() => setShowAllWhatsappAlerts(v => !v)}
+                  aria-expanded={showAllWhatsappAlerts}
+                  className="px-2.5 py-1 text-[11px] font-bold text-amber-800 underline underline-offset-2 hover:text-amber-950 cursor-pointer"
+                >
+                  {showAllWhatsappAlerts ? 'Ver menos' : `+${alertedReservas.length - 6} más`}
+                </button>
               )}
             </div>
           </div>
