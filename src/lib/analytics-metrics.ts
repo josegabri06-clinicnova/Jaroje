@@ -72,3 +72,10 @@ export function airbnbRetainedTaxes(channel: unknown, price: number, commission:
   const payout = match ? Number(match[1].replace(/,/g, '')) : 0;
   return payout > 0 ? Math.max(0, Math.round((price - commission - payout) * 100) / 100) : 0;
 }
+
+/**
+ * Gasto operativo del hotel: ni retiros personales ni traspasos. Un traspaso mueve dinero entre cuentas propias
+ * (Finanzas lo apunta como "gasto" en la cuenta de origen e "ingreso" en la de destino), así que no se ha gastado nada.
+ */
+export const isOperatingExpense = (f: { type?: string | null; category?: string | null }) =>
+  f.type === 'gasto' && !['personal', 'traspaso'].includes((f.category || '').trim().toLowerCase());

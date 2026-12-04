@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   Percent
 } from 'lucide-react';
-import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, isBeds24Room, isBlock, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
+import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, isBeds24Room, isBlock, isOperatingExpense, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
 
 // Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
 const getStayRevenueInPeriod = (r: any, start: string, end: string) =>
@@ -507,10 +507,10 @@ export default function AnalyticsPage() {
     return Math.max(0, ingresosDevengados - comisionesOTAPeriodo - retenidosPeriodo);
   }, [ingresosDevengados, comisionesOTAPeriodo, retenidosPeriodo]);
 
-  // Egresos Operativos Jaroje (Caja/Banco local - categoría diferente de "Personal")
+  // Egresos Operativos Jaroje (Caja/Banco local - sin "Personal" ni "Traspaso")
   const egresosJarojePeriodo = useMemo(() => {
     return filteredFinanzas
-      .filter(f => f.type === 'gasto' && (f.category || '').trim().toLowerCase() !== 'personal')
+      .filter(isOperatingExpense)
       .reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
   }, [filteredFinanzas]);
 
@@ -712,7 +712,7 @@ export default function AnalyticsPage() {
         const ingresosNetosMes = Math.max(0, ingresos - comisiones - retenidos);
 
         const egresosJaroje = monthFinances
-          .filter(f => f.type === 'gasto' && (f.category || '').trim().toLowerCase() !== 'personal')
+          .filter(isOperatingExpense)
           .reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
 
         const egresosPersonales = monthFinances
@@ -1185,7 +1185,7 @@ export default function AnalyticsPage() {
                     MX${Math.round(egresosJarojePeriodo).toLocaleString('es-MX')}
                   </p>
                 )}
-                <p className="text-[10px] text-zinc-400 font-bold mt-2">Gastos operativos (Excluye retiros personales)</p>
+                <p className="text-[10px] text-zinc-400 font-bold mt-2">Gastos operativos (excluye retiros personales y traspasos)</p>
               </div>
             </div>
 
@@ -1541,7 +1541,7 @@ export default function AnalyticsPage() {
               {/* 3. EGRESOS OPERATIVOS JAROJE */}
               <DoubleBarChart
                 title="EGRESOS OPERATIVOS JAROJE"
-                description={`Gastos del negocio en Supabase (excluye retiros personales) (${selectedYoYYear} vs ${previousYoYYear})`}
+                description={`Gastos del negocio en Supabase (excluye retiros personales y traspasos) (${selectedYoYYear} vs ${previousYoYYear})`}
                 prevYear={previousYoYYear}
                 currYear={selectedYoYYear}
                 prevTotal={yearlyComparisonData.prevData.totals.egresosJaroje}
