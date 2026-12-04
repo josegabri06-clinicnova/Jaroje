@@ -2443,8 +2443,8 @@ export default function FinanzasPage() {
                       <option>Comisiones</option>
                       <option>Personal</option>
                       <option>Tarjeta de Crédito</option>
-                      <option>Traspaso</option>
-                      <option>Transferencia</option>
+                      <option value="Traspaso">Traspaso a cuenta propia (no es gasto)</option>
+                      <option value="Transferencia">Transferencia a terceros (sí es gasto)</option>
                       <option>Ajuste</option>
                       <option>Otros</option>
                     </>
@@ -2458,11 +2458,16 @@ export default function FinanzasPage() {
                       <option>Airbnb</option>
                       <option>Ajuste</option>
                       <option>Transferencia</option>
-                      <option>Traspaso</option>
+                      <option value="Traspaso">Traspaso desde cuenta propia</option>
                       <option>Otros</option>
                     </>
                   )}
                 </select>
+                {formType === 'gasto' && formCategory === 'Traspaso' && (
+                  <p className="text-[11px] text-zinc-500 font-bold mt-1.5">
+                    Dinero que sigue siendo tuyo, aunque la cuenta de destino no esté registrada en la app. No cuenta como egreso en Analytics.
+                  </p>
+                )}
               </div>
 
               {/* DESCRIPCIÓN (EXPANDIBLE / MULTILÍNEA) */}
