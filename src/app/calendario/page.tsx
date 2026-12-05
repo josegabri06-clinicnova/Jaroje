@@ -433,6 +433,8 @@ export default function CalendarPage() {
   const [abonoVoucher, setAbonoVoucher] = useState<File | null>(null);
   const [abonoFlowPaymentMethod, setAbonoFlowPaymentMethod] = useState<'efectivo' | 'tarjeta' | 'transferencia' | null>(null);
   const [abonoFlowAccountId, setAbonoFlowAccountId] = useState('');
+  // Número de sobre (S01-S99), obligatorio cuando el abono es en efectivo
+  const [abonoFlowEnvelope, setAbonoFlowEnvelope] = useState('');
   const [abonoFlowLoading, setAbonoFlowLoading] = useState(false);
   const [abonoGrupalMode, setAbonoGrupalMode] = useState(false);
 
@@ -1111,8 +1113,13 @@ export default function CalendarPage() {
     }, 0);
   }, [directGroupBookings]);
 
+  useEffect(() => {
+    setAbonoFlowEnvelope('');
+  }, [abonoFlowPaymentMethod, selectedReserva?.id]);
+
   const handleRegisterAbono = async () => {
     if (!selectedReserva || !abonoAmount || !abonoFlowPaymentMethod || !abonoFlowAccountId) return;
+    if (abonoFlowPaymentMethod === 'efectivo' && !abonoFlowEnvelope) return;
     // Cobro con tarjeta o transferencia: la foto del comprobante es obligatoria
     const needsVoucher = methodRequiresVoucher(abonoFlowPaymentMethod);
     if (needsVoucher && !abonoVoucher) {
@@ -1149,7 +1156,7 @@ export default function CalendarPage() {
         type: 'ingreso',
         amount: amountNum,
         category: 'Alojamiento',
-        description: voucherUrl ? `${baseDesc} | Voucher: ${voucherUrl}` : baseDesc,
+        description: [abonoFlowPaymentMethod === 'efectivo' ? `${abonoFlowEnvelope} - ` : '', baseDesc, voucherUrl ? ` | Voucher: ${voucherUrl}` : ''].join(''),
         payment_method: abonoFlowPaymentMethod,
         account_id: abonoFlowAccountId,
         date: todayStr
@@ -1227,6 +1234,7 @@ export default function CalendarPage() {
   // Registrar anticipo grupal proporcional (admin / calendario)
   const handleRegisterAbonoGrupal = async () => {
     if (!selectedReserva || !abonoAmount || !abonoFlowPaymentMethod || !abonoFlowAccountId) return;
+    if (abonoFlowPaymentMethod === 'efectivo' && !abonoFlowEnvelope) return;
     if (directGroupBookings.length === 0) return;
     // Cobro con tarjeta o transferencia: la foto del comprobante es obligatoria
     const needsVoucher = methodRequiresVoucher(abonoFlowPaymentMethod);
@@ -1274,7 +1282,7 @@ export default function CalendarPage() {
           type: 'ingreso',
           amount: bookingAmount,
           category: 'Alojamiento',
-          description: voucherUrl ? `${groupDesc} | Voucher: ${voucherUrl}` : groupDesc,
+          description: [abonoFlowPaymentMethod === 'efectivo' ? `${abonoFlowEnvelope} - ` : '', groupDesc, voucherUrl ? ` | Voucher: ${voucherUrl}` : ''].join(''),
           payment_method: abonoFlowPaymentMethod,
           account_id: abonoFlowAccountId,
           date: todayStr
@@ -3229,10 +3237,29 @@ export default function CalendarPage() {
                             </div>
                           </div>
 
+                          {abonoFlowPaymentMethod === 'efectivo' && (
+                            <div className="space-y-1.5 text-left">
+                              <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block pl-0.5">
+                                Número de sobre
+                              </label>
+                              <select
+                                value={abonoFlowEnvelope}
+                                onChange={e => setAbonoFlowEnvelope(e.target.value)}
+                                required
+                                className={`w-full border rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer ${abonoFlowEnvelope ? 'bg-white border-zinc-200' : 'bg-red-50 border-red-400'}`}
+                              >
+                                <option value="" disabled>Selecciona el número de sobre (S01 - S99)...</option>
+                                {ENVELOPES.map(env => (
+                                  <option key={env} value={env}>{env}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
                           {abonoFlowPaymentMethod && (
                             <div className="space-y-1.5">
                               <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block">
-                                Sobre / Cuenta Destino
+                                Cuenta Destino
                               </label>
                               <select
                                 value={abonoFlowAccountId}
@@ -3240,7 +3267,7 @@ export default function CalendarPage() {
                                 required
                                 className="w-full bg-white border border-zinc-200 rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer"
                               >
-                                <option value="" disabled>Selecciona un sobre...</option>
+                                <option value="" disabled>Selecciona la cuenta...</option>
                                 {accounts
                                   .filter(acc => {
                                     const isUSD = selectedReserva?.guest_name?.toUpperCase().includes('(US DOLLARS)');
@@ -3271,7 +3298,7 @@ export default function CalendarPage() {
 
                           <button
                             onClick={abonoGrupalMode ? handleRegisterAbonoGrupal : handleRegisterAbono}
-                            disabled={abonoFlowLoading || !abonoAmount || Number(abonoAmount) <= 0 || !abonoFlowPaymentMethod || !abonoFlowAccountId || (methodRequiresVoucher(abonoFlowPaymentMethod) && !abonoVoucher)}
+                            disabled={abonoFlowLoading || !abonoAmount || Number(abonoAmount) <= 0 || !abonoFlowPaymentMethod || !abonoFlowAccountId || (abonoFlowPaymentMethod === 'efectivo' && !abonoFlowEnvelope) || (methodRequiresVoucher(abonoFlowPaymentMethod) && !abonoVoucher)}
                             className={`w-full py-3 text-white font-extrabold text-[12px] rounded-xl transition-all shadow-md active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 ${abonoGrupalMode ? 'bg-blue-600 hover:bg-blue-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
                           >
                             {abonoFlowLoading ? 'Procesando...' : abonoGrupalMode ? `Distribuir en ${directGroupBookings.length} habitaciones` : 'Confirmar Registro de Anticipo'}
