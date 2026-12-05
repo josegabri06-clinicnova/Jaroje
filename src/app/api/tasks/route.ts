@@ -152,9 +152,8 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ success: true });
     }
 
-    const { error } = await supabase.from('tasks').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    if (error) throw error;
-    return NextResponse.json({ success: true });
+    // Sin id, antigüedad ni lista no se borra nada: antes, una petición vacía eliminaba todas las tareas
+    return NextResponse.json({ success: false, error: 'ID o lista de IDs no especificados' }, { status: 400 });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
