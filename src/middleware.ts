@@ -140,10 +140,12 @@ export async function middleware(req: NextRequest) {
     }
   }
 
-  // Módulos de Ajustes y Panel: Exclusivos para Administrador
+  // Módulos de Ajustes, Panel y Analytics: Exclusivos para Administrador (Analytics incluye las finanzas completas)
   if (
     pathname.startsWith('/ajustes') ||
     pathname.startsWith('/panel') ||
+    pathname.startsWith('/analytics') ||
+    pathname.startsWith('/api/analytics') ||
     pathname.startsWith('/api/beds24-auth') ||
     pathname === '/api/admin/rates-sync' ||
     pathname === '/api/settings/pins' ||
@@ -160,19 +162,31 @@ export async function middleware(req: NextRequest) {
     }
   }
 
-  // Precios y cuenta bancaria: Recepción puede consultarlos (GET), pero solo el Administrador puede modificarlos
+  // Precios, cuenta bancaria y freno de WhatsApp: se pueden consultar (GET), pero solo el Administrador puede modificarlos
   const isReadMethod = req.method === 'GET' || req.method === 'HEAD';
   if (
     pathname === '/api/precios/sync' ||
     (!isReadMethod && (
       pathname === '/api/beds24-prices' ||
+      pathname === '/api/precios' ||
       pathname === '/api/precios/save-ranges' ||
-      pathname === '/api/settings/transfer-account'
+      pathname === '/api/settings/transfer-account' ||
+      pathname === '/api/settings/whatsapp-pause'
     ))
   ) {
     if (role !== 'admin') {
       return NextResponse.json(
-        { success: false, error: 'Forbidden: Se requieren privilegios de administrador para modificar precios o la cuenta bancaria.' },
+        { success: false, error: 'Forbidden: Se requieren privilegios de administrador para modificar estos ajustes.' },
+        { status: 403 }
+      );
+    }
+  }
+
+  // Borrar tareas o historial de auditoría: solo Administrador (crear y consultar sigue igual para los demás perfiles)
+  if (req.method === 'DELETE' && (pathname === '/api/tasks' || pathname === '/api/employee-logs')) {
+    if (role !== 'admin') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Solo el administrador puede borrar tareas o registros del historial.' },
         { status: 403 }
       );
     }
