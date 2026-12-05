@@ -1,21 +1,33 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
+import { fetchAllRows } from '@/lib/fetch-all-rows';
 
 export const dynamic = 'force-dynamic';
+
+// Las pantallas del día a día solo necesitan las tareas abiertas y las resueltas hace poco
+const RECENT_DAYS = 30;
 
 // ── GET ───────────────────────────────────────────────────────────────────────
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const status    = searchParams.get('status');
   const direction = searchParams.get('direction');
+  // history=all: historial completo (Mantenimiento). Pedir un estado concreto también devuelve todo lo de ese estado.
+  const fullHistory = searchParams.get('history') === 'all' || Boolean(status);
+  const since = new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString();
 
-  let query = supabase.from('tasks').select('*').order('created_at', { ascending: false });
-
-  if (status)    query = query.eq('status', status);
-  if (direction) query = query.eq('direction', direction);
-
-  const { data, error } = await query;
-  if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  // Por páginas: una sola consulta corta en 1.000 filas sin avisar y se perdían las tareas más antiguas, aunque siguieran abiertas
+  const { data, error } = await fetchAllRows<any>((from, to) => {
+    let query = supabase.from('tasks').select('*')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to);
+    if (status)    query = query.eq('status', status);
+    if (direction) query = query.eq('direction', direction);
+    if (!fullHistory) query = query.or(`status.is.null,status.neq.resuelta,resolved_at.gte.${since},created_at.gte.${since}`);
+    return query;
+  });
+  if (error) return NextResponse.json({ success: false, error: (error as Error).message }, { status: 500 });
 
   const result = data || [];
   const unread = result.filter(
