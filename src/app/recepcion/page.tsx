@@ -1141,6 +1141,8 @@ export default function RecepcionPage() {
   const [abonoVoucher, setAbonoVoucher] = useState<File | null>(null);
   const [abonoFlowPaymentMethod, setAbonoFlowPaymentMethod] = useState<'efectivo' | 'tarjeta' | 'transferencia' | null>(null);
   const [abonoFlowAccountId, setAbonoFlowAccountId] = useState('');
+  // Número de sobre (S01-S99), obligatorio cuando el abono es en efectivo
+  const [abonoFlowEnvelope, setAbonoFlowEnvelope] = useState('');
   const [abonoFlowLoading, setAbonoFlowLoading] = useState(false);
   const [abonoGrupalMode, setAbonoGrupalMode] = useState(false); // true = distribuir entre grupo
 
@@ -1151,6 +1153,7 @@ export default function RecepcionPage() {
   const [extensionRegisterPayment, setExtensionRegisterPayment] = useState(true);
   const [extensionPaymentMethod, setExtensionPaymentMethod] = useState<'efectivo' | 'tarjeta' | 'transferencia' | null>(null);
   const [extensionAccountId, setExtensionAccountId] = useState('');
+  const [extensionEnvelope, setExtensionEnvelope] = useState('');
   const [extensionVoucher, setExtensionVoucher] = useState<File | null>(null);
   const [extensionLoading, setExtensionLoading] = useState(false);
 
@@ -1596,8 +1599,13 @@ export default function RecepcionPage() {
     }
   };
 
+  useEffect(() => {
+    setAbonoFlowEnvelope('');
+  }, [abonoFlowPaymentMethod, selectedReserva?.id]);
+
   const handleRegisterAbono = async () => {
     if (!selectedReserva || !abonoAmount || !abonoFlowPaymentMethod || !abonoFlowAccountId) return;
+    if (abonoFlowPaymentMethod === 'efectivo' && !abonoFlowEnvelope) return;
     // Cobro con tarjeta o transferencia: la foto del comprobante es obligatoria
     const needsVoucher = methodRequiresVoucher(abonoFlowPaymentMethod);
     if (needsVoucher && !abonoVoucher) {
@@ -1636,7 +1644,7 @@ export default function RecepcionPage() {
         type: 'ingreso',
         amount: amountNum,
         category: 'Alojamiento',
-        description: voucherUrl ? `${baseDesc} | Voucher: ${voucherUrl}` : baseDesc,
+        description: [abonoFlowPaymentMethod === 'efectivo' ? `${abonoFlowEnvelope} - ` : '', baseDesc, voucherUrl ? ` | Voucher: ${voucherUrl}` : ''].join(''),
         payment_method: abonoFlowPaymentMethod,
         account_id: abonoFlowAccountId,
         date: todayStr
@@ -1720,7 +1728,13 @@ export default function RecepcionPage() {
     }
   };
 
+  useEffect(() => {
+    setExtensionAccountId('');
+    setExtensionEnvelope('');
+  }, [extensionPaymentMethod, selectedReserva?.id]);
+
   const handleExtendStay = async () => {
+    if (extensionRegisterPayment && extensionPaymentMethod === 'efectivo' && !extensionEnvelope) return;
     if (!selectedReserva) return;
     
     // 1. Validar fechas de salida
@@ -1792,7 +1806,7 @@ export default function RecepcionPage() {
       if (extensionRegisterPayment && paymentAmountNum > 0 && extensionAccountId && extensionPaymentMethod) {
         const baseDesc = `Pago Extensión Stay de ${selectedReserva.guest_name} (ID: ${selectedReserva.id}) - Hab ${selectedReserva.room} (+${extensionNights} noches)`;
         const todayStr = new Date().toLocaleDateString('sv-SE');
-        const finFields = getFinanceAccountFields(extensionAccountId, baseDesc);
+        const finFields = getFinanceAccountFields(extensionAccountId, extensionPaymentMethod === 'efectivo' ? `${extensionEnvelope} - ${baseDesc}` : baseDesc);
         
         const { error: financeErr } = await supabase.from('finances').insert({
           type: 'ingreso',
@@ -1900,6 +1914,7 @@ export default function RecepcionPage() {
   // Registrar anticipo grupal proporcional
   const handleRegisterAbonoGrupal = async () => {
     if (!selectedReserva || !abonoAmount || !abonoFlowPaymentMethod || !abonoFlowAccountId) return;
+    if (abonoFlowPaymentMethod === 'efectivo' && !abonoFlowEnvelope) return;
     if (directGroupBookings.length === 0) return;
     // Cobro con tarjeta o transferencia: la foto del comprobante es obligatoria
     const needsVoucher = methodRequiresVoucher(abonoFlowPaymentMethod);
@@ -1946,7 +1961,7 @@ export default function RecepcionPage() {
           type: 'ingreso',
           amount: bookingAmount,
           category: 'Alojamiento',
-          description: voucherUrl ? `${groupDesc} | Voucher: ${voucherUrl}` : groupDesc,
+          description: [abonoFlowPaymentMethod === 'efectivo' ? `${abonoFlowEnvelope} - ` : '', groupDesc, voucherUrl ? ` | Voucher: ${voucherUrl}` : ''].join(''),
           payment_method: abonoFlowPaymentMethod,
           account_id: abonoFlowAccountId,
           date: todayStr
@@ -7500,10 +7515,29 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                                 </div>
                               </div>
 
+                              {extensionPaymentMethod === 'efectivo' && (
+                                <div className="space-y-1.5 text-left">
+                                  <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block pl-0.5">
+                                    Número de sobre
+                                  </label>
+                                  <select
+                                    value={extensionEnvelope}
+                                    onChange={e => setExtensionEnvelope(e.target.value)}
+                                    required
+                                    className={`w-full border rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer ${extensionEnvelope ? 'bg-white border-zinc-200' : 'bg-red-50 border-red-400'}`}
+                                  >
+                                    <option value="" disabled>Selecciona el número de sobre (S01 - S99)...</option>
+                                    {ENVELOPES.map(env => (
+                                      <option key={env} value={env}>{env}</option>
+                                    ))}
+                                  </select>
+                                </div>
+                              )}
+
                               {extensionPaymentMethod && (
                                 <div className="space-y-1.5 animate-in fade-in duration-150">
                                   <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block pl-0.5">
-                                    Sobre / Cuenta Destino
+                                    Cuenta Destino
                                   </label>
                                   <select
                                     value={extensionAccountId}
@@ -7511,7 +7545,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                                     required
                                     className="w-full bg-white border border-zinc-200 rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer"
                                   >
-                                    <option value="" disabled>Selecciona un sobre...</option>
+                                    <option value="" disabled>Selecciona la cuenta...</option>
                                     {accounts
                                       .filter(acc => {
                                         const isUSD = selectedReserva?.guest_name?.toUpperCase().includes('(US DOLLARS)');
@@ -7584,6 +7618,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                             disabled={
                               extensionLoading || 
                               (extensionRegisterPayment && (!extensionPaymentMethod || !extensionAccountId)) ||
+                              (extensionRegisterPayment && extensionPaymentMethod === 'efectivo' && !extensionEnvelope) ||
                               (extensionRegisterPayment && methodRequiresVoucher(extensionPaymentMethod) && !extensionVoucher) ||
                               (() => {
                                 const newCheckOut = addDaysToDateStr(selectedReserva.check_out, extensionNights);
@@ -7717,10 +7752,29 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                             </div>
                           </div>
 
+                          {abonoFlowPaymentMethod === 'efectivo' && (
+                            <div className="space-y-1.5 text-left">
+                              <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block pl-0.5">
+                                Número de sobre
+                              </label>
+                              <select
+                                value={abonoFlowEnvelope}
+                                onChange={e => setAbonoFlowEnvelope(e.target.value)}
+                                required
+                                className={`w-full border rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer ${abonoFlowEnvelope ? 'bg-white border-zinc-200' : 'bg-red-50 border-red-400'}`}
+                              >
+                                <option value="" disabled>Selecciona el número de sobre (S01 - S99)...</option>
+                                {ENVELOPES.map(env => (
+                                  <option key={env} value={env}>{env}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
                           {abonoFlowPaymentMethod && (
                             <div className="space-y-1.5">
                               <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block">
-                                Sobre / Cuenta Destino
+                                Cuenta Destino
                               </label>
                               <select
                                 value={abonoFlowAccountId}
@@ -7728,7 +7782,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                                 required
                                 className="w-full bg-white border border-zinc-200 rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer"
                               >
-                                <option value="" disabled>Selecciona un sobre...</option>
+                                <option value="" disabled>Selecciona la cuenta...</option>
                                 {accounts
                                   .filter(acc => {
                                     const isUSD = selectedReserva?.guest_name?.toUpperCase().includes('(US DOLLARS)');
@@ -7770,7 +7824,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
 
                           <button
                             onClick={abonoGrupalMode ? handleRegisterAbonoGrupal : handleRegisterAbono}
-                            disabled={abonoFlowLoading || !abonoAmount || Number(abonoAmount) <= 0 || !abonoFlowPaymentMethod || !abonoFlowAccountId || (methodRequiresVoucher(abonoFlowPaymentMethod) && !abonoVoucher)}
+                            disabled={abonoFlowLoading || !abonoAmount || Number(abonoAmount) <= 0 || !abonoFlowPaymentMethod || !abonoFlowAccountId || (abonoFlowPaymentMethod === 'efectivo' && !abonoFlowEnvelope) || (methodRequiresVoucher(abonoFlowPaymentMethod) && !abonoVoucher)}
                             className={`w-full py-3 text-white font-extrabold text-[12px] rounded-xl transition-all shadow-md active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 ${abonoGrupalMode ? 'bg-blue-600 hover:bg-blue-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
                           >
                             {abonoFlowLoading ? 'Procesando...' : abonoGrupalMode ? `Distribuir en ${directGroupBookings.length} habitaciones` : 'Confirmar Registro de Anticipo'}
