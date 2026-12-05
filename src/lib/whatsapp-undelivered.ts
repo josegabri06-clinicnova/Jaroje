@@ -1,8 +1,8 @@
 // Envíos automáticos de WhatsApp que ya no se van a reintentar y nunca llegaron (solo servidor). Sirve para avisar al personal en
 // Reservas y que contacte al huésped por otra vía (chat de la OTA o llamada). No escribe nada: solo lee whatsapp_logs y las reservas.
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { MAX_SEND_ATTEMPTS, RETRY_DEADLINE_MS } from '@/lib/send-retry-policy';
-import { hasRetryLimit } from '@/lib/whatsapp-retry-limit';
+import { MAX_WHATSAPP_ATTEMPTS, RETRY_DEADLINE_MS } from '@/lib/send-retry-policy';
+import { hasRetryLimit, isMetaBlocked } from '@/lib/whatsapp-retry-limit';
 
 const MAX_ALERTS = 50;
 const CHUNK = 150;
@@ -30,7 +30,8 @@ const baseTemplate = (name: string) => name.replace(/_v2$/, '');
 const phoneKey = (phone: unknown) => String(phone ?? '').replace(/\D/g, '').slice(-10);
 
 /**
- * Por cada reserva y plantilla automática: avisa si el sistema ya agotó los intentos (3 fallos, o pasó el plazo de reintentos)
+ * Por cada reserva y plantilla automática: avisa si el sistema ya no va a reintentar (2 fallos, pasó el plazo de reintentos,
+ * o Meta bloqueó el número: reservas en `blocked`)
  * al teléfono ACTUAL de la reserva y la plantilla nunca se entregó. Los fallos a un teléfono anterior no cuentan (el huésped
  * pudo cambiarlo). El aviso se apaga con un envío correcto de esa plantilla a la reserva, o cuando CUALQUIER plantilla enviada
  * a ese teléfono después del último fallo consta como entregada o leída (aunque sea de otra reserva, p. ej. las de un grupo).
@@ -41,7 +42,8 @@ export function findUndelivered(
   logs: UndeliveredLog[],
   reservations: { id: string; phone: string | null }[],
   now: number = Date.now(),
-  max: number = MAX_ALERTS
+  max: number = MAX_ALERTS,
+  blocked: ReadonlySet<string> = new Set()
 ): UndeliveredAlert[] {
   const currentPhone = new Map(reservations.map(r => [String(r.id), phoneKey(r.phone)]));
   const groups = new Map<string, { reservationId: string; template: string; delivered: boolean; failed: number[] }>();
@@ -75,7 +77,7 @@ export function findUndelivered(
   const alerts: UndeliveredAlert[] = [];
   for (const g of groups.values()) {
     if (g.delivered || g.failed.length === 0) continue;
-    const exhausted = g.failed.length >= MAX_SEND_ATTEMPTS || now - Math.min(...g.failed) > RETRY_DEADLINE_MS;
+    const exhausted = blocked.has(g.reservationId) || g.failed.length >= MAX_WHATSAPP_ATTEMPTS || now - Math.min(...g.failed) > RETRY_DEADLINE_MS;
     if (!exhausted) continue;
     if ((lastReached.get(currentPhone.get(g.reservationId)!) ?? 0) > Math.max(...g.failed)) continue;
     alerts.push({ reservationId: g.reservationId, template: g.template, attempts: g.failed.length, lastFailedAt: new Date(Math.max(...g.failed)).toISOString() });
@@ -119,13 +121,22 @@ export async function loadUndelivered(now: number = Date.now()): Promise<Undeliv
       .in('reservation_id', ids).order('id').range(from, to))
   ))).flat();
 
+  // Bloqueos de Meta con fallos tan recientes que aún no cuentan como agotados (los anteriores ya avisan por el plazo)
+  const recent = new Map(logs
+    .filter(l => l.status === 'failed' && l.reservation_id && l.phone && now - Date.parse(l.sent_at) <= RETRY_DEADLINE_MS)
+    .map(l => [String(l.reservation_id), String(l.phone)]));
+  const blocked = new Set<string>();
+  await Promise.all([...recent].map(async ([id, phone]) => {
+    if (await isMetaBlocked(phone, [id])) blocked.add(id);
+  }));
+
   // Sin tope todavía: primero se apagan avisos por teléfono y solo al final se recorta a MAX_ALERTS
-  const alerts = findUndelivered(logs, reservations, now, Infinity);
+  const alerts = findUndelivered(logs, reservations, now, Infinity, blocked);
   if (alerts.length === 0) return [];
 
   // Mensajes recibidos después del primero de esos fallos, de cualquier reserva o sin reserva: pueden apagar avisos por teléfono
   const since = alerts[alerts.length - 1].lastFailedAt;
   const reached = await readAll<UndeliveredLog>((from, to) => supabase.from('whatsapp_logs').select(LOG_COLUMNS)
     .in('status', REACHED).gt('sent_at', since).order('id').range(from, to));
-  return findUndelivered([...logs, ...reached], reservations, now);
+  return findUndelivered([...logs, ...reached], reservations, now, MAX_ALERTS, blocked);
 }
