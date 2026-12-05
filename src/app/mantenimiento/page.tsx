@@ -13,6 +13,7 @@ import { getActiveEmployee } from '@/lib/auth';
 import CameraModal from '@/components/CameraModal';
 import { copyToClipboard, openWhatsAppUrl, MAINTENANCE_WA_GROUP_URL } from '@/lib/checkin-summary';
 import { uploadMaintenancePhoto } from '@/lib/upload-photo';
+import { hotelToday } from '@/lib/hotel-date';
 
 const safeFormatDate = (dateVal: any, formatStr: string, options?: any) => {
   if (!dateVal) return '—';
@@ -791,7 +792,7 @@ export default function MantenimientoPage() {
   };
 
   const filteredTasks = tasks.filter(t => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = hotelToday();
 
     // Si el filtro seleccionado es "programado", mostramos solo las programadas a futuro que no estén resueltas
     if (filterStatus === 'programado') {
@@ -894,7 +895,7 @@ export default function MantenimientoPage() {
           }`}
         >
           <span className="text-[20px] font-black text-purple-650 leading-none">
-            {tasks.filter(t => t.status === 'nuevo' && (!t.scheduled_date || t.scheduled_date <= new Date().toISOString().split('T')[0])).length}
+            {tasks.filter(t => t.status === 'nuevo' && (!t.scheduled_date || t.scheduled_date <= hotelToday())).length}
           </span>
           <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">Nuevos</p>
         </div>
@@ -909,7 +910,7 @@ export default function MantenimientoPage() {
           }`}
         >
           <span className="text-[20px] font-black text-amber-500 leading-none">
-            {tasks.filter(t => t.status === 'pendiente' && (!t.scheduled_date || t.scheduled_date <= new Date().toISOString().split('T')[0])).length}
+            {tasks.filter(t => t.status === 'pendiente' && (!t.scheduled_date || t.scheduled_date <= hotelToday())).length}
           </span>
           <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">Pendientes</p>
         </div>
@@ -924,7 +925,7 @@ export default function MantenimientoPage() {
           }`}
         >
           <span className="text-[20px] font-black text-blue-500 leading-none">
-            {tasks.filter(t => t.status === 'en_proceso' && (!t.scheduled_date || t.scheduled_date <= new Date().toISOString().split('T')[0])).length}
+            {tasks.filter(t => t.status === 'en_proceso' && (!t.scheduled_date || t.scheduled_date <= hotelToday())).length}
           </span>
           <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">En Proceso</p>
         </div>
@@ -939,7 +940,7 @@ export default function MantenimientoPage() {
           }`}
         >
           <span className="text-[20px] font-black text-indigo-500 leading-none">
-            {tasks.filter(t => t.scheduled_date && t.scheduled_date > new Date().toISOString().split('T')[0] && t.status !== 'resuelta').length}
+            {tasks.filter(t => t.scheduled_date && t.scheduled_date > hotelToday() && t.status !== 'resuelta').length}
           </span>
           <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">Programados</p>
         </div>
@@ -1099,7 +1100,7 @@ export default function MantenimientoPage() {
                             <button
                               onClick={() => {
                                 setReprogramDateTaskId(task.id);
-                                setReprogramDateVal(task.scheduled_date || new Date().toISOString().split('T')[0]);
+                                setReprogramDateVal(task.scheduled_date || hotelToday());
                               }}
                               className="px-2 py-1 bg-zinc-100 text-zinc-700 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all active:scale-[0.96] hover:bg-zinc-200 border border-zinc-200/80 shadow-sm"
                             >
@@ -1118,7 +1119,7 @@ export default function MantenimientoPage() {
                             <button
                               onClick={() => {
                                 setReprogramDateTaskId(task.id);
-                                setReprogramDateVal(task.scheduled_date || new Date().toISOString().split('T')[0]);
+                                setReprogramDateVal(task.scheduled_date || hotelToday());
                               }}
                               className="px-2 py-1 bg-zinc-100 text-zinc-700 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all active:scale-[0.96] hover:bg-zinc-200 border border-zinc-200/80 shadow-sm"
                             >
@@ -1137,7 +1138,7 @@ export default function MantenimientoPage() {
                             <button
                               onClick={() => {
                                 setReprogramDateTaskId(task.id);
-                                setReprogramDateVal(task.scheduled_date || new Date().toISOString().split('T')[0]);
+                                setReprogramDateVal(task.scheduled_date || hotelToday());
                               }}
                               className="px-2 py-1 bg-zinc-100 text-zinc-700 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all active:scale-[0.96] hover:bg-zinc-200 border border-zinc-200/80 shadow-sm"
                             >

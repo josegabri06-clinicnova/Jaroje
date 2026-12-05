@@ -28,6 +28,7 @@ import { GuestContactField } from '@/components/GuestContactField';
 import { normalizePhone } from '@/lib/phone';
 import { uploadDataUrlPhotos } from '@/lib/upload-photo';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
+import { hotelToday } from '@/lib/hotel-date';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -3205,9 +3206,7 @@ export default function RecepcionPage() {
   }, [reservas, todayStr]);
 
   const salidas = useMemo(() => {
-    const limit = new Date();
-    limit.setDate(limit.getDate() - 5);
-    const limitStr = limit.toISOString().split('T')[0];
+    const limitStr = hotelToday(-5);
     return reservas
       .filter(r => r.check_out <= todayStr && r.check_out >= limitStr && r.checked_in && !r.checked_out && r.status !== 'cancelled' && r.status !== 'cancelado' && r.status !== '0' && !isBlockReservation(r))
       .sort((a, b) => {

@@ -12,6 +12,7 @@ import {
   formulaDirecto, formulaAirbnb, formulaBooking, formulaGoogle, formulaExpedia, asBaseFormula,
 } from '@/lib/ota-display-prices';
 import { DOUBLE_ROOM_ID } from '@/lib/ota-multipliers';
+import { hotelToday } from '@/lib/hotel-date';
 
 const fmtDate = (isoStr: string) => {
   if (!isoStr) return '';
@@ -529,8 +530,8 @@ export default function PreciosPage() {
     { id: '679093', name: 'Casa Vacacional 3 dorm.', icon: '🏖️' },
   ];
 
-  const todayStr = new Date().toISOString().split('T')[0];
-  const in30Str = (() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().split('T')[0]; })();
+  const todayStr = hotelToday();
+  const in30Str = hotelToday(30);
 
   const [tdSelectedRooms, setTdSelectedRooms] = useState<string[]>(['679077']);
   const [tdFrom, setTdFrom] = useState(todayStr);

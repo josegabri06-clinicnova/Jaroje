@@ -2,6 +2,7 @@ import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { sendWhatsAppTextMessage, sendWhatsAppTemplate, normalizePhone, cleanPhoneForMeta, findConversationsByPhone, upsertConversationMessage } from '@/lib/whatsapp';
 import { maskPhone, describeText } from '@/lib/log-mask';
 import { isTesterPhone } from '@/lib/test-phones';
+import { hotelToday } from '@/lib/hotel-date';
 
 const requestCache = new Map<string, number>();
 const welcomeSentMemoryCache = new Map<string, number>();
@@ -58,7 +59,7 @@ export async function findGuestBooking(phone: string): Promise<{
 } | null> {
   if (!phone) return null;
   const rawSuffix = phone.length >= 10 ? phone.slice(-10) : phone;
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = hotelToday();
 
   try {
     // 1. Beds24 reservations activas (check_out hoy o futuro)
@@ -346,7 +347,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
       .select('id, guest_name, check_in, check_out, guest_phone, status')
       .or('guest_phone.is.null,guest_phone.eq.')
       .neq('status', 'cancelled')
-      .gte('check_out', new Date().toISOString().split('T')[0])
+      .gte('check_out', hotelToday())
       .order('check_in', { ascending: true })
       .limit(20);
 

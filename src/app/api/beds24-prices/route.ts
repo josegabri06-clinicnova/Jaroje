@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getBeds24Token, getSeason, getAllChildRoomIds } from '@/lib/beds24';
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
+import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -171,11 +172,8 @@ export async function GET() {
       : null;
 
     // 2. Leer 540 días de calendario (para cubrir todas las temporadas)
-    const today = new Date();
-    const startDate = today.toISOString().split('T')[0];
-    const endDateFull = new Date(today);
-    endDateFull.setDate(today.getDate() + 540);
-    const endDate = endDateFull.toISOString().split('T')[0];
+    const startDate = hotelToday();
+    const endDate = hotelToday(540);
 
     const roomIdParams = ROOMS.map(r => `roomId=${r.id}`).join('&');
 
@@ -343,12 +341,8 @@ export async function PUT(req: Request) {
           price1: Math.round(priceRaw * 100) / 100,
         }))
       : [{
-          from: body.from || new Date().toISOString().split('T')[0],
-          to: body.to || (() => {
-            const d = new Date();
-            d.setDate(d.getDate() + 540);
-            return d.toISOString().split('T')[0];
-          })(),
+          from: body.from || hotelToday(),
+          to: body.to || hotelToday(540),
           price1: Math.round(priceRaw * 100) / 100,
         }];
 

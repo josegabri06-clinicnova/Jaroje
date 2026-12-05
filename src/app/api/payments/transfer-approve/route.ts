@@ -4,6 +4,7 @@ import { addBeds24Payment, addBeds24GroupPayment, getBeds24Token, isOtaBeds24Boo
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
 import { sendTemplate11_PagoAnticipoRecibido, sendTemplate3_ReservacionConfirmada, sendTemplate2_UltimoAviso, sendTemplate_ComprobanteRechazado, getFirstName, sendWhatsAppTextMessage, sendTemplate_AnticipoAprobado, buildAnticipoAprobadoFallbackText, buildFullPaymentApprovedText, sendTemplate_PagoTotalAprobado } from '@/lib/whatsapp';
 import { maskPhone } from '@/lib/log-mask';
+import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -366,7 +367,7 @@ export async function POST(req: Request) {
         if (accountId) {
           const matchedAcc = accounts?.find(a => a.id === accountId);
           const accountName = matchedAcc?.name || 'BANCOS';
-          const todayStr = new Date().toISOString().split('T')[0];
+          const todayStr = hotelToday();
           
           let paymentMethodType = 'transferencia';
           let desc = `${guestName} (ID: ${bookingId}) - Abono por transferencia ${accountName} (Ref: ${receiptId.substring(0, 8)})`;

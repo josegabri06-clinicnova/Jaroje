@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sendTemplate3_ReservacionConfirmada, getWhatsAppToken, getWhatsAppPhoneId } from '@/lib/whatsapp';
+import { hotelToday } from '@/lib/hotel-date';
 
 export async function POST(req: Request) {
   try {
@@ -37,8 +38,8 @@ export async function POST(req: Request) {
       guest_name: guestName,
       id: 'N/A',
       room_name: 'Habitación Jaroje',
-      check_in: new Date().toISOString().split('T')[0],
-      check_out: new Date().toISOString().split('T')[0],
+      check_in: hotelToday(),
+      check_out: hotelToday(),
       price: 0,
       deposit: 0,
       nights: 1,

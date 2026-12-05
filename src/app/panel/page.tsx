@@ -14,6 +14,7 @@ import { createDbClient } from '@/lib/db-client';
 import { getSeason } from '@/lib/beds24';
 import { getChannelBadge, CHANNEL_COLLECT_OTAS } from '@/lib/channels';
 import { copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
+import { hotelToday } from '@/lib/hotel-date';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -710,9 +711,7 @@ export default function AdminDashboard() {
   }, [reservas, todayStr]);
 
   const salidasHoy = useMemo(() => {
-    const limit = new Date();
-    limit.setDate(limit.getDate() - 5);
-    const limitStr = limit.toISOString().split('T')[0];
+    const limitStr = hotelToday(-5);
     return reservas
       .filter(r => r.check_out <= todayStr && r.check_out >= limitStr && r.checked_in && !r.checked_out && r.status !== 'cancelled' && !isBlockReservation(r))
       .sort((a, b) => {

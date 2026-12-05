@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { fetchAllRawBeds24Bookings, getUnitName, getRealPrice, getRoomMetadata } from '@/lib/beds24';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { authorizeExportRequest } from '@/lib/session';
+import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,7 +80,7 @@ function mapBooking(b: any, dynamicSettings?: any) {
     Precio_Noche_MXN:      pricePerNight,
     Revenue_Estimado_MXN:  totalRevenue,
     Notas_Reserva:       b.info ?? b.notes ?? '',
-    Fecha_Exportacion:   new Date().toISOString().split('T')[0],
+    Fecha_Exportacion:   hotelToday(),
   };
 }
 
@@ -151,7 +152,7 @@ export async function GET(req: Request) {
       );
 
       const csv = [headers.join(','), ...rows].join('\n');
-      const filename = `jaroje_reservas_${new Date().toISOString().split('T')[0]}.csv`;
+      const filename = `jaroje_reservas_${hotelToday()}.csv`;
 
       return new Response(csv, {
         status: 200,
@@ -202,7 +203,7 @@ export async function GET(req: Request) {
       sqlString += `INSERT INTO jaroje_reservas (${headers.join(', ')}) VALUES \n`;
       sqlString += rows.join(',\n') + ';\n';
 
-      const filename = `jaroje_reservas_${new Date().toISOString().split('T')[0]}.sql`;
+      const filename = `jaroje_reservas_${hotelToday()}.sql`;
 
       return new Response(sqlString, {
         status: 200,

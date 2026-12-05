@@ -298,7 +298,7 @@ export function buildCheckInSummaryMessage(p: CheckInSummaryParams): string {
   }
 
   text += `\n👨‍💼 *Atendido por:* ${p.operatorName || 'Recepción'}\n` +
-          `_Registrado en Jaroje OS · ${new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}_`;
+          `_Registrado en Jaroje OS · ${new Date().toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit' })}_`;
 
   return text;
 }

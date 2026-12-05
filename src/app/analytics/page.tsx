@@ -22,6 +22,7 @@ import {
   Percent
 } from 'lucide-react';
 import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, isBeds24Room, isBlock, isOperatingExpense, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
+import { hotelToday } from '@/lib/hotel-date';
 
 // Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
 const getStayRevenueInPeriod = (r: any, start: string, end: string) =>
@@ -407,7 +408,7 @@ export default function AnalyticsPage() {
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
       a.href     = url;
-      a.download = `jaroje_reservas_${new Date().toISOString().split('T')[0]}.csv`;
+      a.download = `jaroje_reservas_${hotelToday()}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -427,7 +428,7 @@ export default function AnalyticsPage() {
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
       a.href     = url;
-      a.download = `jaroje_reservas_${new Date().toISOString().split('T')[0]}.sql`;
+      a.download = `jaroje_reservas_${hotelToday()}.sql`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (error) {

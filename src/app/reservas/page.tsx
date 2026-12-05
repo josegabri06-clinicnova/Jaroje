@@ -19,6 +19,7 @@ import { GuestContactField } from '@/components/GuestContactField';
 import { normalizePhone } from '@/lib/phone';
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
+import { hotelToday } from '@/lib/hotel-date';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -1189,7 +1190,7 @@ function ReservasListInner() {
 
       const paymentAmountNum = Number(paymentAmount || 0);
       const todayStr = new Date().toLocaleDateString('sv-SE');
-      const safeDateStr = new Date().toISOString().split('T')[0];
+      const safeDateStr = hotelToday();
       const emp = getOperatorForLog();
       const employeeNum = emp.employee_num;
       const employeeName = emp.full_name;
@@ -3765,7 +3766,7 @@ function ReservasListInner() {
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
       a.href     = url;
-      a.download = `jaroje_reservas_${new Date().toISOString().split('T')[0]}.csv`;
+      a.download = `jaroje_reservas_${hotelToday()}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -3784,7 +3785,7 @@ function ReservasListInner() {
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
       a.href     = url;
-      a.download = `jaroje_reservas_${new Date().toISOString().split('T')[0]}.sql`;
+      a.download = `jaroje_reservas_${hotelToday()}.sql`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {

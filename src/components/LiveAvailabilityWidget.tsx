@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { DoorOpen, AlertCircle } from 'lucide-react';
+import { hotelToday } from '@/lib/hotel-date';
 
 export default function LiveAvailabilityWidget() {
   const [inventory, setInventory] = useState<any[]>([]);
@@ -11,10 +12,8 @@ export default function LiveAvailabilityWidget() {
   useEffect(() => {
     const fetchAvailability = async () => {
       try {
-        const todayStr = new Date().toISOString().split('T')[0];
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 7); // Buscar 7 días para poder mostrar info futura
-        const nextWeekStr = tomorrow.toISOString().split('T')[0];
+        const todayStr = hotelToday();
+        const nextWeekStr = hotelToday(7); // Buscar 7 días para poder mostrar info futura
 
         const res = await fetch(`/api/availability?checkIn=${todayStr}&checkOut=${nextWeekStr}`);
         const data = await res.json();
