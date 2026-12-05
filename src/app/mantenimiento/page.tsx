@@ -13,7 +13,7 @@ import { getActiveEmployee } from '@/lib/auth';
 import CameraModal from '@/components/CameraModal';
 import { copyToClipboard, openWhatsAppUrl, MAINTENANCE_WA_GROUP_URL } from '@/lib/checkin-summary';
 import { uploadMaintenancePhoto } from '@/lib/upload-photo';
-import { hotelToday } from '@/lib/hotel-date';
+import { hotelDate, hotelToday } from '@/lib/hotel-date';
 
 const safeFormatDate = (dateVal: any, formatStr: string, options?: any) => {
   if (!dateVal) return '—';
@@ -93,6 +93,7 @@ export default function MantenimientoPage() {
   const [filterStatus, setFilterStatus] = useState<'nuevo' | 'pendiente' | 'en_proceso' | 'resuelta' | 'programado'>('nuevo');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<string>('todos');
+  const [filterMonth, setFilterMonth] = useState<string>('todos'); // solo en "Resueltas": 'todos' o 'YYYY-MM'
 
   // Reprogramming & Form Scheduling States
   const [reprogramDateTaskId, setReprogramDateTaskId] = useState<string | null>(null);
@@ -791,6 +792,19 @@ export default function MantenimientoPage() {
     setShowModal(true);
   };
 
+  // Mes en que se resolvió (hora del hotel); si no quedó la fecha de resolución, el de creación
+  const resolvedMonth = (t: Task) => {
+    const at = Date.parse(t.resolved_at || t.created_at || '');
+    return Number.isNaN(at) ? '' : hotelDate(at).slice(0, 7);
+  };
+  const resolvedTasks = tasks.filter(t => t.status === 'resuelta');
+  const resolvedMonths = Array.from(new Set(resolvedTasks.map(resolvedMonth).filter(Boolean))).sort().reverse();
+  const resolvedTodayCount = resolvedTasks.filter(t => t.resolved_at && hotelDate(Date.parse(t.resolved_at)) === hotelToday()).length;
+  const monthLabel = (month: string) => {
+    const label = format(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1), 'MMMM yyyy', { locale: es });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  };
+
   const filteredTasks = tasks.filter(t => {
     const todayStr = hotelToday();
 
@@ -806,6 +820,8 @@ export default function MantenimientoPage() {
       // Status filter normal
       if (t.status !== filterStatus) return false;
     }
+
+    if (filterStatus === 'resuelta' && filterMonth !== 'todos' && resolvedMonth(t) !== filterMonth) return false;
     
     // Type filter
     if (filterType !== 'todos' && t.type !== filterType) return false;
@@ -955,9 +971,9 @@ export default function MantenimientoPage() {
           }`}
         >
           <span className="text-[20px] font-black text-emerald-650 leading-none">
-            {tasks.filter(t => t.status === 'resuelta' && t.resolved_at && new Intl.DateTimeFormat('fr-CA', { timeZone: 'America/Mexico_City' }).format(new Date(t.resolved_at)) === new Intl.DateTimeFormat('fr-CA', { timeZone: 'America/Mexico_City' }).format(new Date())).length}
+            {resolvedTasks.length}
           </span>
-          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">Resueltos Hoy</p>
+          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">Resueltas · {resolvedTodayCount} hoy</p>
         </div>
       </div>
 
@@ -989,6 +1005,23 @@ export default function MantenimientoPage() {
 
         {/* Tipo de tarea simplificado: Todos los reportes son para Mantenimiento */}
       </div>
+
+      {filterStatus === 'resuelta' && (
+        <div className="flex items-center gap-3">
+          <select
+            aria-label="Filtrar resueltas por mes"
+            value={filterMonth}
+            onChange={e => setFilterMonth(e.target.value)}
+            className="flex-1 bg-white border border-zinc-200 rounded-2xl px-4 py-2.5 outline-none text-[13px] font-semibold text-zinc-900 shadow-sm cursor-pointer"
+          >
+            <option value="todos">Todos los meses</option>
+            {resolvedMonths.map(month => (
+              <option key={month} value={month}>{monthLabel(month)}</option>
+            ))}
+          </select>
+          <span className="text-[12px] font-bold text-zinc-500 shrink-0">{filteredTasks.length} {filteredTasks.length === 1 ? 'tarea' : 'tareas'}</span>
+        </div>
+      )}
 
       {/* List */}
       <div className="bg-white border border-zinc-200/80 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex flex-col divide-y divide-zinc-100 overflow-hidden">
