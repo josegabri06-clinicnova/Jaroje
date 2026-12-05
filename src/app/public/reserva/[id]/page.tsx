@@ -1619,7 +1619,11 @@ export default function PublicReservaPage() {
 
         {/* Reserva de OTA sin teléfono: se le ofrece dejar su WhatsApp (opcional) */}
         {booking.needs_phone && currentState !== 'liberada' && !booking.is_checked_out && (
-          <PhoneRequestCard bookingId={String(booking.id)} lang={lang} />
+          <PhoneRequestCard
+            bookingId={String(booking.id)}
+            lang={lang}
+            onSaved={codes => setBooking((prev: object) => ({ ...prev, access_codes: codes }))}
+          />
         )}
 
         {/* ALERTA DE PAGO PARCIAL / SALDO PENDIENTE (Solo para reservas directas) */}
@@ -2665,20 +2669,28 @@ export default function PublicReservaPage() {
                       <h4 className="font-extrabold text-zinc-900 text-[11px] uppercase tracking-wider flex items-center gap-1.5 border-b border-zinc-150 pb-1">
                         🔑 {lang === 'en' ? 'Access & Credentials' : 'Acceso y Claves'}
                       </h4>
+                      {booking.access_codes ? (
                       <div className="grid grid-cols-3 gap-2 text-[11px]">
                         <div className="bg-white p-2 rounded-lg border border-zinc-150 text-center">
                           <span className="text-zinc-500 block text-[9px] font-semibold uppercase">{lang === 'en' ? 'WiFi Network' : 'Red WiFi'}</span>
-                          <strong className="text-zinc-900 font-extrabold select-all">JAROJE</strong>
+                          <strong className="text-zinc-900 font-extrabold select-all">{booking.access_codes.wifiNetwork}</strong>
                         </div>
                         <div className="bg-white p-2 rounded-lg border border-zinc-150 text-center">
                           <span className="text-zinc-500 block text-[9px] font-semibold uppercase">{lang === 'en' ? 'Password' : 'Contraseña'}</span>
-                          <strong className="text-zinc-900 font-extrabold select-all">HUXX2025</strong>
+                          <strong className="text-zinc-900 font-extrabold select-all">{booking.access_codes.wifiPassword}</strong>
                         </div>
                         <div className="bg-white p-2 rounded-lg border border-zinc-150 text-center">
                           <span className="text-zinc-500 block text-[9px] font-semibold uppercase">{lang === 'en' ? 'Gate Code' : 'Código de Portón'}</span>
-                          <strong className="text-zinc-900 font-extrabold select-all">3456</strong>
+                          <strong className="text-zinc-900 font-extrabold select-all">{booking.access_codes.gateCode}</strong>
                         </div>
                       </div>
+                      ) : (
+                        <p className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-[12px] font-bold text-amber-900">
+                          {booking.needs_phone && !booking.is_checked_out
+                            ? (lang === 'en' ? 'Register your WhatsApp to see the access codes.' : 'Registra tu WhatsApp para ver las claves de acceso.')
+                            : (lang === 'en' ? 'Message us to receive your access codes.' : 'Escríbenos para recibir tus claves de acceso.')}
+                        </p>
+                      )}
                     </div>
 
                     {/* Important Info Section */}
