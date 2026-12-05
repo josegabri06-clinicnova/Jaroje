@@ -26,21 +26,39 @@ const supabase = createDbClient();
 
 const ENVELOPES = Array.from({ length: 99 }, (_, i) => `S${String(i + 1).padStart(2, '0')}`);
 
-function getFinanceAccountFields(selectedVal: string, baseDesc: string): { accountId: string | null, description: string } {
-  if (!selectedVal) {
-    return { accountId: null, description: baseDesc };
-  }
-  const isEnvelope = /^S\d+$/.test(selectedVal);
-  if (isEnvelope) {
-    return {
-      accountId: null,
-      description: `${selectedVal} - ${baseDesc}`
-    };
-  }
+// El sobre (S01-S99) solo identifica dónde quedó el efectivo: va al principio de la descripción y el dinero suma a la cuenta
+function getFinanceAccountFields(accountId: string, envelope: string, baseDesc: string): { accountId: string | null, description: string } {
   return {
-    accountId: selectedVal,
-    description: baseDesc
+    accountId: accountId || null,
+    description: envelope ? `${envelope} - ${baseDesc}` : baseDesc
   };
+}
+
+// Cuentas que pueden recibir efectivo (mismo criterio que Recepción)
+function cashAccounts(accounts: any[], guestName?: string | null): any[] {
+  const isUSD = String(guestName || '').toUpperCase().includes('(US DOLLARS)');
+  return accounts.filter(acc => {
+    const name = String(acc.name || '').trim().toUpperCase();
+    if (!isUSD) return name === 'EFECTIVO';
+    return acc.currency?.toUpperCase() === 'USD' && (name.includes('EFE') || name.includes('CASH') || name.includes('DLL'));
+  });
+}
+
+function EnvelopeSelect({ value, onChange }: { value: string; onChange: (envelope: string) => void }) {
+  return (
+    <div className="space-y-1.5 text-left">
+      <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block pl-0.5">Número de sobre</label>
+      <select
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        required
+        className={`w-full border rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer ${value ? 'bg-white border-zinc-200' : 'bg-red-50 border-red-400'}`}
+      >
+        <option value="" disabled>Selecciona el número de sobre (S01 - S99)...</option>
+        {ENVELOPES.map(env => <option key={env} value={env}>{env}</option>)}
+      </select>
+    </div>
+  );
 }
 
 const TABS = ['Todas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Completadas', 'Canceladas', 'Bloqueos'];
@@ -284,6 +302,7 @@ function ReservasListInner() {
   const [showPaymentFlow, setShowPaymentFlow] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('efectivo');
   const [paymentReference, setPaymentReference] = useState('');
+  const [paymentEnvelope, setPaymentEnvelope] = useState('');
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentDescription, setPaymentDescription] = useState('');
   const [documentFile, setDocumentFile] = useState<File | null>(null);
@@ -555,6 +574,7 @@ function ReservasListInner() {
   const [abonoVoucher, setAbonoVoucher] = useState<File | null>(null);
   const [abonoPaymentMethod, setAbonoPaymentMethod] = useState<'efectivo' | 'tarjeta' | 'transferencia' | null>(null);
   const [abonoAccountId, setAbonoAccountId] = useState('');
+  const [abonoEnvelope, setAbonoEnvelope] = useState('');
   const [abonoLoading, setAbonoLoading] = useState(false);
   const [abonoGrupalMode, setAbonoGrupalMode] = useState(false);
   const [abonoTargetBookingId, setAbonoTargetBookingId] = useState('group');
@@ -567,6 +587,7 @@ function ReservasListInner() {
   const [extensionRegisterPayment, setExtensionRegisterPayment] = useState(true);
   const [extensionPaymentMethod, setExtensionPaymentMethod] = useState<'efectivo' | 'tarjeta' | 'transferencia' | null>(null);
   const [extensionAccountId, setExtensionAccountId] = useState('');
+  const [extensionEnvelope, setExtensionEnvelope] = useState('');
   const [extensionVoucher, setExtensionVoucher] = useState<File | null>(null);
   const [extensionLoading, setExtensionLoading] = useState(false);
 
@@ -696,7 +717,7 @@ function ReservasListInner() {
     setShowExtensionFlow(false);
     setShowGuestPortalIframe(null);
     setPaymentMethod('efectivo');
-    setPaymentReference('');
+    setPaymentReference(''); setPaymentEnvelope('');
     setPaymentAmount('');
     setPaymentDescription('');
     setIsEditingRes(false);
@@ -733,7 +754,20 @@ function ReservasListInner() {
     }
   };
 
-  // Auto-seleccionar primer sobre compatible para abono de anticipo
+  // El sobre nunca se preselecciona y se limpia al cambiar de método o de reserva
+  useEffect(() => { setAbonoEnvelope(''); }, [abonoPaymentMethod, selectedRes?.id]);
+
+  useEffect(() => {
+    setPaymentEnvelope('');
+    if (paymentMethod === 'efectivo') setPaymentReference(cashAccounts(accounts, selectedRes?.guest_name)[0]?.id || '');
+  }, [paymentMethod, accounts, selectedRes?.id]);
+
+  useEffect(() => {
+    setExtensionEnvelope('');
+    setExtensionAccountId(extensionPaymentMethod === 'efectivo' ? cashAccounts(accounts, selectedRes?.guest_name)[0]?.id || '' : '');
+  }, [extensionPaymentMethod, selectedRes?.id]);
+
+  // Auto-seleccionar primera cuenta compatible para abono de anticipo
   useEffect(() => {
     if (!abonoPaymentMethod) {
       setAbonoAccountId('');
@@ -753,8 +787,7 @@ function ReservasListInner() {
       } else {
         const name = acc.name.trim().toUpperCase();
         if (abonoPaymentMethod === 'efectivo') {
-          setAbonoAccountId('S01');
-          return false;
+          return name === 'EFECTIVO';
         }
         if (abonoPaymentMethod === 'tarjeta') {
           return name === 'HSBC FISCAL' || name === 'MERCADO PAGO';
@@ -1405,7 +1438,7 @@ function ReservasListInner() {
           
           if (roomPaymentAmount > 0) {
             const accountName = accounts.find(a => a.id === paymentReference)?.name || paymentReference;
-            const paymentDetail = paymentMethod === 'efectivo' ? `Sobre/Caja: ${accountName}` : 
+            const paymentDetail = paymentMethod === 'efectivo' ? `Sobre/Caja: ${paymentEnvelope} (${accountName})` : 
                                   paymentMethod === 'tarjeta' ? `Terminal/Autorización: ${accountName}` : 
                                   `Cuenta destino: ${accountName}`;
 
@@ -1427,12 +1460,13 @@ function ReservasListInner() {
               ? `${baseDesc} | Ingreso Neto (sin comisión ${otaSplit.channelLabel}) | ${paymentDetail}` 
               : `${baseDesc} | ${paymentDetail}`;
 
-            const finFields = getFinanceAccountFields(paymentReference, netDesc);
+            const envelope = paymentMethod === 'efectivo' ? paymentEnvelope : '';
+            const finFields = getFinanceAccountFields(paymentReference, '', netDesc);
             const { error: finErr } = await supabase.from('finances').insert([{
               type: 'ingreso',
               amount: finalIncome,
               category: 'Alojamiento',
-              description: paymentDescription ? `${paymentDescription} - ${finFields.description} [Pending Sync: B24]` : `${finFields.description} [Pending Sync: B24]`,
+              description: `${[envelope, paymentDescription, finFields.description].filter(Boolean).join(' - ')} [Pending Sync: B24]`,
               payment_method: paymentMethod,
               account_id: finFields.accountId,
               date: todayStr
@@ -1568,7 +1602,7 @@ function ReservasListInner() {
                   room: room.room_name || room.room || 'General',
                   paymentAmount: paymentAmountNum,
                   paymentMethod: paymentMethod,
-                  paymentReference: paymentReference
+                  paymentReference: paymentMethod === 'efectivo' ? paymentEnvelope : paymentReference
                 }
               })
             })
@@ -1640,7 +1674,7 @@ function ReservasListInner() {
       setVoucherPreview(null);
       setVoucherFile(null);
       setPaymentMethod('efectivo');
-      setPaymentReference('');
+      setPaymentReference(''); setPaymentEnvelope('');
       setPaymentAmount('');
       setPaymentDescription('');
 
@@ -1660,7 +1694,7 @@ function ReservasListInner() {
 
         const isOtaRes = selectedRes.channel && ['airbnb', 'booking', 'expedia'].some((c: string) => selectedRes.channel.toLowerCase().includes(c));
         const matchedAcc = accounts.find((a: any) => a.id === paymentReference);
-        const accountOrEnv = paymentMethod === 'efectivo' ? paymentReference : (matchedAcc?.name || paymentReference || '');
+        const accountOrEnv = paymentMethod === 'efectivo' ? paymentEnvelope : (matchedAcc?.name || paymentReference || '');
 
         const summaryText = buildCheckInSummaryMessage({
           guestName: selectedRes.guest_name || 'Huésped',
@@ -2612,6 +2646,7 @@ function ReservasListInner() {
 
   const handleRegisterAbono = async () => {
     if (!selectedRes || !abonoAmount || !abonoPaymentMethod || !abonoAccountId) return;
+    if (abonoPaymentMethod === 'efectivo' && !abonoEnvelope) return;
     // Cobro con tarjeta o transferencia: la foto del comprobante es obligatoria
     const needsVoucher = methodRequiresVoucher(abonoPaymentMethod);
     if (needsVoucher && !abonoVoucher) {
@@ -2653,7 +2688,7 @@ function ReservasListInner() {
       // 2. Registrar en Supabase finances
       const baseDesc = `${targetBooking.guest_name} (ID: ${targetBooking.id}) - Hab ${targetBooking.room_name || 'General'} - Anticipo Directo`;
       const todayStr = new Date().toLocaleDateString('sv-SE');
-      const finFields = getFinanceAccountFields(abonoAccountId, baseDesc);
+      const finFields = getFinanceAccountFields(abonoAccountId, abonoPaymentMethod === 'efectivo' ? abonoEnvelope : '', baseDesc);
 
       const { error: financeErr } = await supabase.from('finances').insert({
         type: 'ingreso',
@@ -2785,6 +2820,7 @@ function ReservasListInner() {
   };
 
   const handleExtendStay = async () => {
+    if (extensionRegisterPayment && extensionPaymentMethod === 'efectivo' && !extensionEnvelope) return;
     if (!selectedRes) return;
     
     // 1. Validar fechas de salida
@@ -2857,7 +2893,7 @@ function ReservasListInner() {
       if (extensionRegisterPayment && paymentAmountNum > 0 && extensionAccountId && extensionPaymentMethod) {
         const baseDesc = `Pago Extensión Stay de ${selectedRes.guest_name} (ID: ${selectedRes.id}) - Hab ${selectedRes.room_name || 'General'} (+${extensionNights} noches)`;
         const todayStr = new Date().toLocaleDateString('sv-SE');
-        const finFields = getFinanceAccountFields(extensionAccountId, baseDesc);
+        const finFields = getFinanceAccountFields(extensionAccountId, extensionPaymentMethod === 'efectivo' ? extensionEnvelope : '', baseDesc);
         
         const { error: financeErr } = await supabase.from('finances').insert({
           type: 'ingreso',
@@ -2965,6 +3001,7 @@ function ReservasListInner() {
   // Registrar anticipo grupal proporcional (Reservas / Admin)
   const handleRegisterAbonoGrupal = async () => {
     if (!selectedRes || !abonoAmount || !abonoPaymentMethod || !abonoAccountId) return;
+    if (abonoPaymentMethod === 'efectivo' && !abonoEnvelope) return;
     if (directGroupBookings.length === 0) return;
     // Cobro con tarjeta o transferencia: la foto del comprobante es obligatoria
     const needsVoucher = methodRequiresVoucher(abonoPaymentMethod);
@@ -3008,7 +3045,7 @@ function ReservasListInner() {
         if (newDeposit === undefined || bookingAmount <= 0) continue;
 
         const abonoBaseDesc = `Anticipo Grupal – ${booking.guest_name} (ID: ${booking.id}) Hab ${booking.room_name || booking.room}`;
-        const finFields = getFinanceAccountFields(abonoAccountId, abonoBaseDesc);
+        const finFields = getFinanceAccountFields(abonoAccountId, abonoPaymentMethod === 'efectivo' ? abonoEnvelope : '', abonoBaseDesc);
         const { error: financeErr } = await supabase.from('finances').insert({
           type: 'ingreso',
           amount: bookingAmount,
@@ -3047,7 +3084,7 @@ function ReservasListInner() {
         } : r));
       }
 
-      const finFieldsForAbono = getFinanceAccountFields(abonoAccountId, '');
+      const finFieldsForAbono = getFinanceAccountFields(abonoAccountId, '', '');
       if (finFieldsForAbono.accountId) {
         const matchedAcc = accounts.find(a => a.id === finFieldsForAbono.accountId);
         if (matchedAcc && appliedTotal > 0) {
@@ -5342,7 +5379,7 @@ function ReservasListInner() {
                             <button
                               key={m.id}
                               type="button"
-                              onClick={() => { setPaymentMethod(m.id); setPaymentReference(''); }}
+                              onClick={() => { setPaymentMethod(m.id); setPaymentReference(''); setPaymentEnvelope(''); }}
                               className={`flex-1 py-3 border-[2px] rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                                 paymentMethod === m.id
                                   ? 'border-zinc-900 bg-zinc-900 text-white shadow-sm'
@@ -5371,9 +5408,13 @@ function ReservasListInner() {
                           </div>
                         </div>
 
+                        {paymentMethod === 'efectivo' && (
+                          <EnvelopeSelect value={paymentEnvelope} onChange={setPaymentEnvelope} />
+                        )}
+
                         <div className="mb-4">
                           <label className="block text-[12px] font-bold text-zinc-500 uppercase tracking-widest mb-2">
-                            {paymentMethod === 'efectivo' ? 'Sobre de Efectivo' : 
+                            {paymentMethod === 'efectivo' ? 'Cuenta Destino' : 
                              paymentMethod === 'tarjeta' ? 'Cuenta de Cobro con Tarjeta' : 
                              'Cuenta de Depósito'}
                           </label>
@@ -5385,19 +5426,9 @@ function ReservasListInner() {
                           >
                             <option value="" disabled>Selecciona una opción</option>
                             {paymentMethod === 'efectivo' ? (
-                              <>
-                                {ENVELOPES.map(env => (
-                                  <option key={env} value={env}>{env}</option>
-                                ))}
-                                {accounts
-                                  .filter(a => {
-                                    const name = a.name.trim().toUpperCase();
-                                    return a.group_type === 'SOBRES' || a.group_type === 'EFECTIVO' || name === 'EFECTIVO' || name.includes('SOBRE') || name.includes('EFE');
-                                  })
-                                  .map(a => (
-                                    <option key={a.id} value={a.id}>{a.name}</option>
-                                  ))}
-                              </>
+                              cashAccounts(accounts, selectedRes?.guest_name).map(a => (
+<option key={a.id} value={a.id}>{a.name}</option>
+))
                             ) : (
                               accounts
                                 .filter(a => {
@@ -6616,10 +6647,14 @@ function ReservasListInner() {
                                 </div>
                               </div>
 
+                              {extensionPaymentMethod === 'efectivo' && (
+                                <EnvelopeSelect value={extensionEnvelope} onChange={setExtensionEnvelope} />
+                              )}
+
                               {extensionPaymentMethod && (
                                 <div className="space-y-1.5 animate-in fade-in duration-150">
                                   <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block pl-0.5">
-                                    Sobre / Cuenta Destino
+                                    Cuenta Destino
                                   </label>
                                   <select
                                     value={extensionAccountId}
@@ -6627,21 +6662,11 @@ function ReservasListInner() {
                                     required
                                     className="w-full bg-white border border-zinc-200 rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer"
                                   >
-                                    <option value="" disabled>Selecciona un sobre...</option>
+                                    <option value="" disabled>Selecciona la cuenta...</option>
                                     {extensionPaymentMethod === 'efectivo' ? (
-                                      <>
-                                        {ENVELOPES.map(env => (
-                                          <option key={env} value={env}>{env}</option>
-                                        ))}
-                                        {accounts
-                                          .filter(acc => {
-                                            const name = acc.name.trim().toUpperCase();
-                                            return acc.group_type === 'SOBRES' || acc.group_type === 'EFECTIVO' || name === 'EFECTIVO' || name.includes('SOBRE') || name.includes('EFE');
-                                          })
-                                          .map(acc => (
-                                            <option key={acc.id} value={acc.id}>{acc.name}</option>
-                                          ))}
-                                      </>
+                                      cashAccounts(accounts, selectedRes?.guest_name).map(acc => (
+<option key={acc.id} value={acc.id}>{acc.name}</option>
+))
                                     ) : (
                                       accounts
                                         .filter(acc => {
@@ -6709,6 +6734,7 @@ function ReservasListInner() {
                             disabled={
                               extensionLoading || 
                               (extensionRegisterPayment && (!extensionPaymentMethod || !extensionAccountId)) ||
+                              (extensionRegisterPayment && extensionPaymentMethod === 'efectivo' && !extensionEnvelope) ||
                               (extensionRegisterPayment && methodRequiresVoucher(extensionPaymentMethod) && !extensionVoucher) ||
                               (() => {
                                 const newCheckOut = addDaysToDateStr(selectedRes.check_out || selectedRes.departure || '', extensionNights);
@@ -6845,10 +6871,14 @@ function ReservasListInner() {
                             </div>
                           </div>
 
+                          {abonoPaymentMethod === 'efectivo' && (
+                            <EnvelopeSelect value={abonoEnvelope} onChange={setAbonoEnvelope} />
+                          )}
+
                           {abonoPaymentMethod && (
                             <div className="space-y-1.5">
                               <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block">
-                                Sobre / Cuenta Destino
+                                Cuenta Destino
                               </label>
                               <select
                                 value={abonoAccountId}
@@ -6856,21 +6886,11 @@ function ReservasListInner() {
                                 required
                                 className="w-full bg-white border border-zinc-200 rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer"
                               >
-                                <option value="" disabled>Selecciona un sobre...</option>
+                                <option value="" disabled>Selecciona la cuenta...</option>
                                 {abonoPaymentMethod === 'efectivo' ? (
-                                  <>
-                                    {ENVELOPES.map(env => (
-                                      <option key={env} value={env}>{env}</option>
-                                    ))}
-                                    {accounts
-                                      .filter(acc => {
-                                        const name = acc.name.trim().toUpperCase();
-                                        return acc.group_type === 'SOBRES' || acc.group_type === 'EFECTIVO' || name === 'EFECTIVO' || name.includes('SOBRE') || name.includes('EFE');
-                                      })
-                                      .map(acc => (
-                                        <option key={acc.id} value={acc.id}>{acc.name}</option>
-                                      ))}
-                                  </>
+                                  cashAccounts(accounts, selectedRes?.guest_name).map(acc => (
+<option key={acc.id} value={acc.id}>{acc.name}</option>
+))
                                 ) : (
                                   accounts
                                     .filter(acc => {
@@ -6907,7 +6927,7 @@ function ReservasListInner() {
 
                           <button
                             onClick={abonoTargetBookingId === 'group' ? handleRegisterAbonoGrupal : handleRegisterAbono}
-                            disabled={abonoLoading || !abonoAmount || Number(abonoAmount) <= 0 || !abonoPaymentMethod || !abonoAccountId || (methodRequiresVoucher(abonoPaymentMethod) && !abonoVoucher)}
+                            disabled={abonoLoading || !abonoAmount || Number(abonoAmount) <= 0 || !abonoPaymentMethod || !abonoAccountId || (abonoPaymentMethod === 'efectivo' && !abonoEnvelope) || (methodRequiresVoucher(abonoPaymentMethod) && !abonoVoucher)}
                             className={`w-full py-3 ${abonoTargetBookingId === 'group' ? 'bg-blue-600 hover:bg-blue-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white font-extrabold text-[12px] rounded-xl transition-all shadow-md active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 cursor-pointer`}
                           >
                             {abonoLoading ? 'Procesando...' : (abonoTargetBookingId === 'group' ? `Confirmar Anticipo Grupal (${directGroupBookings.length} hab.)` : 'Confirmar Registro de Anticipo')}
@@ -7102,7 +7122,7 @@ function ReservasListInner() {
                             setVoucherPreview(null);
                             setVoucherFile(null);
                             setPaymentMethod('efectivo');
-                            setPaymentReference('');
+                            setPaymentReference(''); setPaymentEnvelope('');
                             setPaymentAmount('');
                             setPaymentDescription('');
                           }} 
@@ -7133,6 +7153,7 @@ function ReservasListInner() {
                             if (requiresVoucher && !voucherPreview) return true;
 
                             if (currentPayment > 0 && !paymentReference.trim()) return true;
+                            if (paymentMethod === 'efectivo' && (currentPayment > 0 || pendingBalance > 0) && !paymentEnvelope) return true;
                             if (pendingBalance > 0) {
                               if (!paymentReference.trim()) return true;
                               if (currentPayment < pendingBalance) return true;
