@@ -833,8 +833,8 @@ export async function sendWhatsAppTemplate(
       }
     }
 
-    // Envíos automáticos que ya fallaron: 3 envíos como máximo en unos 30 minutos (los manuales del personal no se limitan)
-    if (bIdStr && !bypassPause && hasRetryLimit(templateName)) {
+    // Envíos automáticos: nada más si Meta bloqueó el número, y 2 intentos como máximo (los manuales del personal no se limitan)
+    if (bIdStr && !bypassPause) {
       const blocked = await automaticRetryBlock(bIdStr, cleanedPhone, templateName);
       if (blocked) {
         groupMessageLocks.delete(lockKey); // no se ha enviado nada: un envío manual inmediato no debe darse por duplicado
