@@ -3,6 +3,7 @@ import { normalizePhone } from '@/lib/phone';
 import { maskPhone } from '@/lib/log-mask';
 import { trackBeds24, beds24FetchTracked } from '@/lib/beds24-credits';
 import { mapBeds24Status } from '@/lib/beds24-status';
+import { toReservationRow, MIRROR_SYNC_KEY } from '@/lib/beds24-row';
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 import { hasPhoneExtension, isVirtualPhone } from '@/lib/virtual-phone';
 
@@ -1658,63 +1659,30 @@ async function doFetchAndMapBeds24Bookings(fast: boolean = false, includeCancell
   if (!onlyArrival && mappedBookings.length > 0) {
     try {
       const upsertRows = mappedBookings.map((mb: any) => {
-        let dbUpdatedAt = new Date().toISOString();
-        if (mb.status === 'cancelled' && mb.cancelled_at) {
-          const parsed = Date.parse(mb.cancelled_at);
-          if (!isNaN(parsed)) {
-            dbUpdatedAt = new Date(parsed).toISOString();
-          }
-        }
-
-        const rawItems = Array.isArray(mb.invoiceItems) ? [...mb.invoiceItems] : [];
-        if ((mb.commission !== undefined && mb.commission > 0) || mb.rate_description) {
-          const filtered = rawItems.filter((it: any) => it.metaType !== 'beds24_commission_info');
-          filtered.push({
-            metaType: 'beds24_commission_info',
-            commission: Number(mb.commission || 0),
-            rateDescription: mb.rate_description || '',
-            comments: mb.comments || ''
-          });
-          mb.invoiceItems = filtered;
-        }
-
-        return {
-          id: String(mb.id),
-          master_id: mb.masterId || null,
-          check_in: mb.check_in,
-          check_out: mb.check_out,
-          guest_name: mb.guest_name,
-          guest_phone: mb.guest_phone || null,
-          guest_email: mb.guest_email || null,
-          status: mb.status,
-          channel: mb.channel,
-          room_name: mb.room_name,
-          room: mb.room,
-          room_id: String(mb.room_id || ''),
-          unit_id: String(mb.unit_id || mb.room || ''),
-          price: mb.price_estimate,
-          deposit: mb.deposit,
-          balance: mb.balance,
-          num_adult: mb.num_adult,
-          num_child: mb.num_child,
-          notes: mb.notes,
-          invoice_items: mb.invoiceItems || [],
-          actual_paid: mb.actualPaid,
-          created_at: mb.booking_time || null,
-          updated_at: dbUpdatedAt
-        };
+        const row = toReservationRow(mb);
+        mb.invoiceItems = row.invoice_items; // quien pidió el listado recibe las mismas facturas que se guardan
+        return row;
       });
 
       await keepStoredPhones(upsertRows);
 
+      let allSaved = true;
       for (let i = 0; i < upsertRows.length; i += 50) {
         const chunk = upsertRows.slice(i, i + 50);
         const { error } = await supabase.from('beds24_reservations').upsert(chunk, { onConflict: 'id' });
         if (error) {
+          allSaved = false;
           console.error(`[Beds24 Sync Lote] Error al guardar bloque de reservas en Supabase:`, error);
         }
       }
-      console.log(`[Beds24 Sync Lote] Sincronizadas con éxito ${upsertRows.length} reservas en Supabase.`);
+      console.log(`[Beds24 Sync Lote] Sincronizadas ${upsertRows.length} reservas en Supabase.`);
+
+      // La base descarta las filas sin cambios, así que `updated_at` ya no sirve para saber si la copia está al día: se anota aquí
+      if (allSaved) {
+        const syncedAt = new Date().toISOString();
+        const { error } = await supabase.from('settings').upsert({ key: MIRROR_SYNC_KEY, value: syncedAt, updated_at: syncedAt }, { onConflict: 'key' });
+        if (error) console.warn('[Beds24 Sync Lote] No se pudo anotar la hora de la sincronización:', error.message);
+      }
 
       // --- AUTOLIMPIEZA DE CANCELADAS/ELIMINADAS (CON VENTANA DE GRACIA + VERIFICACIÓN INDIVIDUAL EN BEDS24) ---
       const activeIds = new Set(mappedBookings.filter(b => b.status !== 'cancelled').map(b => String(b.id)));
@@ -3221,54 +3189,37 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
   // Una reserva de Airbnb/Booking/Expedia con pago registrado en Payments se guarda confirmada (ver lib/beds24-status.ts)
   const dbStatus = mapBeds24Status(b.status, { channel, actualPaid });
 
-  let dbUpdatedAt = new Date().toISOString();
-  if (dbStatus === 'cancelled') {
-    const cancelTime = b.cancelTime || b.modifiedTime || null;
-    if (cancelTime) {
-      const parsed = Date.parse(cancelTime);
-      if (!isNaN(parsed)) {
-        dbUpdatedAt = new Date(parsed).toISOString();
-      }
-    }
-  }
-
-  const rawSingleInvoiceItems = Array.isArray(b.invoiceItems) ? [...b.invoiceItems] : [];
-  if ((b.commission !== undefined && Number(b.commission) > 0) || b.rateDescription) {
-    const filtered = rawSingleInvoiceItems.filter((it: any) => it.metaType !== 'beds24_commission_info');
-    filtered.push({
-      metaType: 'beds24_commission_info',
-      commission: Number(b.commission || 0),
-      rateDescription: b.rateDescription || '',
-      comments: b.comments || ''
-    });
-    b.invoiceItems = filtered;
-  }
-
-  const { data, error } = await supabase.from('beds24_reservations').upsert({
-    id: String(b.id),
-    master_id: b.masterId || null,
+  // Misma forma de fila que el listado completo (precio = precio de Beds24 + ISH; unidad = nombre de la habitación)
+  const row = toReservationRow({
+    id: b.id,
+    masterId: b.masterId,
     check_in: b.arrival,
     check_out: b.departure,
     guest_name: `${b.firstName || ''}${b.lastName ? ' ' + b.lastName : ''}`.trim() || 'Huésped',
     guest_phone: phone || null,
-    guest_email: email || null,
+    guest_email: email,
     status: dbStatus,
-    channel: channel,
+    channel,
     room_name: displayRoomName,
     room: unitName || '',
-    room_id: String(b.roomId || ''),
-    unit_id: String(b.unitId || ''),
-    price: calculatedCharges,
+    room_id: b.roomId,
+    price_estimate: finalPriceVal,
     deposit: depositVal,
     balance: balanceVal,
     num_adult: b.numAdult ? Number(b.numAdult) : 1,
     num_child: b.numChild ? Number(b.numChild) : 0,
     notes: b.info || b.notes || null,
-    invoice_items: b.invoiceItems || [],
-    actual_paid: actualPaid,
-    created_at: b.bookingTime || b.arrival || null,
-    updated_at: dbUpdatedAt
+    invoiceItems: b.invoiceItems,
+    actualPaid,
+    commission: Number(b.commission || 0),
+    rate_description: b.rateDescription || '',
+    comments: b.comments || b.info || b.notes || null,
+    booking_time: b.bookingTime || b.arrival || null,
+    cancelled_at: dbStatus === 'cancelled' ? (b.cancelTime || b.modifiedTime || null) : null,
   });
+  b.invoiceItems = row.invoice_items;
+
+  const { data, error } = await supabase.from('beds24_reservations').upsert(row);
 
   if (error) {
     console.error(`[Supabase Sync] Error al hacer upsert de B24:${b.id}:`, error);
@@ -3552,58 +3503,7 @@ export async function syncBeds24ReservationsRange(
     }));
 
   if (mappedBookings.length > 0) {
-    const upsertRows = mappedBookings.map((mb: any) => {
-      const rawItems = Array.isArray(mb.invoiceItems) ? [...mb.invoiceItems] : [];
-      if ((mb.commission !== undefined && mb.commission > 0) || mb.rate_description || mb.cancelled_at) {
-        const filtered = rawItems.filter((it: any) => it.metaType !== 'beds24_commission_info');
-        filtered.push({
-          metaType: 'beds24_commission_info',
-          commission: Number(mb.commission || 0),
-          rateDescription: mb.rate_description || '',
-          comments: mb.comments || '',
-          cancelTime: mb.cancelled_at || null
-        });
-        mb.invoiceItems = filtered;
-      }
-
-      let dbUpdatedAt = new Date().toISOString();
-      if (mb.status === 'cancelled') {
-        if (mb.cancelled_at) {
-          const parsed = Date.parse(mb.cancelled_at);
-          if (!isNaN(parsed)) {
-            dbUpdatedAt = new Date(parsed).toISOString();
-          }
-        } else if (mb.check_out && new Date(mb.check_out).getTime() < Date.now()) {
-          dbUpdatedAt = new Date(mb.check_out).toISOString();
-        }
-      }
-
-      return {
-        id: String(mb.id),
-        master_id: mb.masterId || null,
-        check_in: mb.check_in,
-        check_out: mb.check_out,
-        guest_name: mb.guest_name,
-        guest_phone: mb.guest_phone || null,
-        guest_email: mb.guest_email || null,
-        status: mb.status,
-        channel: mb.channel,
-        room_name: mb.room_name,
-        room: mb.room,
-        room_id: String(mb.room_id || ''),
-        unit_id: String(mb.room || ''),
-        price: mb.price_estimate,
-        deposit: mb.deposit,
-        balance: mb.balance,
-        num_adult: mb.num_adult,
-        num_child: mb.num_child,
-        notes: mb.notes,
-        invoice_items: mb.invoiceItems || [],
-        actual_paid: mb.actualPaid,
-        created_at: mb.booking_time || null,
-        updated_at: dbUpdatedAt
-      };
-    });
+    const upsertRows = mappedBookings.map(toReservationRow);
 
     await keepStoredPhones(upsertRows);
 

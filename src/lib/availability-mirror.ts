@@ -10,10 +10,11 @@
  */
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getUnitName } from '@/lib/beds24';
+import { MIRROR_SYNC_KEY } from '@/lib/beds24-row';
 
 // Categorías virtuales de las habitaciones locales (500-507 y 601-607): no son de Beds24 (el listado en vivo también las excluye)
 const LOCAL_ROOM_IDS = ['685542', '685543'];
-// La copia se reescribe entera con cada listado en vivo (cada 15 min). Si lleva más de esto sin actualizarse, algo falla
+// La copia se repasa entera con cada listado en vivo (cada 15 min). Si lleva más de esto sin actualizarse, algo falla
 // (cron parado, Beds24 caído mucho rato): no se fía de ella y se vuelve a Beds24.
 export const MIRROR_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 // Supabase corta en 1.000 filas sin avisar; con ~30 unidades nunca debería haber tantas reservas solapadas. Si las hay, no se fía.
@@ -61,7 +62,7 @@ export async function readOccupancyFromMirror(checkInRaw: string, checkOutRaw: s
   const isoDay = /^\d{4}-\d{2}-\d{2}$/;
   if (!isoDay.test(checkIn) || !isoDay.test(checkOut)) return null;
   try {
-    const [rows, newest] = await Promise.all([
+    const [rows, newest, synced] = await Promise.all([
       supabase
         .from('beds24_reservations')
         .select('status, check_in, check_out, room_id, unit_id')
@@ -76,6 +77,7 @@ export async function readOccupancyFromMirror(checkInRaw: string, checkOutRaw: s
         .neq('status', 'cancelled')
         .order('updated_at', { ascending: false })
         .limit(1),
+      supabase.from('settings').select('value').eq('key', MIRROR_SYNC_KEY).maybeSingle(),
     ]);
 
     if (rows.error || newest.error) {
@@ -83,8 +85,12 @@ export async function readOccupancyFromMirror(checkInRaw: string, checkOutRaw: s
       return null;
     }
     if ((rows.data?.length ?? 0) >= MAX_ROWS) return null;
-    const newestAt = Date.parse(String(newest.data?.[0]?.updated_at ?? ''));
-    if (!Number.isFinite(newestAt) || Date.now() - newestAt > MIRROR_MAX_AGE_MS) {
+    // Lo más reciente entre la última reserva modificada y el último listado completo (que puede no haber cambiado ninguna)
+    const newestAt = Math.max(
+      Date.parse(String(newest.data?.[0]?.updated_at ?? '')) || 0,
+      Date.parse(String(synced.data?.value ?? '')) || 0,
+    );
+    if (Date.now() - newestAt > MIRROR_MAX_AGE_MS) {
       console.warn('[Availability Mirror] La copia de reservas está desactualizada; se consulta Beds24.');
       return null;
     }
