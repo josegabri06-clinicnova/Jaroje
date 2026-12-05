@@ -1,6 +1,7 @@
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
+import { deleteMergedConversations, retryOnConflict, updateConversationIfUnchanged, ConversationConflictError } from '@/lib/conversation-save';
 import { isTesterPhone } from '@/lib/test-phones';
 import { maskPhone } from '@/lib/log-mask';
 import { normalizePhone } from '@/lib/phone';
@@ -356,17 +357,8 @@ export async function upsertConversationMessage(opts: {
         ...opts.updateFields,
       };
 
-      const { error: updErr } = await supabase
-        .from('conversations')
-        .update(updatePayload)
-        .eq('id', primary.id);
-
-      if (!updErr && duplicates.length > 0) {
-        const dupIds = duplicates.map(d => d.id).filter(Boolean);
-        if (dupIds.length > 0) {
-          await supabase.from('conversations').delete().in('id', dupIds);
-        }
-      }
+      await updateConversationIfUnchanged(primary, updatePayload);
+      await deleteMergedConversations(duplicates);
       return { conversationId: primary.id };
     }
 
@@ -390,48 +382,15 @@ export async function upsertConversationMessage(opts: {
       return { conversationId: deterministicId };
     }
 
+    // Otro evento la creó a la vez: se vuelve a leer y se fusiona
     if (insErr.code === '23505' || String(insErr.message || '').toLowerCase().includes('duplicate')) {
-      const retry = await findConversationsByPhone(opts.phone);
-      if (retry.primary) {
-        const mergedMessages = dedupeAndSortMessages([
-          retry.primary.messages || [],
-          ...retry.duplicates.map(d => d.messages || []),
-          toAppend,
-        ]);
-        const retryNames = opts.preferProvidedName && opts.guestName && !isGenericGuestName(opts.guestName)
-          ? [opts.guestName, retry.primary.guest_name, ...retry.duplicates.map(d => d.guest_name)]
-          : [retry.primary.guest_name, ...retry.duplicates.map(d => d.guest_name), opts.guestName];
-        const retryLatestTs = mergedMessages.length > 0
-          ? mergedMessages[mergedMessages.length - 1]?.timestamp || nowIso
-          : nowIso;
-        const retryBestTs = [retry.primary.timestamp, ...retry.duplicates.map(d => d.timestamp), retryLatestTs]
-          .filter(Boolean)
-          .sort((a, b) => (Date.parse(b) || 0) - (Date.parse(a) || 0))[0] || nowIso;
-        const { error: retryUpdErr } = await supabase
-          .from('conversations')
-          .update({
-            guest_phone: retry.canonicalPhone,
-            messages: mergedMessages,
-            guest_name: pickBestGuestName(retryNames, canonicalPhone),
-            timestamp: opts.updateFields?.timestamp || retryBestTs,
-            booking_created: Boolean(retry.primary.booking_created || retry.duplicates.some(d => d.booking_created) || opts.updateFields?.booking_created),
-            ...opts.updateFields,
-          })
-          .eq('id', retry.primary.id);
-        if (!retryUpdErr && retry.duplicates.length > 0) {
-          const dupIds = retry.duplicates.map(d => d.id).filter(Boolean);
-          if (dupIds.length > 0) {
-            await supabase.from('conversations').delete().in('id', dupIds);
-          }
-        }
-        return { conversationId: retry.primary.id };
-      }
+      throw new ConversationConflictError();
     }
     throw insErr;
   };
 
   try {
-    return await applyMergeAndSave();
+    return await retryOnConflict(applyMergeAndSave);
   } catch (err) {
     console.error('[WhatsApp Conversations] Error consolidando/guardando conversación:', err);
     return { conversationId: null };
@@ -506,21 +465,18 @@ export async function updateWhatsAppDeliveryStatus(st: {
         });
 
         if (modified) {
-          await supabase
-            .from('conversations')
-            .update({ messages: updatedMessages })
-            .eq('id', conv.id);
+          await updateConversationIfUnchanged(conv, { messages: updatedMessages });
         }
       }
       return matchedConversation;
     };
 
-    await applyToConversation();
+    await retryOnConflict(applyToConversation);
 
     // Si Meta envió el webhook en <1s mientras sendWhatsAppTemplate terminaba de guardar el wamid, reintentar una vez
     if (!matchedConversation && wamid && rawRecipient) {
       await new Promise(resolve => setTimeout(resolve, 1500));
-      await applyToConversation();
+      await retryOnConflict(applyToConversation);
     }
 
     // Solo actualizar whatsapp_logs si el wamid coincidió exactamente con una plantilla registrada

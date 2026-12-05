@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
+import { retryOnConflict, updateConversationIfUnchanged } from '@/lib/conversation-save';
 import { grantGuestAccess, normalizeBookingId } from '@/lib/guest-auth';
 import { 
   getBeds24Token, 
@@ -751,37 +752,38 @@ export async function POST(req: Request) {
 
     // 8.1. Actualizar la cotización pendiente en 'conversations' a confirmed y consolidar
     try {
-      const { primary: conv, duplicates } = await findConversationsByPhone(cleanPhone);
-      const allConvs = [conv, ...duplicates].filter(Boolean);
+      // Se repite entero (volviendo a leer) si llega un mensaje mientras se guarda
+      const allConvs = await retryOnConflict(async () => {
+        const { primary: conv, duplicates } = await findConversationsByPhone(cleanPhone);
+        const allConvs = [conv, ...duplicates].filter(Boolean);
 
-      for (const c of allConvs) {
-        if (!Array.isArray(c.messages)) continue;
-        let changed = false;
-        const updatedMessages = c.messages.map((m: any) => {
-          if (m.quote_data && m.quote_data.status === 'pending_name') {
-            changed = true;
-            return {
-              ...m,
-              quote_data: {
-                ...m.quote_data,
-                status: 'confirmed',
-                confirmedBookingId: masterBookingId
-              }
-            };
-          }
-          return m;
-        });
-        if (changed) {
-          await supabase
-            .from('conversations')
-            .update({
+        for (const c of allConvs) {
+          if (!Array.isArray(c.messages)) continue;
+          let changed = false;
+          const updatedMessages = c.messages.map((m: any) => {
+            if (m.quote_data && m.quote_data.status === 'pending_name') {
+              changed = true;
+              return {
+                ...m,
+                quote_data: {
+                  ...m.quote_data,
+                  status: 'confirmed',
+                  confirmedBookingId: masterBookingId
+                }
+              };
+            }
+            return m;
+          });
+          if (changed) {
+            await updateConversationIfUnchanged(c, {
               messages: updatedMessages,
               guest_name: guestName.trim(),
               booking_created: true
-            })
-            .eq('id', c.id);
+            });
+          }
         }
-      }
+        return allConvs;
+      });
 
       if (allConvs.length > 0) {
         await upsertConversationMessage({
