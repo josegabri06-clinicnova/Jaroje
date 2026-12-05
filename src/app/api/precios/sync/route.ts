@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getSeason, pushRatesToBeds24, JAROJE_PRICES } from '@/lib/beds24';
 import { writeRatesToMirror } from '@/lib/rates-mirror';
+import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,12 +83,9 @@ async function handleSync(req: Request, checkAuth: boolean) {
       : {};
 
     // 2. Definir ventana de 540 días a partir de hoy
-    const today = new Date();
     const dates: string[] = [];
     for (let i = 0; i < 540; i++) {
-      const d = new Date(today);
-      d.setDate(today.getDate() + i);
-      dates.push(d.toISOString().split('T')[0]);
+      dates.push(hotelToday(i));
     }
 
     const ratesPayload: any[] = [];

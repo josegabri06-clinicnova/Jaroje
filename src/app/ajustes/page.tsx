@@ -21,6 +21,7 @@ import RatesSyncCard from './RatesSyncCard';
 const supabase = createDbClient();
 import { format, subDays, isBefore } from 'date-fns';
 import { es } from 'date-fns/locale';
+import { hotelToday } from '@/lib/hotel-date';
 
 type PinTarget = 'admin' | 'staff_limpieza' | 'staff_mantenimiento' | 'staff_inventario' | 'recepcion' | null;
 
@@ -1338,7 +1339,7 @@ export default function AjustesPage() {
             description: 'Saldo inicial de apertura de la cuenta',
             account_id: newAcc.id,
             payment_method: 'efectivo',
-            date: new Date().toISOString().split('T')[0]
+            date: hotelToday()
           }]);
         }
       }

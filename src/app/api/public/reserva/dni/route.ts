@@ -4,6 +4,7 @@ import { getBeds24Bookings, getBeds24Token } from '@/lib/beds24';
 import { isGuestAuthorized, grantGuestAccess, normalizeBookingId, guestFileUrl } from '@/lib/guest-auth';
 import { filesProxyUrl } from '@/lib/storage-files';
 import { requireGuestWriteAccess } from '@/lib/guest-access';
+import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -136,8 +137,8 @@ export async function POST(req: Request) {
       .upsert({
         reservation_id: cleanId,
         guest_name: existingCheckin?.guest_name || guestName,
-        check_in_date: existingCheckin?.check_in_date || checkInDate || new Date().toISOString().split('T')[0],
-        check_out_date: existingCheckin?.check_out_date || checkOutDate || new Date().toISOString().split('T')[0],
+        check_in_date: existingCheckin?.check_in_date || checkInDate || hotelToday(),
+        check_out_date: existingCheckin?.check_out_date || checkOutDate || hotelToday(),
         document_url: storedUrl,
         receipt_url: existingCheckin?.receipt_url || null,
         status: existingCheckin?.status || 'pending'

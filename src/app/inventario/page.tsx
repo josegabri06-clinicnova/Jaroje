@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { createDbClient } from '@/lib/db-client';
 import { Package, Search, Plus, Minus, AlertTriangle, Edit2, Trash2, X, History, Settings, Download, ArrowUp, ArrowDown, Eye, Share2 } from 'lucide-react';
 import { getActiveEmployee, verifyAdminPin, getRole } from '@/lib/auth';
+import { hotelToday } from '@/lib/hotel-date';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -361,7 +362,7 @@ export default function InventarioPage() {
       const csvText = await response.text();
       
       const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
-      const filename = `Inventario_Jaroje_${new Date().toISOString().split('T')[0]}.csv`;
+      const filename = `Inventario_Jaroje_${hotelToday()}.csv`;
       const file = new File([blob], filename, { type: 'text/csv' });
       
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -402,7 +403,7 @@ export default function InventarioPage() {
     const link = document.createElement('a');
     link.href = url;
     link.target = '_blank';
-    link.setAttribute('download', `Inventario_Jaroje_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `Inventario_Jaroje_${hotelToday()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

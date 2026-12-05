@@ -17,6 +17,7 @@ import { checkBookingWindow } from '@/lib/booking-window';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { RatesUnavailableError, assertRatesLoaded, getMissingRateNights } from '@/lib/rates-guard';
 import { maskPhone } from '@/lib/log-mask';
+import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -277,7 +278,7 @@ export async function POST(req: Request) {
     const cleanCheckIn = String(checkIn || '').split('T')[0].split(' ')[0].trim();
     const cleanCheckOut = String(checkOut || '').split('T')[0].split(' ')[0].trim();
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = hotelToday();
     if (cleanCheckIn < todayStr) {
       return NextResponse.json({ error: 'La fecha de check-in no puede ser anterior a hoy.' }, { status: 400 });
     }

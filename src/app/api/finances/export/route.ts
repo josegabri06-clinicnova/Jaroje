@@ -3,6 +3,7 @@ import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { format } from 'date-fns';
 import { authorizeExportRequest } from '@/lib/session';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
+import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,21 +37,19 @@ export async function GET(req: Request) {
     if (error) throw error;
 
     // 2. Filtrar los movimientos por rango de tiempo, por rango de fechas y por búsqueda de texto
-    const today = new Date();
+    const todayStr = hotelToday();
+    const weekAgoStr = hotelToday(-7);
     const filtered = (records || []).filter(r => {
-      // Filtrar por tiempo
+      // Filtrar por tiempo (días del hotel: el servidor está en UTC)
       let matchTime = true;
       if (timeFilter !== 'todo') {
         const datePart = (r.date || '').substring(0, 10);
-        const rDate = new Date(datePart + 'T00:00:00'); // Evitar problemas de huso horario
         if (timeFilter === 'hoy') {
-          matchTime = rDate.toDateString() === today.toDateString();
+          matchTime = datePart === todayStr;
         } else if (timeFilter === 'semana') {
-          const lastWeek = new Date(today);
-          lastWeek.setDate(lastWeek.getDate() - 7);
-          matchTime = rDate >= lastWeek;
+          matchTime = datePart > weekAgoStr;
         } else if (timeFilter === 'mes') {
-          matchTime = rDate.getMonth() === today.getMonth() && rDate.getFullYear() === today.getFullYear();
+          matchTime = datePart.slice(0, 7) === todayStr.slice(0, 7);
         }
       }
 

@@ -2,6 +2,7 @@ import { supabaseAdmin as supabase } from "@/lib/supabase-admin";
 import OpenAI from "openai";
 import { getBeds24Bookings } from "@/lib/beds24";
 import { getSessionFromRequest } from "@/lib/session";
+import { hotelToday } from '@/lib/hotel-date';
 
 export const maxDuration = 30;
 export const runtime = "nodejs";
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
 
     // Fetch context data — Beds24 is the SOURCE OF TRUTH for reservations
     let contextData = "";
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = hotelToday();
 
     try {
       // --- 1. BEDS24 RESERVATIONS (Llamada interna local, cero loopback HTTP) ---

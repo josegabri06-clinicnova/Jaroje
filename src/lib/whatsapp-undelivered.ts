@@ -3,6 +3,7 @@
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { MAX_WHATSAPP_ATTEMPTS, RETRY_DEADLINE_MS } from '@/lib/send-retry-policy';
 import { hasRetryLimit, isMetaBlocked } from '@/lib/whatsapp-retry-limit';
+import { hotelDate } from '@/lib/hotel-date';
 
 const MAX_ALERTS = 50;
 const CHUNK = 150;
@@ -102,7 +103,7 @@ async function readAll<T>(page: (from: number, to: number) => PromiseLike<{ data
 /** Lee los datos y devuelve los avisos vigentes. Lanza error si no se puede consultar la base. */
 export async function loadUndelivered(now: number = Date.now()): Promise<UndeliveredAlert[]> {
   // Solo reservas vigentes (no canceladas ni bloqueos, con salida hoy o después)
-  const today = new Date(now).toISOString().slice(0, 10);
+  const today = hotelDate(now);
   const [b24, local] = await Promise.all([
     readAll<{ id: string; guest_phone: string | null }>((from, to) => supabase.from('beds24_reservations').select('id, guest_phone')
       .gte('check_out', today).neq('status', 'cancelled').neq('status', 'black').order('id').range(from, to)),

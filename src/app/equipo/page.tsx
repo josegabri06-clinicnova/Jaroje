@@ -7,6 +7,7 @@ import { es } from 'date-fns/locale';
 import { Plus, Users, Send, CheckCircle2, AlertCircle, Download, Paperclip, Receipt, FileText, PiggyBank, Clock, Calendar, X, Trash2, MessageSquare, Camera } from 'lucide-react';
 import Link from 'next/link';
 import { getRole } from '@/lib/auth';
+import { hotelToday } from '@/lib/hotel-date';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -683,7 +684,7 @@ export default function EquipoPage() {
     // 2b. Registrar egreso en FINANZAS (Soporte Split Payout)
     if (inserted) {
       try {
-        const currentDate = new Date().toISOString().split('T')[0];
+        const currentDate = hotelToday();
 
         if (splitPayout) {
           // Registro Dividido en dos cuentas contables

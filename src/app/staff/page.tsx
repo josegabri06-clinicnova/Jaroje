@@ -17,6 +17,7 @@ import EmployeeModal from '@/components/EmployeeModal';
 import { getSeason } from '@/lib/beds24';
 import { copyToClipboard, openWhatsAppUrl, MAINTENANCE_WA_GROUP_URL } from '@/lib/checkin-summary';
 import { uploadMaintenancePhoto, uploadDataUrlPhotos } from '@/lib/upload-photo';
+import { hotelToday } from '@/lib/hotel-date';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -2334,7 +2335,7 @@ export default function StaffPage() {
                                       <button
                                         onClick={() => {
                                           setReprogramDateTaskId(t.id);
-                                          setReprogramDateVal(t.scheduled_date || new Date().toISOString().split('T')[0]);
+                                          setReprogramDateVal(t.scheduled_date || hotelToday());
                                         }}
                                         className="px-2 py-1.5 bg-zinc-100 border border-zinc-200 text-zinc-650 rounded-lg text-[10px] font-extrabold flex items-center transition-all active:scale-[0.96] hover:bg-zinc-200"
                                       >
@@ -2353,7 +2354,7 @@ export default function StaffPage() {
                                       <button
                                         onClick={() => {
                                           setReprogramDateTaskId(t.id);
-                                          setReprogramDateVal(t.scheduled_date || new Date().toISOString().split('T')[0]);
+                                          setReprogramDateVal(t.scheduled_date || hotelToday());
                                         }}
                                         className="px-2 py-1.5 bg-zinc-100 border border-zinc-200 text-zinc-650 rounded-lg text-[10px] font-extrabold flex items-center transition-all active:scale-[0.96] hover:bg-zinc-200"
                                       >
@@ -2372,7 +2373,7 @@ export default function StaffPage() {
                                       <button
                                         onClick={() => {
                                           setReprogramDateTaskId(t.id);
-                                          setReprogramDateVal(t.scheduled_date || new Date().toISOString().split('T')[0]);
+                                          setReprogramDateVal(t.scheduled_date || hotelToday());
                                         }}
                                         className="px-2 py-1.5 bg-zinc-100 border border-zinc-200 text-zinc-650 rounded-lg text-[10px] font-extrabold flex items-center transition-all active:scale-[0.96] hover:bg-zinc-200"
                                       >

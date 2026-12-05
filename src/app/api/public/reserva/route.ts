@@ -11,6 +11,7 @@ import { physicalRoomName } from '@/lib/room-names';
 import { isKnownMissingBooking, reserveBeds24Lookup, rememberBookingNotFound } from '@/lib/beds24-public-cache';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { beds24FetchTracked } from '@/lib/beds24-credits';
+import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -654,8 +655,8 @@ export async function POST(req: Request) {
       .upsert({
         reservation_id: cleanId,
         guest_name: existingCheckin?.guest_name || guestName,
-        check_in_date: existingCheckin?.check_in_date || checkInDate || new Date().toISOString().split('T')[0],
-        check_out_date: existingCheckin?.check_out_date || checkOutDate || new Date().toISOString().split('T')[0],
+        check_in_date: existingCheckin?.check_in_date || checkInDate || hotelToday(),
+        check_out_date: existingCheckin?.check_out_date || checkOutDate || hotelToday(),
         receipt_url: publicUrl,
         document_url: existingCheckin?.document_url || null,
         status: existingCheckin?.status || 'pending'
