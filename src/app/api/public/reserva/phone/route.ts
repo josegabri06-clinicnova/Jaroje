@@ -7,6 +7,7 @@ import { isDummyOrInvalidPhone, updateBeds24BookingPhone } from '@/lib/beds24';
 import { recordOtaMessageLog } from '@/lib/beds24-messages';
 import { sendTemplate3_ReservacionConfirmada } from '@/lib/whatsapp';
 import { buildGuestPhoneDigits } from '@/lib/guest-phone-input';
+import { GUEST_ACCESS_CODES } from '@/lib/access-codes';
 
 export const dynamic = 'force-dynamic';
 
@@ -108,7 +109,7 @@ export async function POST(req: Request) {
       console.warn(`[portal-phone] Error enviando WhatsApp para la reserva ${guestId}:`, (waErr as Error)?.message);
     }
 
-    const res = NextResponse.json({ success: true, whatsappSent }, { headers: NO_STORE });
+    const res = NextResponse.json({ success: true, whatsappSent, accessCodes: GUEST_ACCESS_CODES }, { headers: NO_STORE });
     await grantGuestAccess(res, guestId); // quien lo acaba de escribir lo conoce: el portal no le pide verificarlo
     return res;
   } catch (err) {

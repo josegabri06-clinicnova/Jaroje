@@ -1,19 +1,18 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Phone, Check, X, Loader2 } from 'lucide-react';
+import { Phone, Check, Loader2 } from 'lucide-react';
 import { ALL_COUNTRY_CODES, POPULAR_COUNTRY_CODES } from '@/lib/country-dial-codes';
 
 const TEXT = {
   es: {
     title: 'Recibe tu información por WhatsApp',
-    desc: 'Déjanos tu WhatsApp (opcional) y te enviaremos por ahí los datos de tu reserva, tu llegada y tu acceso. Así no dependes del chat de la plataforma.',
+    desc: 'Registra tu WhatsApp para ver las claves de acceso. También te enviaremos por ahí los datos de tu reserva y de tu llegada.',
     country: 'País',
     placeholder: 'Tu número de WhatsApp',
     consent: 'Al guardarlo aceptas recibir mensajes de WhatsApp sobre tu reserva.',
     save: 'Guardar mi WhatsApp',
     saving: 'Guardando…',
-    later: 'Ahora no',
     doneSent: '¡Listo! Te enviamos un mensaje por WhatsApp para confirmar tu número.',
     doneSaved: '¡Listo! Guardamos tu número. Te escribiremos por WhatsApp con los datos de tu reserva.',
     invalid: 'Revisa el número: escríbelo sin el código de país y sin espacios extra.',
@@ -24,13 +23,12 @@ const TEXT = {
   },
   en: {
     title: 'Get your information on WhatsApp',
-    desc: 'Leave us your WhatsApp number (optional) and we will send your booking details, arrival information and access there. No need to depend on the platform chat.',
+    desc: 'Register your WhatsApp number to see the access codes. We will also send your booking and arrival information there.',
     country: 'Country',
     placeholder: 'Your WhatsApp number',
     consent: 'By saving it you agree to receive WhatsApp messages about your booking.',
     save: 'Save my WhatsApp',
     saving: 'Saving…',
-    later: 'Not now',
     doneSent: 'Done! We sent you a WhatsApp message to confirm your number.',
     doneSaved: 'Done! We saved your number. We will message you on WhatsApp with your booking details.',
     invalid: 'Please check the number: enter it without the country code and without extra spaces.',
@@ -43,16 +41,15 @@ const TEXT = {
 
 const ALPHABETICAL = [...ALL_COUNTRY_CODES].sort((a, b) => a.name.localeCompare(b.name, 'es'));
 
-export default function PhoneRequestCard({ bookingId, lang }: { bookingId: string; lang: 'es' | 'en' }) {
+export type AccessCodes = { wifiNetwork: string; wifiPassword: string; gateCode: string };
+
+export default function PhoneRequestCard({ bookingId, lang, onSaved }: { bookingId: string; lang: 'es' | 'en'; onSaved?: (codes: AccessCodes) => void }) {
   const tx = TEXT[lang === 'en' ? 'en' : 'es'];
   const [dialCode, setDialCode] = useState('+52');
   const [national, setNational] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<null | 'sent' | 'saved'>(null);
-  const [hidden, setHidden] = useState(false);
-
-  if (hidden) return null;
 
   const save = async () => {
     if (saving || !national.trim()) return;
@@ -67,6 +64,7 @@ export default function PhoneRequestCard({ bookingId, lang }: { bookingId: strin
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success) {
         setDone(json.whatsappSent ? 'sent' : 'saved');
+        if (json.accessCodes) onSaved?.(json.accessCodes);
       } else if (json.code === 'invalid_phone') setError(tx.invalid);
       else if (json.code === 'has_phone') setError(tx.hasPhone);
       else if (json.code === 'has_documents') setError(tx.hasDocuments);
@@ -89,16 +87,8 @@ export default function PhoneRequestCard({ bookingId, lang }: { bookingId: strin
   }
 
   return (
-    <div className="bg-white border border-emerald-200/70 rounded-2xl p-4 shadow-sm space-y-3 relative">
-      <button
-        type="button"
-        onClick={() => setHidden(true)}
-        aria-label={tx.later}
-        className="absolute top-3 right-3 text-zinc-400 hover:text-zinc-600 cursor-pointer"
-      >
-        <X size={16} />
-      </button>
-      <div className="flex items-center gap-2 pr-6">
+    <div className="bg-white border border-emerald-200/70 rounded-2xl p-4 shadow-sm space-y-3">
+      <div className="flex items-center gap-2">
         <Phone size={16} className="text-emerald-600" />
         <h3 className="font-extrabold text-zinc-900 text-[13px] uppercase tracking-wide">{tx.title}</h3>
       </div>

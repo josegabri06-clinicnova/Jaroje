@@ -6,6 +6,7 @@ import { isGuestAuthorized, grantGuestAccess, normalizeBookingId, guestFileRef, 
 import { filesProxyUrl } from '@/lib/storage-files';
 import { checkGuestAccess, firstNameOf, requireGuestWriteAccess } from '@/lib/guest-access';
 import { isVerifiablePhone } from '@/lib/guest-live-phone';
+import { GUEST_ACCESS_CODES } from '@/lib/access-codes';
 import { physicalRoomName } from '@/lib/room-names';
 import { isKnownMissingBooking, reserveBeds24Lookup, rememberBookingNotFound } from '@/lib/beds24-public-cache';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
@@ -249,6 +250,7 @@ export async function GET(req: Request) {
           channel: 'Directo',
           transfer_receipts: publicTransferReceipts(groupTransferReceipts, guestId, guestAuthorized),
           needs_verification: Boolean((checkinData?.document_url || finalReceiptUrl || (groupTransferReceipts || []).some((r: any) => r.receipt_url)) && !guestAuthorized),
+          access_codes: guestAuthorized ? GUEST_ACCESS_CODES : null, // sin teléfono verificado no se envían
           verify_available: hasUsablePhone(localRes.phone),
           portal_settings: {
             show_card_payment: portalSettings?.show_card_payment !== false,
@@ -542,6 +544,7 @@ export async function GET(req: Request) {
             channel: booking.channel || 'Directo',
             transfer_receipts: publicTransferReceipts(groupTransferReceipts, guestId, guestAuthorized),
           needs_verification: Boolean((checkinData?.document_url || finalReceiptUrl || (groupTransferReceipts || []).some((r: any) => r.receipt_url)) && !guestAuthorized),
+          access_codes: guestAuthorized ? GUEST_ACCESS_CODES : null, // sin teléfono verificado no se envían
           verify_available: hasUsablePhone(booking.guest_phone || booking.phone || booking.mobile),
             needs_phone: needsPhone,
             portal_settings: {
