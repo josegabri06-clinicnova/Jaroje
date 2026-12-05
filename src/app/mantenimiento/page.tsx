@@ -200,7 +200,7 @@ export default function MantenimientoPage() {
   const fetchTasks = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/tasks');
+      const res = await fetch('/api/tasks?history=all'); // aquí se consulta y exporta el historial completo
       const json = await res.json();
       if (json.success) {
         // Filtrar tareas que correspondan puramente al módulo de limpieza
