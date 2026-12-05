@@ -2713,10 +2713,11 @@ export function computeOtaSplit(
   const ch = (channel || '').toLowerCase();
   const isAirbnb = ch.includes('airbnb');
   const isBooking = ch.includes('booking');
-  const isExpedia = ch.includes('expedia');
 
-  if (isAirbnb || isBooking || isExpedia) {
-    const channelLabel = isAirbnb ? 'Airbnb' : isBooking ? 'Booking.com' : 'Expedia';
+  // Expedia NO se reparte: es "hotel collect" (el huésped paga al hotel el total, Expedia no retiene impuestos y cobra su comisión
+  // aparte, con factura a fin de mes). Se registra como una reserva directa; el gasto de la comisión se anota al pagar la factura.
+  if (isAirbnb || isBooking) {
+    const channelLabel = isAirbnb ? 'Airbnb' : 'Booking.com';
     
     let netRevenue = totalAmount;
     let commission = 0;
@@ -2734,20 +2735,12 @@ export function computeOtaSplit(
       commission = Number((bookingBaseComm + cardProcessing).toFixed(2));
       taxesRetained = Number((totalAmount - roomRate).toFixed(2));
       netRevenue = Number((roomRate - commission).toFixed(2));
-    } else if (isAirbnb) {
+    } else {
+      // Airbnb sin depósito de referencia
       const roomRate = Number((totalAmount / 1.16).toFixed(2));
       commission = Number((roomRate * 0.3056).toFixed(2));
       taxesRetained = Number((totalAmount - roomRate).toFixed(2));
       netRevenue = Number((totalAmount - commission).toFixed(2));
-    } else {
-      // Expedia (en México / Oaxaca: 16% IVA + 5% ISH = 21% de impuestos totales)
-      // Tarifa Base Habitación (sin impuestos) = Total / 1.21
-      const roomRate = Number((totalAmount / 1.21).toFixed(2));
-      // Comisión Expedia: 15% sobre la tarifa base de la habitación
-      commission = Number((roomRate * 0.15).toFixed(2));
-      taxesRetained = Number((totalAmount - roomRate).toFixed(2));
-      // Ingreso Neto Real del Hotel = Tarifa Base - Comisión 15%
-      netRevenue = Number((roomRate - commission).toFixed(2));
     }
 
     return {
