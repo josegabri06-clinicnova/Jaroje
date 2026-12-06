@@ -383,8 +383,9 @@ export default function VercelActionForm() {
       
       if (group.length <= 1 && isDailyRateEdited) {
         dailyRate = Math.round(Number(form.dailyRate) || 0);
-      } else if (userPrice !== undefined && userPrice !== '') {
-        dailyRate = Math.round(Number(userPrice));
+      } else if (userPrice !== undefined) {
+        // Si la borran vale 0 hasta que escriban la nueva (la reserva no se guarda con la tarifa vacía)
+        dailyRate = Math.round(Number(userPrice) || 0);
       }
       
       const roomTotal = dailyRate * computedNights;
@@ -640,8 +641,16 @@ export default function VercelActionForm() {
     }
   }, [form.checkIn, form.checkOut]);
 
+  // Alguna habitación del grupo tiene la tarifa borrada y falta escribir la nueva
+  const hasEmptyRoomRate = () =>
+    calculateReservationPrices().roomDetails.some(r => groupRoomRates[`${r.roomId}_${r.unitId}`] === '');
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (hasEmptyRoomRate()) {
+      return alert('Escribe la tarifa de todas las habitaciones antes de guardar (alguna quedó vacía).');
+    }
     
     const hasRoomSelected = (form.groupRooms && form.groupRooms.length > 0) || (form.roomId && form.unitId);
     if (!hasRoomSelected) {
@@ -1453,9 +1462,9 @@ export default function VercelActionForm() {
                                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] font-bold text-zinc-400">$</span>
                                   <input
                                     type="number"
-                                    placeholder={String(room.suggestedDailyRate)}
+                                    placeholder="0"
                                     className="w-full bg-white border border-zinc-200/80 focus:border-zinc-400 rounded-xl py-2 pl-7 pr-3 text-right text-[15px] font-bold text-zinc-900 transition-all outline-none"
-                                    value={groupRoomRates[key] !== undefined ? groupRoomRates[key] : ''}
+                                    value={groupRoomRates[key] !== undefined ? groupRoomRates[key] : String(room.suggestedDailyRate)}
                                     onChange={e => {
                                       const val = e.target.value;
                                       setGroupRoomRates(prev => ({
@@ -1681,7 +1690,7 @@ export default function VercelActionForm() {
             <div className="pt-2">
               <button 
                 type="submit" 
-                disabled={loading || (mode === 'reserva' && (!form.guestName || !form.phone || !((form.groupRooms && form.groupRooms.length > 0) || (form.roomId && form.unitId))))}
+                disabled={loading || hasEmptyRoomRate() || (mode === 'reserva' && (!form.guestName || !form.phone || !((form.groupRooms && form.groupRooms.length > 0) || (form.roomId && form.unitId))))}
                 className={`w-full font-semibold text-[15px] p-3.5 rounded-xl transition-all shadow-sm flex justify-center items-center active:scale-[0.98] ${
                   mode === 'reserva' 
                     ? 'bg-zinc-900 hover:bg-black text-white' 
