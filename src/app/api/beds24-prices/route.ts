@@ -14,6 +14,18 @@ let _cachedPricesResponse: any = null;
 let _cachedPricesTimestamp: number = 0;
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos de caché en memoria para máxima velocidad
 
+// Hora del último cambio de precios (fila `prices_changed_at` de settings). Cada copia del servidor tiene su propia caché, así
+// que antes de servirla se comprueba esta marca: si alguien guardó precios después de armar la caché, se descarta.
+async function pricesChangedAt(): Promise<number> {
+  const { data } = await supabase.from('settings').select('value').eq('key', 'prices_changed_at').maybeSingle();
+  return Number(data?.value) || 0;
+}
+async function markPricesChanged() {
+  _cachedPricesResponse = null;
+  _cachedPricesTimestamp = 0;
+  await supabase.from('settings').upsert({ key: 'prices_changed_at', value: String(Date.now()) }, { onConflict: 'key' });
+}
+
 const ROOMS: { id: string; name: string; icon: string }[] = [
   { id: '679077', name: 'Habitación Doble', icon: '🛏️' },
   { id: '679087', name: 'Apartamento 1 dorm.', icon: '🏠' },
@@ -126,9 +138,10 @@ function buildTiers(
 export async function GET() {
   try {
     // Si la respuesta en memoria sigue vigente (< 60s), devolverla inmediatamente sin gastar créditos Beds24
-    if (_cachedPricesResponse && Date.now() - _cachedPricesTimestamp < CACHE_TTL_MS) {
+    if (_cachedPricesResponse && Date.now() - _cachedPricesTimestamp < CACHE_TTL_MS && (await pricesChangedAt()) <= _cachedPricesTimestamp) {
       return NextResponse.json(_cachedPricesResponse);
     }
+    const buildStartedAt = Date.now();
 
     const token = await getBeds24Token();
 
@@ -295,7 +308,7 @@ export async function GET() {
     };
 
     _cachedPricesResponse = responsePayload;
-    _cachedPricesTimestamp = Date.now();
+    _cachedPricesTimestamp = buildStartedAt; // un cambio ocurrido mientras se armaba la respuesta la invalida
 
     return NextResponse.json(responsePayload);
 
@@ -374,6 +387,7 @@ export async function PUT(req: Request) {
     // La copia de tarifas del portal de venta refleja al momento lo que acaba de aceptar Beds24 (sin consultas ni créditos)
     await writeRatesToMirror(payload);
 
+    await markPricesChanged();
     return NextResponse.json({ success: true, roomId, priceRaw, ranges: calendarEntries });
 
   } catch (err: any) {
@@ -446,6 +460,7 @@ export async function POST(req: Request) {
       if (error) throw error;
     }
 
+    await markPricesChanged();
     return NextResponse.json({ success: true });
   } catch (err: any) {
     console.error('beds24-prices POST error:', err);

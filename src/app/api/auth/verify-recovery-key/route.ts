@@ -1,41 +1,20 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
+import { throttleHit, throttleClear } from '@/lib/guest-throttle';
+import { clientIp as getClientIp } from '@/lib/server-pins';
 
 export const dynamic = 'force-dynamic';
 
-// Control de fuerza bruta en memoria por IP (máx 5 intentos erróneos por ventana de 15 minutos)
-const rateLimitMap = new Map<string, { attempts: number; resetAt: number }>();
-
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const record = rateLimitMap.get(ip);
-  if (!record) return false;
-  if (now > record.resetAt) {
-    rateLimitMap.delete(ip);
-    return false;
-  }
-  return record.attempts >= 5;
-}
-
-function recordFailedAttempt(ip: string) {
-  const now = Date.now();
-  const windowMs = 15 * 60 * 1000; // 15 minutos
-  const record = rateLimitMap.get(ip) || { attempts: 0, resetAt: now + windowMs };
-  record.attempts += 1;
-  rateLimitMap.set(ip, record);
-}
-
-function clearRateLimit(ip: string) {
-  rateLimitMap.delete(ip);
-}
+// Límite de intentos compartido entre copias del servidor: por IP, 5 en 15 minutos y bloqueo de 15 minutos. Se cuenta ANTES de
+// comprobar la llave. No hay tope global a propósito: cualquiera podría gastarlo y dejar sin acceso de recuperación al administrador.
+const RECOVERY_BY_IP = { max: 5, windowMs: 15 * 60_000, lockMs: 15 * 60_000 };
 
 export async function POST(request: Request) {
   try {
-    const forwarded = request.headers.get('x-forwarded-for');
-    const clientIp = (forwarded ? forwarded.split(',')[0] : '127.0.0.1').trim();
+    const clientIp = getClientIp(request);
 
-    if (isRateLimited(clientIp)) {
+    if (!(await throttleHit(`recovery:ip:${clientIp}`, RECOVERY_BY_IP))) {
       return NextResponse.json(
         { success: false, error: 'Demasiados intentos fallidos. Por seguridad, intente nuevamente en 15 minutos.' },
         { status: 429 }
@@ -80,12 +59,11 @@ export async function POST(request: Request) {
     const expectedHash = crypto.createHash('sha256').update(expectedKey).digest();
 
     if (!crypto.timingSafeEqual(inputHash, expectedHash)) {
-      recordFailedAttempt(clientIp);
       return NextResponse.json({ success: false, error: 'La Llave de Recuperación Maestra es incorrecta.' }, { status: 401 });
     }
 
     // Clave correcta -> limpiar intentos fallidos
-    clearRateLimit(clientIp);
+    await throttleClear(`recovery:ip:${clientIp}`);
 
     // 3. Emitir la sesión de administrador (el PIN nunca se devuelve al navegador)
     const { createSessionToken, SESSION_COOKIE_NAME, SESSION_DURATION_SECONDS } = await import('@/lib/session');

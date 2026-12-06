@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/session';
-import { isPinLocked, registerPinFailure, clearPinFailures } from '@/lib/login-throttle';
+import { tryPinAttempt, pinAttemptSucceeded } from '@/lib/login-throttle';
 import { getExpectedPin, safeEqual, clientIp } from '@/lib/server-pins';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   }
 
   const ip = clientIp(req);
-  if (await isPinLocked('admin', ip)) {
+  if (!(await tryPinAttempt('admin', ip))) {
     return NextResponse.json({ success: false, error: 'Demasiados intentos fallidos. Intenta de nuevo en 15 minutos.' }, { status: 429 });
   }
 
@@ -32,10 +32,9 @@ export async function POST(req: Request) {
   }
 
   if (!safeEqual(pin, expected)) {
-    await registerPinFailure('admin', ip);
     return NextResponse.json({ success: false, error: 'PIN incorrecto.' }, { status: 401 });
   }
 
-  await clearPinFailures(ip);
+  await pinAttemptSucceeded('admin', ip);
   return NextResponse.json({ success: true });
 }
