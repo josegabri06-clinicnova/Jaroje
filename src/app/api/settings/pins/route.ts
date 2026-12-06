@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { getSessionFromRequest } from '@/lib/session';
 import { PIN_DB_KEY, isPinRole } from '@/lib/server-pins';
+import { revokeSessions } from '@/lib/session-revoke';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,5 +36,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, error: 'No se pudo guardar el PIN.' }, { status: 500 });
   }
 
+  // Con el PIN anterior ya no debe quedar nadie dentro. La sesión del propio administrador no se toca (seguiría en Ajustes).
+  await revokeSessions(role === 'admin' ? [] : [role]);
   return NextResponse.json({ success: true });
 }

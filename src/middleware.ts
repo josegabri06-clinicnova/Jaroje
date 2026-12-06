@@ -149,6 +149,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/api/beds24-auth') ||
     pathname === '/api/admin/rates-sync' ||
     pathname === '/api/settings/pins' ||
+    pathname === '/api/auth/revoke-sessions' ||
     pathname === '/api/settings/recovery-key'
   ) {
     if (role !== 'admin') {

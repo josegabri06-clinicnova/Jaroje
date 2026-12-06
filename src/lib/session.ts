@@ -7,17 +7,61 @@ export interface SessionPayload {
   role: 'admin' | 'recepcion' | 'staff_limpieza' | 'staff_mantenimiento' | 'staff_inventario';
   exp: number; // Unix timestamp en segundos
   iat: number; // Unix timestamp en segundos
+  v?: number; // versión de sesiones del rol al iniciar; si el administrador la sube, la sesión deja de valer
 }
 
 export const SESSION_COOKIE_NAME = 'jaroje_session';
 export const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60; // 7 días
 
+/**
+ * Secreto de firma. En producción solo vale SESSION_SECRET: así rotar la llave de Supabase no cierra sesiones ni
+ * invalida cookies del portal, y quien conozca esa llave no puede fabricar sesiones. Fuera de producción se admite
+ * la llave de servicio para no obligar a configurar nada en local.
+ */
 function getSecretKey(): string {
-  const secret = process.env.SESSION_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const secret = process.env.SESSION_SECRET?.trim()
+    || (process.env.NODE_ENV !== 'production' ? process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() : undefined);
   if (!secret) {
-    throw new Error('[Security Exception] Ni SESSION_SECRET ni SUPABASE_SERVICE_ROLE_KEY están configurados en el servidor. Fallando por seguridad.');
+    throw new Error('[Security Exception] SESSION_SECRET no está configurado en el servidor. Fallando por seguridad.');
   }
   return secret;
+}
+
+/**
+ * Versión de sesiones por rol (filas `session_version_<rol>` de `settings`). Subirla cierra todas las sesiones de ese rol.
+ * Se lee con fetch directo (sirve en el middleware) y se guarda 15 s en memoria. Si la base no responde se usa el último
+ * valor conocido o, sin él, se deja pasar: una caída de la base no debe dejar a todo el hotel fuera.
+ */
+const VERSION_KEY_PREFIX = 'session_version_';
+const VERSION_CACHE_MS = 15_000;
+let versionCache: { at: number; map: Record<string, number> } | null = null;
+
+export function forgetSessionVersions(): void {
+  versionCache = null;
+}
+
+export const sessionVersionKey = (role: string) => `${VERSION_KEY_PREFIX}${role}`;
+
+async function currentSessionVersions(): Promise<Record<string, number> | null> {
+  if (versionCache && Date.now() - versionCache.at < VERSION_CACHE_MS) return versionCache.map;
+  try {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!url || !key) return versionCache?.map ?? null;
+    const res = await fetch(`${url}/rest/v1/settings?select=key,value&key=like.${VERSION_KEY_PREFIX}*`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return versionCache?.map ?? null;
+    const rows = (await res.json()) as Array<{ key: string; value: unknown }>;
+    const map: Record<string, number> = {};
+    for (const r of rows) map[r.key.slice(VERSION_KEY_PREFIX.length)] = Number(r.value) || 0;
+    versionCache = { at: Date.now(), map };
+    return map;
+  } catch {
+    return versionCache?.map ?? null;
+  }
 }
 
 // Codificación base64url segura
@@ -63,10 +107,12 @@ async function getCryptoKey(): Promise<CryptoKey> {
  */
 export async function createSessionToken(role: SessionPayload['role']): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
+  const versions = await currentSessionVersions();
   const payload: SessionPayload = {
     role,
     iat: now,
     exp: now + SESSION_DURATION_SECONDS,
+    v: versions?.[role] ?? 0,
   };
 
   const header = { alg: 'HS256', typ: 'JWT' };
@@ -136,6 +182,10 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
     if (payload.exp && payload.exp < now) {
       return null; // Expirado
     }
+
+    // Anulada por el administrador (cambio de PIN o "Cerrar sesiones")
+    const versions = await currentSessionVersions();
+    if (versions && (payload.v ?? 0) !== (versions[payload.role] ?? 0)) return null;
 
     return payload;
   } catch (err) {
