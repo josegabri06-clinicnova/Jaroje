@@ -200,6 +200,18 @@ export default function AjustesPage() {
   const [isPurging, setIsPurging] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
+  // Cierra las sesiones abiertas de todos los roles menos Finanzas (se ven obligados a volver a poner su PIN)
+  const closeStaffSessions = async () => {
+    if (!window.confirm('Se cerrará la sesión de Recepción, Limpieza, Mantenimiento e Inventario en todos los dispositivos. Tendrán que volver a poner su PIN. ¿Continuar?')) return;
+    try {
+      const res = await fetch('/api/auth/revoke-sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'todos' }) });
+      setToastMessage(res.ok ? '✓ Sesiones cerradas. Tendrán que entrar de nuevo con su PIN.' : '⚠️ No se pudieron cerrar las sesiones.');
+    } catch {
+      setToastMessage('⚠️ No se pudieron cerrar las sesiones.');
+    }
+    setTimeout(() => setToastMessage(''), 3500);
+  };
+
   // Crons & Automations state
   const [cronStatus, setCronStatus] = useState<any>(null);
   const [loadingCronStatus, setLoadingCronStatus] = useState(false);
@@ -1411,6 +1423,7 @@ export default function AjustesPage() {
           <Row label="Cambiar PIN Limpieza" value="••••" onPress={() => openPinModal('staff_limpieza')} />
           <Row label="Cambiar PIN Mantenimiento" value="••••" onPress={() => openPinModal('staff_mantenimiento')} />
           <Row label="Cambiar PIN Inventario" value="••••" onPress={() => openPinModal('staff_inventario')} />
+          <Row label="Cerrar sesiones de todo el personal" value="Excepto Finanzas" onPress={closeStaffSessions} />
 
           <div className="py-3.5 flex items-center justify-between border-b border-zinc-100 last:border-none">
             <div className="flex flex-col">

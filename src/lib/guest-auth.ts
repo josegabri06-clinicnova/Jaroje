@@ -15,7 +15,8 @@ export const FILE_MARKER = 'uploaded'; // la ruta pública indica que hay archiv
 const encoder = new TextEncoder();
 
 function secret(): string {
-  const s = process.env.SESSION_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const s = process.env.SESSION_SECRET?.trim()
+    || (process.env.NODE_ENV !== 'production' ? process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() : undefined);
   if (!s) throw new Error('[Security Exception] No hay secreto de firma configurado en el servidor.');
   return s;
 }
