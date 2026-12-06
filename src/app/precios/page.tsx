@@ -5,7 +5,7 @@ import {
   Calculator, Zap, Check, AlertCircle, RefreshCw, X, Tag, Percent, CalendarDays, Trash2, Calendar, Save,
   ArrowUp, ArrowDown, ArrowUpDown
 } from 'lucide-react';
-import { JAROJE_PRICES } from '@/lib/beds24';
+import { JAROJE_PRICES } from '@/lib/beds24-pure';
 import { createDbClient } from '@/lib/db-client';
 import {
   priceDirectoOf, priceAirbnbOf, priceBookingOf, priceGoogleOf, priceExpediaOf,

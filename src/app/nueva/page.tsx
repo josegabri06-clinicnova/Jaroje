@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { ShieldAlert, CheckCircle2, Lock, Unlock, X, Wallet, BedDouble, Send, Minus, Plus } from 'lucide-react';
 import { getActiveEmployee, verifyAdminPin } from '@/lib/auth';
-import { getUnitName, getRoomMetadata, getParentMapping, getCapacityRules } from '@/lib/beds24';
+import { getUnitName, getRoomMetadata, getParentMapping, getCapacityRules } from '@/lib/beds24-pure';
 import { format, parseISO, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';

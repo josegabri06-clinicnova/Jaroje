@@ -1,3 +1,5 @@
+// Solo servidor: usa la clave de servicio
+import 'server-only';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 

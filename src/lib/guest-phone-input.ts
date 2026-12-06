@@ -3,7 +3,7 @@
  * (formato canónico de la app, p. ej. 529511234567) o null si no es un número plausible. Se usa en el servidor.
  */
 import { ALL_COUNTRY_CODES } from '@/lib/country-dial-codes';
-import { isDummyOrInvalidPhone } from '@/lib/beds24';
+import { isDummyOrInvalidPhone } from '@/lib/beds24-pure';
 
 const KNOWN_DIALS = new Set(ALL_COUNTRY_CODES.map(c => c.dialCode.replace(/\D/g, '')));
 

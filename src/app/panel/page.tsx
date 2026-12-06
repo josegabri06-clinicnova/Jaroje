@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { format, addDays, formatDistanceToNow, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
-import { getSeason } from '@/lib/beds24';
+import { getSeason } from '@/lib/beds24-pure';
 import { getChannelBadge, CHANNEL_COLLECT_OTAS } from '@/lib/channels';
 import { copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { hotelToday } from '@/lib/hotel-date';
