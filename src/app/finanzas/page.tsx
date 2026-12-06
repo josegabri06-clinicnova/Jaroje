@@ -14,7 +14,7 @@ import {
 import Link from 'next/link';
 import EmployeeModal from '@/components/EmployeeModal';
 import { Employee, validatePinAsync, getActiveEmployee } from '@/lib/auth';
-import { computeOtaSplit } from '@/lib/beds24';
+import { computeOtaSplit } from '@/lib/beds24-pure';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
  
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase

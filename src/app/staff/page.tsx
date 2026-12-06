@@ -14,7 +14,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createDbClient } from '@/lib/db-client';
 import { getActiveEmployee, clearActiveEmployee, Employee, syncEmployeesFromServer, getOfficialEmployees } from '@/lib/auth';
 import EmployeeModal from '@/components/EmployeeModal';
-import { getSeason } from '@/lib/beds24';
+import { getSeason } from '@/lib/beds24-pure';
 import { copyToClipboard, openWhatsAppUrl, MAINTENANCE_WA_GROUP_URL } from '@/lib/checkin-summary';
 import { uploadMaintenancePhoto, uploadDataUrlPhotos } from '@/lib/upload-photo';
 import { hotelToday } from '@/lib/hotel-date';
