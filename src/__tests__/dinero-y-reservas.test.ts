@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { areBookingsInSameGroup, computeOtaSplit, extractGroupRoomsFromNotes, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
+
+const split = (total: number, channel: string, deposit = 0) => computeOtaSplit(total, channel, 'Habitación 101', '2026-12-10', '2026-12-12', [], 2, 0, deposit);
+
+describe('reparto de una reserva de plataforma (computeOtaSplit)', () => {
+  it('Booking.com: separa IVA+ISH (19%), comisión del 18% sobre la tarifa y 3,1% de tarjeta', () => {
+    const r = split(1190, 'Booking.com');
+    expect(r.isOTA).toBe(true);
+    expect(r.channelLabel).toBe('Booking.com');
+    expect(r.taxesRetained).toBe(190);      // 1190 - 1000
+    expect(r.commission).toBe(216.89);      // 180 (18% de 1000) + 36.89 (3,1% de 1190)
+    expect(r.netRevenue).toBe(783.11);      // 1000 - 216.89
+  });
+
+  it('Booking.com: lo retenido + la comisión + el neto siempre suman el total (a un centavo)', () => {
+    for (const total of [500, 1190, 2380.5, 7777.77, 12345]) {
+      const r = split(total, 'Booking.com');
+      expect(Math.abs(r.netRevenue + r.commission + r.taxesRetained - total)).toBeLessThanOrEqual(0.02);
+    }
+  });
+
+  it('Airbnb con depósito de referencia: el neto es el depósito y la diferencia es la comisión', () => {
+    const r = split(2000, 'Airbnb', 1400);
+    expect(r.netRevenue).toBe(1400);
+    expect(r.commission).toBe(600);
+    expect(r.taxesRetained).toBe(0);
+    expect(r.channelLabel).toBe('Airbnb');
+  });
+
+  it('Airbnb sin depósito: comisión del 30,56% sobre la tarifa sin IVA del 16%', () => {
+    const r = split(1160, 'Airbnb');
+    expect(r.taxesRetained).toBe(160);
+    expect(r.commission).toBe(305.6);
+    expect(r.netRevenue).toBe(854.4);
+  });
+
+  it('Airbnb con un depósito igual o mayor que el total NO usa el depósito', () => {
+    expect(split(1160, 'Airbnb', 1160).commission).toBe(305.6);
+    expect(split(1160, 'Airbnb', 5000).commission).toBe(305.6);
+  });
+
+  it('Expedia se trata como reserva directa: sin reparto ni comisión (la comisión se paga con factura a fin de mes)', () => {
+    for (const channel of ['Expedia', 'expedia', 'Expedia Affiliate Network']) {
+      const r = split(3000, channel);
+      expect(r).toEqual({ isOTA: false, netRevenue: 3000, commission: 0, taxesRetained: 0, channelLabel: '' });
+    }
+  });
+
+  it('reservas directas y canales desconocidos: el neto es el total', () => {
+    for (const channel of ['', 'Directo', 'Walk-In', 'WhatsApp']) {
+      const r = split(1500, channel);
+      expect(r.isOTA).toBe(false);
+      expect(r.netRevenue).toBe(1500);
+      expect(r.commission).toBe(0);
+    }
+  });
+
+  it('el canal se reconoce sin importar mayúsculas', () => {
+    expect(split(1000, 'AIRBNB').isOTA).toBe(true);
+    expect(split(1000, 'booking.com').isOTA).toBe(true);
+  });
+});
+
+describe('qué reservas forman un grupo (areBookingsInSameGroup)', () => {
+  const base = { check_in: '2026-12-10', check_out: '2026-12-12', channel: 'Directo', status: 'confirmed' };
+  const a = { ...base, id: '1', room: 'Habitación 101', guest_name: 'Ana Pérez', guest_phone: '9511234567' };
+  const b = { ...base, id: '2', room: 'Habitación 102', guest_name: 'Ana Pérez', guest_phone: '529511234567' };
+
+  it('mismo titular, mismas fechas y canal, habitaciones distintas: es un grupo', () => {
+    expect(areBookingsInSameGroup(a, b)).toBe(true);
+    expect(areBookingsInSameGroup(b, a)).toBe(true);
+  });
+
+  it('una reserva nunca forma grupo consigo misma', () => {
+    expect(areBookingsInSameGroup(a, a)).toBe(false);
+    expect(areBookingsInSameGroup(a, { ...a })).toBe(false);
+  });
+
+  it('no mezcla fechas distintas ni canales distintos', () => {
+    expect(areBookingsInSameGroup(a, { ...b, check_out: '2026-12-13' })).toBe(false);
+    expect(areBookingsInSameGroup(a, { ...b, check_in: '2026-12-09' })).toBe(false);
+    expect(areBookingsInSameGroup(a, { ...b, channel: 'Booking.com' })).toBe(false);
+  });
+
+  it('no mezcla una reserva activa con una cancelada', () => {
+    expect(areBookingsInSameGroup(a, { ...b, status: 'cancelled' })).toBe(false);
+    expect(areBookingsInSameGroup({ ...a, status: 'cancelled' }, { ...b, status: 'cancelled' })).toBe(true);
+  });
+
+  it('la misma habitación física dos veces no es un grupo', () => {
+    expect(areBookingsInSameGroup(a, { ...b, room: 'Habitación 101' })).toBe(false);
+  });
+
+  it('mismo nombre pero teléfonos completamente distintos: son personas distintas', () => {
+    expect(areBookingsInSameGroup(a, { ...b, guest_phone: '5551112222' })).toBe(false);
+  });
+
+  it('nombres distintos y sin otra pista: no es grupo', () => {
+    expect(areBookingsInSameGroup(a, { ...b, guest_name: 'Luis Gómez' })).toBe(false);
+  });
+
+  it('el mismo master_id (Beds24) las une aunque los nombres difieran', () => {
+    expect(areBookingsInSameGroup({ ...a, master_id: '900' }, { ...b, guest_name: 'Otro', guest_phone: '', master_id: '900' })).toBe(true);
+  });
+
+  it('la etiqueta "(Grupo: Habs …)" en las notas las une', () => {
+    const n = (notes: string) => ({ notes });
+    expect(areBookingsInSameGroup({ ...a, ...n('(Grupo: Habs 101, 102)') }, { ...b, guest_name: 'Otro', guest_phone: '', ...n('(Grupo: Habs 101, 102)') })).toBe(true);
+  });
+
+  it('con datos vacíos no falla', () => {
+    expect(areBookingsInSameGroup(null, a)).toBe(false);
+    expect(areBookingsInSameGroup(a, undefined)).toBe(false);
+  });
+});
+
+describe('etiqueta de grupo en las notas (extractGroupRoomsFromNotes)', () => {
+  it('lee las habitaciones con o sin "Habs"', () => {
+    expect(extractGroupRoomsFromNotes('algo (Grupo: Habs 105, 204, 304) más')).toEqual(['105', '204', '304']);
+    expect(extractGroupRoomsFromNotes('(Grupo: 101 102)')).toEqual(['101', '102']);
+  });
+  it('sin etiqueta devuelve null', () => {
+    expect(extractGroupRoomsFromNotes('sin grupo')).toBeNull();
+    expect(extractGroupRoomsFromNotes('')).toBeNull();
+    expect(extractGroupRoomsFromNotes(null)).toBeNull();
+  });
+});
+
+describe('teléfonos falsos de las plataformas (isDummyOrInvalidPhone)', () => {
+  it('vacíos, muy cortos o repetidos son falsos', () => {
+    for (const p of [undefined, null, '', '1234567', '0000000000', '1111111111', '9999999999', '1234567890', '0123456789']) {
+      expect(isDummyOrInvalidPhone(p as string)).toBe(true);
+    }
+  });
+  it('un número mexicano normal es válido', () => {
+    expect(isDummyOrInvalidPhone('+52 951 123 4567')).toBe(false);
+    expect(isDummyOrInvalidPhone('529581168698')).toBe(false);
+  });
+});
