@@ -1,5 +1,7 @@
 // Solo servidor
 import 'server-only';
+import { accessInfoTemplateText } from '@/lib/access-codes';
+import { ROOM_PHOTOS_BASE } from '@/lib/room-photos';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
@@ -931,7 +933,7 @@ export async function sendWhatsAppTemplate(
             {
               type: 'image',
               image: {
-                link: 'https://acbvhhzjbotgtynafemy.supabase.co/storage/v1/object/public/room-photos/general/2.jpg'
+                link: `${ROOM_PHOTOS_BASE}/general/2.jpg`
               }
             }
           ]
@@ -1203,7 +1205,7 @@ export async function sendWhatsAppTemplate(
             case 'recibimiento_nuevamente':
               return `🌴 We would love to welcome you again!\n\nHello again, ${name}.\n\nToday we remembered your stay with us and wanted to say hello. We hope you keep a great memory of Huatulco and your stay with us.\n\nIf you are thinking of returning to Huatulco, it will be a pleasure to welcome you again. In "Check availability" you can consult availability and start a new reservation.\n\n👇 Check availability\n\n[Button: Check availability]`;
             case 'wifi_informacion':
-              return `📶 WiFi, Access Codes & Important Info\n\nWiFi: JAROJE\nPassword: HUXX2025\nGate Code: 3456\nPool Hours: 9:00 AM – 10:00 PM`;
+              return accessInfoTemplateText('en');
             case 'bienvenido_cliente_llamada':
             case 'bienvenido_cliente_llamada_v2':
             case 'bienvenido_cliente_final_v2':
@@ -1281,7 +1283,7 @@ Our team is reviewing it (this process may take up to 24 hours). We will notify 
           case 'recibimiento_nuevamente':
             return `🌴 ¡Nos encantará recibirte nuevamente!\n\nHola de nuevo, ${name}.\n\nHoy nos acordamos de tu estancia con nosotros y quisimos saludarte. Esperamos que guardes un excelente recuerdo de Huatulco y de tu estancia con nosotros.\n\nSi estás pensando en regresar a Huatulco, será un placer recibirte nuevamente. En “Verificar disponibilidad” podrás consultar disponibilidad y comenzar una nueva reservación.\n\n👇 Verificar disponibilidad\n\n[Botón: Verificar disponibilidad]`;
           case 'wifi_informacion':
-            return `📶 WiFi, Claves e Información Importante\n\nRed WiFi: JAROJE\nContraseña: HUXX2025\nPortón: 3456\nHorario alberca: 9:00 a 22:00 hrs.`;
+            return accessInfoTemplateText('es');
           case 'pago_anticipo_recibido':
             const abonado = params[1] || '$0.00';
             const saldo = params[2] || '$0.00';

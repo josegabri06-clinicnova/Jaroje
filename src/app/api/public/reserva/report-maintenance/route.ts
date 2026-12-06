@@ -107,8 +107,10 @@ export async function POST(req: Request) {
       created_at: new Date().toISOString()
     }]);
 
-    // 5. Enviar plantilla de WhatsApp al gerente de mantenimiento (+52 958 119 8448)
-    const managerPhone = '529581198448';
+    // 5. Enviar plantilla de WhatsApp al gerente de mantenimiento. El número vive en settings (`maintenance_manager_phone`);
+    // si la fila no existe se usa el de siempre (+52 958 119 8448)
+    const { data: managerRow } = await supabase.from('settings').select('value').eq('key', 'maintenance_manager_phone').maybeSingle();
+    const managerPhone = String(managerRow?.value ?? '').replace(/\D/g, '') || '529581198448';
     const parameters = [
       guestName || 'Huésped',
       guestId,

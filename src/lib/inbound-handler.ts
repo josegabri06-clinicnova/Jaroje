@@ -4,6 +4,7 @@ import { maskPhone, describeText } from '@/lib/log-mask';
 import { isTesterPhone } from '@/lib/test-phones';
 import { hotelToday } from '@/lib/hotel-date';
 import { claimTemplateSend, releaseTemplateClaim } from '@/lib/send-claim';
+import { accessInfoReply, accessInfoShort } from '@/lib/access-codes';
 
 const requestCache = new Map<string, number>();
 const welcomeSentMemoryCache = new Map<string, number>();
@@ -479,13 +480,11 @@ export async function handleInboundMessage(params: InboundMessageParams) {
         finalBotResponse = null;
         isAutoReplyTriggered = false;
       } else {
-        finalBotResponse = lang === 'en'
-          ? "📶 *WiFi, Access Codes & Important Info - Condominios Jaroje*\n\n• *WiFi Network:* JAROJE\n• *Password:* HUXX2025\n• *Gate Code:* 3456\n• *Pool Hours:* 9:00 AM – 10:00 PM\n\nIf you need anything else, feel free to reply directly here! 😊"
-          : "📶 *WiFi, Claves e Información Importante - Condominios Jaroje*\n\n• *Red WiFi:* JAROJE\n• *Contraseña:* HUXX2025\n• *Portón:* 3456\n• *Horario alberca:* 9:00 a 22:00 hrs.\n\n¿Necesitas algo más? Con gusto estamos para servirte. 😊";
+        finalBotResponse = accessInfoReply(lang);
         isAutoReplyTriggered = true;
       }
     } catch (wifiErr) {
-      finalBotResponse = "📶 *WiFi:* JAROJE | *Password:* HUXX2025 | *Portón:* 3456";
+      finalBotResponse = accessInfoShort();
       isAutoReplyTriggered = true;
     }
   }
@@ -611,9 +610,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
           // Si el envío se omitió a propósito (pausa global o lista excluded_person) no se manda el texto de respaldo
           const skippedOnPurpose = wifiRes.error === 'paused' || wifiRes.error === 'excluded_person';
           if (!skippedOnPurpose && !finalBotResponse) {
-            finalBotResponse = wifiLang === 'en'
-              ? "📶 *WiFi, Access Codes & Important Info - Condominios Jaroje*\n\n• *WiFi Network:* JAROJE\n• *Password:* HUXX2025\n• *Gate Code:* 3456\n• *Pool Hours:* 9:00 AM – 10:00 PM\n\nIf you need anything else, feel free to reply directly here! 😊"
-              : "📶 *WiFi, Claves e Información Importante - Condominios Jaroje*\n\n• *Red WiFi:* JAROJE\n• *Contraseña:* HUXX2025\n• *Portón:* 3456\n• *Horario alberca:* 9:00 a 22:00 hrs.\n\n¿Necesitas algo más? Con gusto estamos para servirte. 😊";
+            finalBotResponse = accessInfoReply(wifiLang);
             isAutoReplyTriggered = true;
           }
         }
