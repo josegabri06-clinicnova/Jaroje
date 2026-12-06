@@ -62,7 +62,6 @@ export function matchesPhone(rawA: string, rawB: string): boolean {
  * 1. Claves directas: 'excluded_person', 'excluded_persons', 'excluded_personal_contacts'
  * 2. Empleados oficiales (clave: 'official_employees')
  * 3. Teléfono del gerente (clave: 'admin_notification_phone'): queda excluido de las plantillas automáticas
- * 4. Tabla 'excluded_person' (si existe en Supabase)
  */
 export async function getExcludedContacts(forceRefresh = false): Promise<PersonalContact[]> {
   const now = Date.now();
@@ -147,27 +146,6 @@ export async function getExcludedContacts(forceRefresh = false): Promise<Persona
     if (adminPhoneRow?.value) {
       parseAndAddContacts(adminPhoneRow.value, 'admin');
     }
-
-    // D. Tabla 'excluded_person' si existe en la base de datos
-    try {
-      const { data: tableRows } = await supabase
-        .from('excluded_person')
-        .select('*');
-      if (tableRows && Array.isArray(tableRows)) {
-        tableRows.forEach((row: any) => {
-          const rawPhone = row.phone || row.telefono || row.number || '';
-          const rawDigits = cleanDigits(rawPhone);
-          if (rawDigits && rawDigits.length >= 7) {
-            contactsMap.set(rawDigits, {
-              phone: rawPhone,
-              name: row.name || row.nombre || 'Contacto Excluido',
-              notes: row.notes || row.notas || '',
-              source: 'personal'
-            });
-          }
-        });
-      }
-    } catch (_) {}
 
     const merged = Array.from(contactsMap.values());
     memoryCache = {
