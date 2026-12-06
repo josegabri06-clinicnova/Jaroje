@@ -392,6 +392,14 @@ function ReservasListInner() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [userRole, setUserRole] = useState<string | null>(null);
+  // Claves de WiFi y portón para los mensajes al huésped: las da el servidor (no están escritas en esta página)
+  const [accessCodes, setAccessCodes] = useState<{ wifiNetwork: string; wifiPassword: string; gateCode: string } | null>(null);
+  useEffect(() => {
+    fetch('/api/reservas/access-info', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d?.codes) setAccessCodes(d.codes); })
+      .catch(() => {});
+  }, []);
   // Plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan, por id de reserva
   const [whatsappAlerts, setWhatsappAlerts] = useState<Record<string, { template: string; attempts: number }[]>>({});
   // El historial de completadas solo se pide a partir de que se abre su pestaña, para no alargar la carga normal
@@ -7422,9 +7430,13 @@ function ReservasListInner() {
                         const isUSD = guestFullName.toUpperCase().includes('(US DOLLARS)') || selectedRes.currency === 'USD';
                         const suffix = isUSD ? ' USD' : ' MXN';
 
+                        const pending = isEn ? '(loading… reopen this window)' : '(cargando… vuelve a abrir esta ventana)';
+                        const gate = accessCodes?.gateCode ?? pending;
+                        const wifiNet = accessCodes?.wifiNetwork ?? pending;
+                        const wifiPass = accessCodes?.wifiPassword ?? pending;
                         const wifiInfoBlock = isEn
-                          ? `📶 *WiFi & Access Information:*\n• Gate Code: 1404\n• WiFi Network: Jaroje Huatulco\n• WiFi Password: Jaroje2024\n• Rules & Services: ${portalLink}`
-                          : `📶 *Información de WiFi y Acceso:*\n• Portón: 1404\n• Red WiFi: Jaroje Huatulco\n• Clave WiFi: Jaroje2024\n• Reglamento y servicios: ${portalLink}`;
+                          ? `📶 *WiFi & Access Information:*\n• Gate Code: ${gate}\n• WiFi Network: ${wifiNet}\n• WiFi Password: ${wifiPass}\n• Rules & Services: ${portalLink}`
+                          : `📶 *Información de WiFi y Acceso:*\n• Portón: ${gate}\n• Red WiFi: ${wifiNet}\n• Clave WiFi: ${wifiPass}\n• Reglamento y servicios: ${portalLink}`;
 
                         const templates: Record<number, string> = {
                           // 1: Solicitud Recibida

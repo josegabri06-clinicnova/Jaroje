@@ -4,10 +4,10 @@
  * in optimized WebP format (max 1200px width, ~80% lighter than raw JPEGs).
  */
 
-const SUPABASE_STORAGE_BASE = `${process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://acbvhhzjbotgtynafemy.supabase.co'}/storage/v1/object/public/room-photos`;
+export const ROOM_PHOTOS_BASE = `${process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://acbvhhzjbotgtynafemy.supabase.co'}/storage/v1/object/public/room-photos`;
 
 export function getRoomPhotoUrl(category: string, index: number): string {
-  return `${SUPABASE_STORAGE_BASE}/${category}/${index}.webp`;
+  return `${ROOM_PHOTOS_BASE}/${category}/${index}.webp`;
 }
 
 export function getRoomPhotos(category: string, count: number): string[] {
