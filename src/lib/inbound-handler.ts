@@ -3,6 +3,7 @@ import { sendWhatsAppTextMessage, sendWhatsAppTemplate, normalizePhone, cleanPho
 import { maskPhone, describeText } from '@/lib/log-mask';
 import { isTesterPhone } from '@/lib/test-phones';
 import { hotelToday } from '@/lib/hotel-date';
+import { claimTemplateSend, releaseTemplateClaim } from '@/lib/send-claim';
 
 const requestCache = new Map<string, number>();
 const welcomeSentMemoryCache = new Map<string, number>();
@@ -410,13 +411,14 @@ export async function handleInboundMessage(params: InboundMessageParams) {
 
     welcomeSentMemoryCache.set(phone, Date.now());
     // La plantilla del portal se envía como máximo una vez cada 24 h por teléfono
-    const portalAlreadySent = await wasPortalLinkSentRecently(phone);
+    const portalAlreadySent = (await wasPortalLinkSentRecently(phone)) || !(await claimTemplateSend(phone, 'portal_huesped_link'));
     if (!portalAlreadySent) markPortalLinkSent(phone);
     const portalRes = portalAlreadySent
       ? { success: true }
       : await sendTemplate_PortalHuespedLink(phone, guestBooking.id, guestBooking.guest_name, lang);
     if (!portalRes.success) {
       portalSentMemoryCache.delete(phone);
+      await releaseTemplateClaim(phone, 'portal_huesped_link');
       const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://jaroje-app.vercel.app';
       finalBotResponse = lang === 'en'
         ? `📸 *Payment receipt received!*\n\nThank you, ${guestBooking.guest_name}. Our reception desk is verifying your payment.\n\nYou can track your updated reservation and balance anytime in your Guest Portal:\n👉 ${siteUrl}/public/reserva/${guestBooking.id}?lang=en`
@@ -523,7 +525,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
       const isEnglish = guestMsgClean.includes('view my reservation') || guestMsgClean.includes('view_booking_');
       const lang = isEnglish ? 'en' : 'es';
       // Como máximo una vez cada 24 h por teléfono; dentro de ese periodo no se envía nada
-      const portalAlreadySent = await wasPortalLinkSentRecently(phone);
+      const portalAlreadySent = (await wasPortalLinkSentRecently(phone)) || !(await claimTemplateSend(phone, 'portal_huesped_link'));
       if (portalAlreadySent) {
         console.log(`[Inbound Handler] 🔑 ${maskPhone(phone)} pidió el portal pero ya recibió 'portal_huesped_link' hace menos de 24 h. No se reenvía.`);
         isAutoReplyTriggered = false;
@@ -535,6 +537,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
           const templateResult = await sendTemplate_PortalHuespedLink(phone, bookingId, guestNameFromSearch, lang);
           if (!templateResult.success) {
             portalSentMemoryCache.delete(phone);
+            await releaseTemplateClaim(phone, 'portal_huesped_link');
             const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://jaroje-app.vercel.app';
             finalBotResponse = `🔑 *Aquí tienes el enlace a tu reservación:*\n\n👉 ${siteUrl}/public/reserva/${bookingId}?lang=${lang}`;
           } else {
@@ -542,6 +545,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
           }
         } catch (templateErr) {
           portalSentMemoryCache.delete(phone);
+          await releaseTemplateClaim(phone, 'portal_huesped_link');
           const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://jaroje-app.vercel.app';
           finalBotResponse = `🔑 *Aquí tienes el enlace a tu reservación:*\n\n👉 ${siteUrl}/public/reserva/${bookingId}?lang=${lang}`;
         }
@@ -587,7 +591,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
       console.warn("[Inbound Handler] Error verificando whatsapp_logs para wifi_informacion:", wifiLogErr);
     }
 
-    if (Date.now() - lastWifiSentAt < WIFI_WINDOW_MS) {
+    if (Date.now() - lastWifiSentAt < WIFI_WINDOW_MS || !(await claimTemplateSend(phone, 'wifi_informacion'))) {
       console.log(`[Inbound Handler] 📶 ${maskPhone(phone)} pidió WiFi/claves pero ya recibió 'wifi_informacion' hace menos de 24 h. No se reenvía.`);
     } else {
       wifiSentMemoryCache.set(phone, Date.now());
@@ -603,6 +607,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
         const wifiRes = await sendTemplate_WiFiInformacion(phone, wifiLang);
         if (!wifiRes.success) {
           wifiSentMemoryCache.delete(phone);
+          await releaseTemplateClaim(phone, 'wifi_informacion');
           // Si el envío se omitió a propósito (pausa global o lista excluded_person) no se manda el texto de respaldo
           const skippedOnPurpose = wifiRes.error === 'paused' || wifiRes.error === 'excluded_person';
           if (!skippedOnPurpose && !finalBotResponse) {
@@ -614,6 +619,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
         }
       } catch (wifiErr) {
         wifiSentMemoryCache.delete(phone);
+        await releaseTemplateClaim(phone, 'wifi_informacion');
         console.error("[Inbound Handler] Excepción enviando wifi_informacion:", wifiErr);
       }
     }
@@ -674,7 +680,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
     const ONE_DAY_MS = 24 * 60 * 60 * 1000;
     const isWithin24h = lastWelcomeSentAt > 0 && (now - lastWelcomeSentAt < ONE_DAY_MS);
     // Con reservación activa nunca se envía la plantilla.
-    if (!guestBooking && !isWithin24h) {
+    if (!guestBooking && !isWithin24h && await claimTemplateSend(phone, 'bienvenido_cliente')) {
       const { sendTemplate_BienvenidoWhatsApp } = await import('@/lib/whatsapp');
       try {
         console.log(`[Inbound Handler] 🌟 Intención de cotización/reserva detectada para ${maskPhone(phone)}. Despachando plantilla oficial 'bienvenido_cliente_whatsaap_v4'...`);
@@ -684,9 +690,11 @@ export async function handleInboundMessage(params: InboundMessageParams) {
           isAutoReplyTriggered = false;
           finalBotResponse = null;
         } else {
+          await releaseTemplateClaim(phone, 'bienvenido_cliente');
           console.error('[Inbound Handler] Error enviando plantilla oficial bienvenido_cliente_whatsaap_v4:', welcomeResult.error);
         }
       } catch (err) {
+        await releaseTemplateClaim(phone, 'bienvenido_cliente');
         console.error('[Inbound Handler] Excepción enviando plantilla oficial:', err);
       }
     }
@@ -726,7 +734,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
   if (isRecentGuestPlainMessage) forceHuman = true;
   const shouldSendWelcome = !guestBooking && lastWelcomeSentAt === 0 && !isExplicitBookingIntent && !isWifiRequest && !isRecentGuestPlainMessage;
 
-  if (shouldSendWelcome) {
+  if (shouldSendWelcome && await claimTemplateSend(phone, 'bienvenido_cliente')) {
     try {
       welcomeSentMemoryCache.set(phone, now);
       if (welcomeSentMemoryCache.size > 100) {
@@ -741,8 +749,11 @@ export async function handleInboundMessage(params: InboundMessageParams) {
       if (welcomeResult.success) {
         isAutoReplyTriggered = false;
         finalBotResponse = null;
+      } else {
+        await releaseTemplateClaim(phone, 'bienvenido_cliente');
       }
     } catch (welcomeErr) {
+      await releaseTemplateClaim(phone, 'bienvenido_cliente');
       console.error("[Inbound Handler] Error enviando bienvenida WhatsApp:", welcomeErr);
     }
   }
