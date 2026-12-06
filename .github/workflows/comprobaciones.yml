@@ -1,0 +1,32 @@
+# Comprobaciones automáticas en cada PR y en cada cambio de main: tipos, pruebas y compilación.
+# Si algo falla, la PR muestra una ✗ roja antes de fusionarla. No despliega nada (de eso se encarga Vercel).
+name: Comprobaciones
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Valores falsos: solo para que la compilación no se queje de variables ausentes. No se conecta a nada.
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://ci.example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci
+      SUPABASE_SERVICE_ROLE_KEY: ci
+      SESSION_SECRET: ci-secret-ci-secret-ci-secret-1234
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tipos (TypeScript)
+        run: npx tsc --noEmit
+      - name: Pruebas
+        run: npm test
+      - name: Compilación
+        run: npm run build
