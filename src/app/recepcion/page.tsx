@@ -2715,7 +2715,8 @@ export default function RecepcionPage() {
       // Detectar si el usuario modificó manualmente esta habitación específica
       const key = `${rm.roomId}_${rm.unitId || ''}`;
       const userPrice = groupRoomRates[key];
-      const dailyRate = userPrice !== undefined && userPrice !== '' ? Number(userPrice) : suggestedDailyRate;
+      // Sin tocar: la sugerida. Si la borran, vale 0 hasta que escriban la nueva (el check-in no se completa con tarifa vacía)
+      const dailyRate = userPrice !== undefined ? (Number(userPrice) || 0) : suggestedDailyRate;
       const roomTotal = dailyRate * computedNights;
       
       totalStay += roomTotal;
@@ -6697,9 +6698,9 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                                       <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] font-bold text-zinc-400">$</span>
                                       <input
                                         type="number"
-                                        placeholder={String(room.suggestedDailyRate)}
+                                        placeholder="0"
                                         className="w-full bg-[#fafafa] border border-zinc-200/80 focus:bg-white focus:border-zinc-400 rounded-xl py-2 pl-7 pr-3 text-right text-[15px] font-bold text-zinc-900 transition-all outline-none"
-                                        value={groupRoomRates[key] !== undefined ? groupRoomRates[key] : ''}
+                                        value={groupRoomRates[key] !== undefined ? groupRoomRates[key] : String(room.suggestedDailyRate)}
                                         onChange={e => {
                                           const val = e.target.value;
                                           setGroupRoomRates(prev => ({
@@ -9029,6 +9030,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
 
                     // Validación campos Walk-in obligatorios
                     if (selectedReserva.id === 'walkin') {
+                      // Tarifa de alguna habitación vacía (la borraron y falta escribir la nueva)
+                      if (calculateWalkinPrices(selectedReserva).roomDetails.some((r: { roomId: string; unitId: string }) => groupRoomRates[`${r.roomId}_${r.unitId}`] === '')) return true;
                       const hasRoomSelected = (selectedReserva.groupRooms && selectedReserva.groupRooms.length > 0) || selectedReserva.unit_id;
                       if (
                         !selectedReserva.guest_name || 
