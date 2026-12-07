@@ -127,6 +127,72 @@ export function findRateViolations(
   return out;
 }
 
+/**
+ * Descuento por estancia larga (15% desde 7 noches, 25% desde 15, 40% desde 30): el mismo que aplican Nueva reserva y el portal
+ * (getDirectStayBreakdown / getPublicNightlyPrice). El mínimo de una RESERVA lo respeta: el descuento puede bajar del mínimo por noche.
+ */
+export function longStayMultiplier(nights: number): number {
+  if (nights >= 30) return 0.6;
+  if (nights >= 15) return 0.75;
+  if (nights >= 7) return 0.85;
+  return 1;
+}
+
+export type StayFloor = { total: number; nights: number; discountPct: number };
+
+/** Mínimo del total de una estancia (con impuestos): suma de los mínimos de cada noche con el descuento por estancia larga. null si no hay mínimo. */
+export function stayFloor(
+  floors: PriceFloors, roomId: string | number, checkIn: string, checkOut: string, ranges: SeasonRange[]
+): StayFloor | null {
+  if (!floors[floorRoomKey(roomId)] || !(checkIn < checkOut)) return null;
+  const nights = datesInclusive(checkIn, checkOut).slice(0, -1); // la noche de salida no se cobra
+  if (nights.length === 0) return null;
+  const m = longStayMultiplier(nights.length);
+  const sum = nights.reduce((acc, d) => acc + (nightFloor(floors, roomId, d, ranges)?.floor ?? 0), 0);
+  if (sum <= 0) return null;
+  return { total: Math.round(sum * m), nights: nights.length, discountPct: Math.round((1 - m) * 100) };
+}
+
+/**
+ * Error legible si el total de una reserva queda por debajo de su mínimo, o null si vale (o no hay mínimo).
+ * Margen de 1 peso por noche: los totales de la app redondean cada noche y no deben chocar con su propio mínimo por centavos.
+ */
+export function stayPriceError(
+  floors: PriceFloors, roomId: string | number, checkIn: string, checkOut: string, ranges: SeasonRange[], price: number
+): string | null {
+  const sf = stayFloor(floors, roomId, checkIn, checkOut, ranges);
+  if (!sf || price >= sf.total - sf.nights) return null;
+  const detail = sf.discountPct > 0 ? `, ya con el ${sf.discountPct}% de descuento por estancia larga` : '';
+  return `${roomTypeName(floorRoomKey(roomId))}: el precio de esta reserva (${fmtMoney(Math.round(price))}) está por debajo del mínimo permitido ` +
+    `para ${sf.nights} ${sf.nights === 1 ? 'noche' : 'noches'} del ${checkIn} al ${checkOut} (${fmtMoney(sf.total)}${detail}).`;
+}
+
+export type StaySnapshot = { roomId: string | number | null; checkIn: string; checkOut: string; price: number };
+
+/**
+ * Cambio de precio, fechas o habitación de una reserva EXISTENTE. Muchas reservas se hicieron antes de existir los mínimos
+ * (estancias largas, residentes, acuerdos especiales) y no se deben romper. Se permite si el precio nuevo cumple el mínimo de
+ * la estancia, o si NO EMPEORA la reserva respecto al mínimo (lo que sube el precio cubre lo que sube el mínimo):
+ *  - mismo precio, mismas fechas, otra habitación del mismo tipo: siempre se puede;
+ *  - extender una reserva antigua barata: las noches añadidas pagan al menos su mínimo;
+ *  - bajar el precio por debajo del mínimo: no.
+ * Margen de 1 peso por noche por los redondeos de la app. null si se permite.
+ */
+export function editedStayPriceError(floors: PriceFloors, ranges: SeasonRange[], before: StaySnapshot, after: StaySnapshot): string | null {
+  if (!after.roomId) return null;
+  const next = stayFloor(floors, after.roomId, after.checkIn, after.checkOut, ranges);
+  if (!next || after.price >= next.total - next.nights) return null;
+  const prev = before.roomId ? stayFloor(floors, before.roomId, before.checkIn, before.checkOut, ranges) : null;
+  const required = before.price + next.total - (prev?.total ?? 0);
+  if (after.price >= required - next.nights) return null;
+  const minimum = Math.min(next.total, required);
+  const room = roomTypeName(floorRoomKey(after.roomId));
+  return `${room}: con este cambio el precio de la reserva sería ${fmtMoney(Math.round(after.price))} y lo mínimo permitido es ${fmtMoney(Math.round(minimum))}` +
+    (required < next.total
+      ? ` (su precio actual de ${fmtMoney(Math.round(before.price))} más el mínimo de lo que cambia).`
+      : ` para ${next.nights} ${next.nights === 1 ? 'noche' : 'noches'} del ${after.checkIn} al ${after.checkOut}.`);
+}
+
 /** Tarifa sin impuestos que se puede enviar a Beds24 para esa noche: la propia, o la mínima si quedaba por debajo */
 export function clampRawToFloor(floors: PriceFloors, roomId: string | number, date: string, ranges: SeasonRange[], raw: number): number {
   const nf = nightFloor(floors, roomId, date, ranges);

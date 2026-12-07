@@ -19,6 +19,8 @@ import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { RatesUnavailableError, assertRatesLoaded, getMissingRateNights } from '@/lib/rates-guard';
 import { maskPhone } from '@/lib/log-mask';
 import { hotelToday } from '@/lib/hotel-date';
+import { loadPriceFloorContext } from '@/lib/price-floors-server';
+import { stayPriceError } from '@/lib/price-floors';
 
 export const dynamic = 'force-dynamic';
 
@@ -452,6 +454,13 @@ export async function POST(req: Request) {
       maxCap: number;
     }[] = [];
 
+    // Precios mínimos de seguridad: comprobación extra antes de crear la reserva (las tarifas ya los respetan). Si la base no
+    // responde no se pierde la venta: el precio sale de las tarifas, que ya están protegidas.
+    const floorCtx = await loadPriceFloorContext().catch((e) => {
+      console.error('[Reservar API] No se pudieron leer los precios mínimos; se sigue con las tarifas:', e);
+      return null;
+    });
+
     for (const r of validRooms) {
       const catConfig = ROOM_MAP[r.key];
       if (!catConfig) continue;
@@ -489,6 +498,11 @@ export async function POST(req: Request) {
       if (!(officialPricePerNight > 0)) throw new RatesUnavailableError();
       const verifiedPricePerNight = officialPricePerNight;
       const itemPrice = Math.round(verifiedPricePerNight * nights);
+      const floorError = floorCtx && stayPriceError(floorCtx.floors, catConfig.roomId, cleanCheckIn, cleanCheckOut, floorCtx.ranges, itemPrice);
+      if (floorError) {
+        console.error(`[Reservar API] Precio por debajo del mínimo, reserva rechazada: ${floorError}`);
+        throw new RatesUnavailableError();
+      }
 
       // Asignar unidades libres y marcarlas como ocupadas
       for (let i = 0; i < qty; i++) {

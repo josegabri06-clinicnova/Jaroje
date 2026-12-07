@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  changedDiscountViolations, changedSeasonPriceViolations, clampRawToFloor, datesInclusive, describeViolations, findRateViolations,
-  floorRoomKey, guestPrice, minRawForFloor, parsePriceFloors, validatePriceFloorsInput, type PriceFloors,
+  changedDiscountViolations, changedSeasonPriceViolations, clampRawToFloor, editedStayPriceError, datesInclusive, describeViolations, findRateViolations,
+  floorRoomKey, guestPrice, longStayMultiplier, minRawForFloor, parsePriceFloors, stayFloor, stayPriceError, validatePriceFloorsInput,
+  type PriceFloors,
 } from '@/lib/price-floors';
 
 // Los mínimos del hotel (con impuestos)
@@ -127,5 +128,97 @@ describe('precios mínimos: al guardar tarifas en la pantalla de Precios', () =>
   it('en una tarifa especial solo cuentan las noches desde hoy', () => {
     const pasada = { id: 'c', rooms: ['679077'], from: '2026-11-01', to: '2026-11-05', priceRaw: 1000 };
     expect(changedDiscountViolations([pasada], [], FLOORS, RANGES, '2026-12-07')).toEqual([]);
+  });
+});
+
+describe('precios mínimos: reservas (suma de cada noche con el descuento por estancia larga)', () => {
+  it('descuento por estancia larga: 15% desde 7 noches, 25% desde 15 y 40% desde 30', () => {
+    expect([1, 6, 7, 14, 15, 29, 30, 60].map(longStayMultiplier)).toEqual([1, 1, 0.85, 0.85, 0.75, 0.75, 0.6, 0.6]);
+  });
+
+  it('el mínimo de la estancia suma el de cada noche según su temporada (la noche de salida no cuenta)', () => {
+    // 20 y 21 de diciembre en baja (1,602) y el 22 en alta (2,000)
+    expect(stayFloor(FLOORS, '679077', '2026-12-20', '2026-12-23', RANGES)).toEqual({ total: 5204, nights: 3, discountPct: 0 });
+  });
+
+  it('una estancia corta al mínimo exacto vale; por debajo no', () => {
+    expect(stayPriceError(FLOORS, '679077', '2027-05-03', '2027-05-06', RANGES, 4806)).toBeNull();
+    expect(stayPriceError(FLOORS, '679077', '2027-05-03', '2027-05-06', RANGES, 4500)).toContain('por debajo del mínimo');
+  });
+
+  it('el margen de redondeo es de 1 peso por noche', () => {
+    expect(stayPriceError(FLOORS, '679077', '2027-05-03', '2027-05-06', RANGES, 4803)).toBeNull();
+    expect(stayPriceError(FLOORS, '679077', '2027-05-03', '2027-05-06', RANGES, 4802)).not.toBeNull();
+  });
+
+  it('opción B: el descuento por estancia larga puede bajar del mínimo por noche (precios reales del portal)', () => {
+    // Doble en baja: 7 noches a $1,361 = $9,527 (-15%) y 15 noches = $18,480 (-25%, con 2 noches de media)
+    expect(stayPriceError(FLOORS, '679077', '2027-05-03', '2027-05-10', RANGES, 9527)).toBeNull();
+    expect(stayPriceError(FLOORS, '679077', '2027-05-03', '2027-05-18', [...RANGES, { season: 'media', from: '2027-05-14', to: '2027-05-15' }], 18480)).toBeNull();
+  });
+
+  it('pero ni con descuento se puede bajar del mínimo de la estancia', () => {
+    const msg = stayPriceError(FLOORS, '679077', '2027-05-03', '2027-05-10', RANGES, 7000);
+    expect(msg).toContain('15% de descuento por estancia larga');
+    expect(msg).toContain('9,532');
+  });
+
+  it('habitaciones sin mínimo o fechas al revés no se frenan', () => {
+    expect(stayPriceError(FLOORS, '685542', '2027-05-03', '2027-05-10', RANGES, 1)).toBeNull();
+    expect(stayPriceError(FLOORS, '679077', '2027-05-10', '2027-05-03', RANGES, 1)).toBeNull();
+  });
+});
+
+describe('precios mínimos: cambios en reservas EXISTENTES (no se rompen las anteriores a los mínimos)', () => {
+  // Reserva real anterior a los mínimos: Doble, 13 noches del 29-dic al 11-ene por $975 (muy por debajo del mínimo)
+  const old = { roomId: '679077', checkIn: '2026-12-29', checkOut: '2027-01-11', price: 975 };
+
+  it('sin cambiar el precio ni las fechas (notas, huéspedes, check-in, anticipo) siempre se puede', () => {
+    expect(editedStayPriceError(FLOORS, RANGES, old, old)).toBeNull();
+  });
+
+  it('un redondeo del precio que muestra la pantalla no la bloquea', () => {
+    expect(editedStayPriceError(FLOORS, RANGES, old, { ...old, price: 974.4 })).toBeNull();
+  });
+
+  it('cambiarla a otra habitación del mismo tipo con el mismo precio se puede', () => {
+    expect(editedStayPriceError(FLOORS, RANGES, { ...old, roomId: '685531' }, { ...old, roomId: '685533' })).toBeNull();
+  });
+
+  it('subirle el precio aunque siga por debajo del mínimo se puede', () => {
+    expect(editedStayPriceError(FLOORS, RANGES, old, { ...old, price: 1500 })).toBeNull();
+  });
+
+  it('bajarle el precio no', () => {
+    expect(editedStayPriceError(FLOORS, RANGES, old, { ...old, price: 500 })).toContain('lo mínimo permitido');
+  });
+
+  it('extenderla al precio antiguo por noche no; pagando el mínimo de las noches añadidas sí', () => {
+    // 1 noche más (14 en total, sigue en el tramo del 15%). En estas fechas de prueba el 11-ene es temporada baja (1,602).
+    // Mínimo antes: (11 × 2,000 + 2 × 1,602) × 0.85 = 21,423; después: (11 × 2,000 + 3 × 1,602) × 0.85 = 22,785
+    const ext = { ...old, checkOut: '2027-01-12' };
+    expect(editedStayPriceError(FLOORS, RANGES, old, { ...ext, price: 975 + 75 })).toContain('su precio actual');
+    expect(editedStayPriceError(FLOORS, RANGES, old, { ...ext, price: 975 + 1362 })).toBeNull();
+  });
+
+  it('si al extender pasa a un tramo de más descuento, cuenta el mínimo ya con ese descuento', () => {
+    // 15 noches: el tramo del 25% deja el mínimo total por debajo del de 13 noches: extender no exige más
+    expect(editedStayPriceError(FLOORS, RANGES, old, { ...old, checkOut: '2027-01-13', price: 975 })).toBeNull();
+  });
+
+  it('una reserva que ya cumplía el mínimo se rige por el mínimo normal', () => {
+    const ok = { roomId: '679077', checkIn: '2027-05-03', checkOut: '2027-05-06', price: 4806 };
+    expect(editedStayPriceError(FLOORS, RANGES, ok, { ...ok, price: 4806 })).toBeNull();
+    expect(editedStayPriceError(FLOORS, RANGES, ok, { ...ok, price: 4000 })).toContain('4,806');
+  });
+
+  it('pasarla a una habitación más cara con el mismo precio no (sube el mínimo y no el precio)', () => {
+    const ok = { roomId: '679077', checkIn: '2027-05-03', checkOut: '2027-05-06', price: 4806 };
+    expect(editedStayPriceError(FLOORS, RANGES, ok, { ...ok, roomId: '679091' })).not.toBeNull();
+  });
+
+  it('habitaciones sin mínimo nunca se frenan', () => {
+    const r = { roomId: '685542', checkIn: '2027-05-03', checkOut: '2027-05-06', price: 1 };
+    expect(editedStayPriceError(FLOORS, RANGES, r, { ...r, price: 0 })).toBeNull();
   });
 });

@@ -29,6 +29,7 @@ import { normalizePhone } from '@/lib/phone';
 import { uploadDataUrlPhotos } from '@/lib/upload-photo';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 import { hotelToday } from '@/lib/hotel-date';
+import { checkNewStayPrices } from '@/lib/price-floor-client';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -3651,6 +3652,19 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
         }
 
         const { totalStay, roomDetails } = calculateWalkinPrices(selectedReserva);
+
+        // Precio mínimo de seguridad: todas las habitaciones se comprueban antes de subir archivos o crear ninguna reserva
+        const floorError = await checkNewStayPrices(
+          selectedReserva.check_in || todayStr,
+          selectedReserva.check_out || todayStr,
+          roomDetails.map((r: { roomId: string; roomTotal: number }) => ({ roomId: r.roomId, price: r.roomTotal }))
+        );
+        if (floorError) {
+          alert(floorError);
+          setSubmitting(false);
+          return;
+        }
+
         const totalRooms = roomDetails.length;
         const totalPayment = Number(paymentAmount || 0);
         const depositPerRoom = totalRooms > 0 ? Math.round(totalPayment / totalRooms) : 0;

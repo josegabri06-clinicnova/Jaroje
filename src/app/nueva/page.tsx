@@ -8,6 +8,7 @@ import { getUnitName, getRoomMetadata, getParentMapping, getCapacityRules } from
 import { format, parseISO, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
+import { checkNewStayPrices } from '@/lib/price-floor-client';
 import { uploadGuestFile } from '@/lib/files-client';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 
@@ -350,9 +351,11 @@ export default function VercelActionForm() {
         form.checkIn <= d.to
       );
 
-      const basePrice = activeDiscount 
-        ? Number(activeDiscount.priceRaw)
-        : (dynamicPrice > 0 ? dynamicPrice : fallbackPrice);
+      // La media real de las noches (las tarifas de Beds24 ya incluyen las tarifas especiales). La tarifa especial del día de
+      // llegada solo se usa si no hay tarifas cargadas: aplicada a todas las noches cobraba de menos al salir de su rango.
+      const basePrice = dynamicPrice > 0
+        ? dynamicPrice
+        : (activeDiscount ? Number(activeDiscount.priceRaw) : fallbackPrice);
 
       // 3. Apply long stay discount
       let discountMult = 1.0;
@@ -714,6 +717,20 @@ export default function VercelActionForm() {
       const totalDeposit = isBlock ? 0 : Number(form.deposit || 0);
       const depositPerRoom = Math.round(totalDeposit / totalRooms);
       const roomNamesList = roomsToBook.map(r => r.name).join(', ');
+
+      // Precio mínimo de seguridad: se comprueban TODAS las habitaciones antes de crear ninguna, para no dejar un grupo a medias.
+      // El servidor lo vuelve a comprobar en cada habitación (esto solo evita el rechazo a mitad del grupo).
+      if (!isBlock) {
+        const floorError = await checkNewStayPrices(form.checkIn, form.checkOut, roomsToBook.map(room => {
+          const d = roomDetails.find(x => x.roomId === room.roomId && x.unitId === room.unitId);
+          return { roomId: room.roomId, price: d ? d.roomTotal : 0 };
+        }));
+        if (floorError) {
+          alert(floorError);
+          return;
+        }
+      }
+
       // Se sube antes de crear la reserva: si la foto no se guarda, no se registra nada
       const voucherUrl = depositPerRoom > 0 && methodRequiresVoucher(formPaymentMethod) && depositVoucher
         ? await uploadGuestFile(depositVoucher, 'voucher_anticipo_nueva')
