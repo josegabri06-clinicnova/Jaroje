@@ -7,7 +7,7 @@ import {
   ChevronLeft, ChevronRight, RefreshCw, CalendarDays, UserPlus, X, BedDouble,
   ArrowDownLeft, ArrowUpRight, Moon, Phone, CheckCircle2, User, Camera, Upload, Wallet, Plus,
   Sparkles, Wrench, AlertTriangle, Send, Package, Minus, ShieldAlert, Lock, Unlock, Calendar, Users,
-  CircleDot, ChevronDown, LogIn, FileText, AlertCircle, Trash2, Loader2, CreditCard, Copy, MessageCircle, Check
+  CircleDot, ChevronDown, LogIn, FileText, AlertCircle, Trash2, Loader2, CreditCard, Copy, MessageCircle, Check, Clock, Home
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { createDbClient } from '@/lib/db-client';
@@ -17,7 +17,10 @@ import { sendGroupDeposit, groupDepositWarning } from '@/lib/group-deposit-clien
 import { AnticipoComprobante, EMPTY_PROOF, isProofComplete, splitDepositIncrease, registerDepositIncome } from '@/components/AnticipoComprobante';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 import { getBeds24RoomIdAndUnit, getDirectTotalForStay, computeOtaSplit, getCapacityRules, areBookingsInSameGroup } from '@/lib/beds24-pure';
-import { getChannelBadge, CHANNEL_COLLECT_OTAS, keepsOtaPrice } from '@/lib/channels';
+import { CHANNEL_COLLECT_OTAS, CHANNEL_STYLES, channelKey, keepsOtaPrice, type ChannelKey } from '@/lib/channels';
+import { ChannelPill } from '@/components/ui/ChannelPill';
+import { StatTile } from '@/components/ui/StatTile';
+import { SectionHeader } from '@/components/ui/SectionHeader';
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
@@ -284,10 +287,28 @@ const getReservaStatusColor = (booking: any, todayStr: string) => {
 };
 
 
+// Colorear las barras por canal (como el resto de la app) o por estado de la estancia (en casa, llega, sale, completada).
+// Se recuerda en el dispositivo.
+type ColorMode = 'canal' | 'estado';
+const COLOR_MODE_KEY = 'jaroje_calendar_color_mode';
+const LEGEND_CHANNELS: ChannelKey[] = ['booking', 'airbnb', 'expedia', 'directo'];
+
+/** Línea vertical del día de hoy (atraviesa la columna de arriba abajo) */
+function TodayLine() {
+  return <span aria-hidden className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] bg-rose-400/70 z-[2]" />;
+}
+
 // ─── COMPONENT ───────────────────────────────────────────────────────────────
 export default function CalendarPage() {
   const router = useRouter();
   const todayStr = format(new Date(), 'yyyy-MM-dd');
+  // La página solo se pinta en el navegador (AuthGuard la monta tras comprobar el rol), así que se puede leer localStorage aquí
+  const [colorMode, setColorModeState] = useState<ColorMode>(() =>
+    typeof window !== 'undefined' && localStorage.getItem(COLOR_MODE_KEY) === 'estado' ? 'estado' : 'canal');
+  const setColorMode = (mode: ColorMode) => {
+    setColorModeState(mode);
+    try { localStorage.setItem(COLOR_MODE_KEY, mode); } catch { /* modo privado: solo para esta visita */ }
+  };
   const [startDate, setStartDate] = useState(() => {
     if (typeof window !== 'undefined') {
       const saved = sessionStorage.getItem('jaroje_calendar_start_date');
@@ -2346,39 +2367,33 @@ export default function CalendarPage() {
   return (
     <div className="pb-28 bg-[#f8f8fa] min-h-screen">
 
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h2 className="text-[22px] font-bold text-zinc-900 tracking-tight">Disponibilidad</h2>
-          <p className="text-[13px] font-medium text-zinc-500">
-            {isLoading ? 'Sincronizando...' : `${reservas.length} reservas · Vista semanal`}
-          </p>
-        </div>
-      </div>
+      {/* Cabecera: título, mes y cómo colorear las barras */}
+      <SectionHeader
+        className="mb-4"
+        title={<span className="capitalize">Calendario · {format(startDate, 'MMMM', { locale: es })}</span>}
+        subtitle={isLoading ? 'Sincronizando...' : `${reservas.length} reservas`}
+        right={
+          <div role="group" aria-label="Color de las barras" className="flex bg-zinc-100 p-0.5 rounded-xl">
+            {(['canal', 'estado'] as const).map(mode => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setColorMode(mode)}
+                aria-pressed={colorMode === mode}
+                className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold transition-colors cursor-pointer ${colorMode === mode ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}
+              >
+                {mode === 'canal' ? 'Canal' : 'Estado'}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
-      {/* Today summary */}
+      {/* Cifras del día */}
       <div className="grid grid-cols-3 gap-2 mb-4">
-        <button
-          onClick={() => setKpiModalType('encasa')}
-          className="bg-blue-50 border border-blue-100 rounded-2xl p-3 text-center cursor-pointer hover:bg-blue-100/65 hover:border-blue-200 active:scale-95 transition-all outline-none block w-full"
-        >
-          <p className="text-[20px] font-bold text-blue-700">{todayActive}</p>
-          <p className="text-[10px] font-bold text-blue-600 uppercase tracking-wide">En casa</p>
-        </button>
-        <button
-          onClick={() => setKpiModalType('llegan')}
-          className="bg-emerald-50 border border-emerald-100 rounded-2xl p-3 text-center cursor-pointer hover:bg-emerald-100/65 hover:border-emerald-200 active:scale-95 transition-all outline-none block w-full"
-        >
-          <p className="text-[20px] font-bold text-emerald-700">{todayArrivals}</p>
-          <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wide">Llegan hoy</p>
-        </button>
-        <button
-          onClick={() => setKpiModalType('salen')}
-          className="bg-amber-50 border border-amber-100 rounded-2xl p-3 text-center cursor-pointer hover:bg-amber-100/65 hover:border-amber-200 active:scale-95 transition-all outline-none block w-full"
-        >
-          <p className="text-[20px] font-bold text-amber-700">{todayDepartures}</p>
-          <p className="text-[10px] font-bold text-amber-600 uppercase tracking-wide">Salen hoy</p>
-        </button>
+        <StatTile label="Llegan hoy" value={todayArrivals} tone="blue" icon={<BedDouble size={13} />} onClick={() => setKpiModalType('llegan')} />
+        <StatTile label="Salen hoy" value={todayDepartures} tone="amber" icon={<Clock size={13} />} onClick={() => setKpiModalType('salen')} />
+        <StatTile label="En casa" value={todayActive} tone="teal" icon={<Home size={13} />} onClick={() => setKpiModalType('encasa')} />
       </div>
 
       {/* Nav controls */}
@@ -2443,11 +2458,11 @@ export default function CalendarPage() {
               {days.map((d, i) => {
                 const today = isToday(d);
                 return (
-                  <div key={i} className={`text-center py-2 border-r border-zinc-100 last:border-r-0 ${today ? 'bg-blue-50' : ''}`}>
-                    <p className={`text-[9px] font-bold uppercase tracking-wide ${today ? 'text-blue-600' : 'text-zinc-400'}`}>
+                  <div key={i} className="relative text-center py-2 border-r border-zinc-100 last:border-r-0">
+                    <p className={`text-[9px] font-bold uppercase tracking-wide ${today ? 'text-rose-500' : 'text-zinc-400'}`}>
                       {format(d, 'EEE', { locale: es }).slice(0, 2)}
                     </p>
-                    <p className={`text-[13px] font-bold leading-tight ${today ? 'text-blue-600' : 'text-zinc-800'}`}>
+                    <p className={`text-[13px] font-bold leading-tight ${today ? 'text-rose-600' : 'text-zinc-800'}`}>
                       {format(d, 'd')}
                     </p>
                   </div>
@@ -2478,7 +2493,7 @@ export default function CalendarPage() {
                   </div>
                   <div className="flex-1 grid min-w-0 overflow-hidden" style={{ gridTemplateColumns: `repeat(${COLS}, minmax(38px, 1fr))` }}>
                     {days.map((_, i) => (
-                      <div key={i} className={`border-r border-zinc-100 last:border-r-0 h-6 ${isToday(days[i]) ? 'bg-blue-50/40' : ''}`} />
+                      <div key={i} className="relative border-r border-zinc-100 last:border-r-0 h-6">{isToday(days[i]) && <TodayLine />}</div>
                     ))}
                   </div>
                 </div>
@@ -2507,6 +2522,34 @@ export default function CalendarPage() {
                     const isDeparture = booking?.check_out === ds;
                     const todayCol = isToday(days[i]);
 
+                    if (booking && colorMode === 'canal') {
+                      // Barra continua del color del canal: esquinas redondeadas al llegar y al salir; el nombre ocupa toda la estancia
+                      const style = CHANNEL_STYLES[channelKey(booking.channel)];
+                      const done = booking.checked_out || booking.is_checked_out;
+                      const showName = isArrival || i === 0;
+                      let span = 1;
+                      if (showName) {
+                        while (i + span < COLS && getBookingForRoomDay(reservas, room, dayStrings[i + span])?.id === booking.id) span++;
+                      }
+                      return (
+                        <div
+                          key={ds}
+                          onClick={() => { router.push(`/reservas?id=${booking.id}`); }}
+                          title={`${booking.guest_name || ''} · ${booking.check_in} → ${booking.check_out}`}
+                          className={`relative h-9 py-1 cursor-pointer ${isArrival ? 'pl-0.5' : ''} ${isDeparture ? 'pr-0.5 border-r border-zinc-100 last:border-r-0' : ''}`}
+                        >
+                          {todayCol && <TodayLine />}
+                          <div className={`h-full flex items-center ${style.solid} ${isArrival ? 'rounded-l-md' : ''} ${isDeparture ? 'rounded-r-md' : ''} ${done ? 'opacity-45' : ''}`}>
+                            {showName && (
+                              <span className="relative z-[3] pl-1.5 text-[10px] font-bold whitespace-nowrap overflow-hidden text-ellipsis" style={{ maxWidth: `calc(${span * 100}% - 4px)` }}>
+                                {booking.guest_name?.split(' ')[0]}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
+
                     if (booking) {
                       const colors = getReservaStatusColor(booking, todayStr);
                       return (
@@ -2514,8 +2557,8 @@ export default function CalendarPage() {
                           key={ds}
                           onClick={() => { router.push(`/reservas?id=${booking.id}`); }}
                           className="border-r border-zinc-100 last:border-r-0 h-9 px-0.5 py-1 cursor-pointer relative"
-                          style={{ backgroundColor: todayCol ? '#eff6ff' : undefined }}
                         >
+                          {todayCol && <TodayLine />}
                           <div
                             className="h-full rounded flex items-center px-1 overflow-hidden"
                             style={{
@@ -2539,10 +2582,9 @@ export default function CalendarPage() {
                       <div
                         key={ds}
                         onClick={() => setPanelRoom({ room, date: days[i] })}
-                        className={`border-r border-zinc-100 last:border-r-0 h-9 flex items-center justify-center cursor-pointer group transition-colors ${
-                          todayCol ? 'bg-blue-50/40 hover:bg-blue-100/60' : 'hover:bg-emerald-50'
-                        }`}
+                        className="relative border-r border-zinc-100 last:border-r-0 h-9 flex items-center justify-center cursor-pointer group transition-colors hover:bg-emerald-50"
                       >
+                        {todayCol && <TodayLine />}
                         <UserPlus
                           size={10}
                           className="opacity-0 group-hover:opacity-100 transition-opacity"
@@ -2560,8 +2602,27 @@ export default function CalendarPage() {
     })}
       </div>
 
-      {/* Legend */}
-      <div className="flex items-center gap-4 mt-3 px-1 flex-wrap">
+      {/* Leyenda */}
+      <div className="flex items-center gap-x-4 gap-y-2 mt-3 px-1 flex-wrap">
+        {colorMode === 'canal' ? (
+          <>
+            {LEGEND_CHANNELS.map(key => (
+              <div key={key} className="flex items-center gap-1.5">
+                <span className={`w-2.5 h-2.5 rounded-full ${CHANNEL_STYLES[key].dot}`} />
+                <span className="text-[11px] font-semibold text-zinc-500">{CHANNEL_STYLES[key].label}</span>
+              </div>
+            ))}
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-booking opacity-45" />
+              <span className="text-[11px] font-semibold text-zinc-500">Salida completada</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-[2px] h-3 bg-rose-400" />
+              <span className="text-[11px] font-semibold text-zinc-500">Hoy</span>
+            </div>
+          </>
+        ) : (
+          <>
         <div className="flex items-center gap-1.5">
           <div className="w-3 h-3 rounded" style={{ backgroundColor: '#dbeafe', borderLeft: '3px solid #2563eb' }} />
           <span className="text-[11px] font-semibold text-zinc-500">En casa</span>
@@ -2584,6 +2645,8 @@ export default function CalendarPage() {
           </div>
           <span className="text-[11px] font-semibold text-zinc-500">Libre · pulsa para Walk-in</span>
         </div>
+          </>
+        )}
       </div>
 
       {/* ── MODAL UNIFICADO DETALLES / PROCESO CHECK-IN ────────────────── */}
@@ -2724,7 +2787,7 @@ export default function CalendarPage() {
                   <div className="bg-zinc-50 border border-zinc-200/80 p-4 rounded-2xl flex justify-between items-center shadow-[0_2px_8px_rgba(0,0,0,0.01)]">
                     <div>
                       <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-0.5">Canal reservado</span>
-                      {(() => { const badge = getChannelBadge(selectedReserva.channel); return (<span className={`px-2.5 py-1 font-bold rounded-lg text-[11px] uppercase tracking-wide inline-block mt-1 ${badge.className}`}>{badge.emoji} {badge.label}</span>); })()}
+                      <ChannelPill channel={selectedReserva.channel} className="mt-1" />
                     </div>
                     <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold border ${
                       selectedReserva.status === 'confirmed' ? 'bg-emerald-50 border-emerald-100 text-emerald-700' :
@@ -3048,7 +3111,7 @@ export default function CalendarPage() {
                   <div className="bg-zinc-50 border border-zinc-200/80 p-4 rounded-2xl flex justify-between items-center shadow-[0_2px_8px_rgba(0,0,0,0.01)]">
                     <div>
                       <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-0.5">Canal reservado</span>
-                      {(() => { const badge = getChannelBadge(selectedReserva.channel); return (<span className={`px-2.5 py-1 font-bold rounded-lg text-[11px] uppercase tracking-wide inline-block mt-1 ${badge.className}`}>{badge.emoji} {badge.label}</span>); })()}
+                      <ChannelPill channel={selectedReserva.channel} className="mt-1" />
                     </div>
                     <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold border ${
                       selectedReserva.status === 'confirmed' ? 'bg-emerald-50 border-emerald-100 text-emerald-700' :

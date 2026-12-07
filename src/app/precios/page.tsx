@@ -14,6 +14,9 @@ import {
 import { DOUBLE_ROOM_ID } from '@/lib/ota-multipliers';
 import { hotelToday } from '@/lib/hotel-date';
 import PriceFloorsEditor from '@/components/PriceFloorsEditor';
+import TarifasResumen from '@/components/TarifasResumen';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Pill } from '@/components/ui/Pill';
 
 const fmtDate = (isoStr: string) => {
   if (!isoStr) return '';
@@ -697,20 +700,21 @@ export default function PreciosPage() {
   return (
     <div className="space-y-6 pb-24 bg-[#fafafa] min-h-screen text-zinc-950 font-sans">
       
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-indigo-950 to-indigo-900 px-6 py-8 rounded-b-[24px] shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4 text-white">
-        <div>
-          <span className="text-[10px] font-extrabold text-indigo-300 uppercase tracking-widest block mb-1">Sincronización Beds24 · Bidirecional</span>
-          <h2 className="text-[24px] font-black tracking-tight leading-none">Tarifas</h2>
-          <p className="text-[13px] text-indigo-200 mt-1.5 font-medium">
-            Edita las tarifas de Beds24 directamente desde la app. Los cambios se sincronizan automáticamente.
-          </p>
-        </div>
+      {/* Cabecera */}
+      <div className="px-6 pt-1">
+        <SectionHeader
+          title="Tarifas"
+          subtitle="Edita las tarifas de Beds24 desde la app: los cambios se sincronizan solos."
+          right={<Pill tone="blue" icon={<RefreshCw size={11} strokeWidth={2.5} />}>Beds24</Pill>}
+        />
       </div>
 
       {/* Main Content Area */}
       <div className="px-6">
         <div className="space-y-6 animate-in fade-in duration-200">
+
+          {/* Resumen: precio de cada temporada y de los próximos días */}
+          <TarifasResumen rooms={beds24Rooms} seasonRanges={seasonRanges} capacitySettings={capacitySettings} />
 
           {/* ═══════════════════════════════════════════════════════ */}
           {/* 🏷️  DESCUENTOS TEMPORALES                              */}

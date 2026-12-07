@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { createDbClient } from '@/lib/db-client';
 import { Package, Search, Plus, Minus, AlertTriangle, Edit2, Trash2, X, History, Settings, Download, ArrowUp, ArrowDown, Eye, Share2 } from 'lucide-react';
+import { ProgressBar } from '@/components/ui/ProgressBar';
 import { getActiveEmployee, verifyAdminPin, getRole } from '@/lib/auth';
 import { hotelToday } from '@/lib/hotel-date';
 
@@ -715,7 +716,7 @@ export default function InventarioPage() {
       {/* Header */}
       <div className="flex items-center justify-between mb-2">
         <div>
-          <h2 className="text-[22px] font-black text-zinc-900 tracking-tight">INVENTARIO</h2>
+          <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Inventario</h2>
           <p className="text-[11px] font-black text-zinc-400 uppercase tracking-widest mt-0.5">Control de Almacén</p>
         </div>
         <div className="flex items-center gap-1.5">
@@ -816,23 +817,29 @@ export default function InventarioPage() {
         <div className="space-y-6">
           {sortedCategories.map(cat => (
             <div key={cat}>
-              <h3 className="text-[11px] font-bold text-zinc-400 uppercase tracking-widest mb-3 px-1">{cat}</h3>
+              <h3 className="text-[15px] font-bold text-zinc-900 mb-2.5 px-1">{cat}</h3>
               <div className="bg-white border border-zinc-200/80 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex flex-col divide-y divide-zinc-100 overflow-hidden">
                 {filteredItems.filter(i => categoryKey(i.category) === categoryKey(cat)).map(item => {
                   const isLowStock = item.stock <= item.min_stock;
+                  // Barra de stock: llena al triple del mínimo. Roja en el mínimo o por debajo, ámbar cerca de él, verde con margen.
+                  const nearMin = !isLowStock && item.stock <= item.min_stock * 1.5;
+                  const stockScale = Math.max(item.min_stock * 3, 1);
+                  const stockTone = isLowStock ? 'text-rose-600' : nearMin ? 'text-amber-600' : 'text-emerald-600';
+                  const stockBar = isLowStock ? 'bg-rose-500' : nearMin ? 'bg-amber-400' : 'bg-emerald-500';
                   return (
-                    <div key={item.id} className="p-4 flex items-center justify-between hover:bg-zinc-50 transition-colors">
-                      <div className="flex-1 cursor-pointer" onClick={() => openEditModal(item)}>
+                    <div key={item.id} className="p-4 flex items-center justify-between gap-3 hover:bg-zinc-50 transition-colors">
+                      <div className="flex-1 min-w-0 cursor-pointer" onClick={() => openEditModal(item)}>
                         <p className="text-[14px] font-bold text-zinc-900 flex items-center gap-2">
                           {item.item_name}
                           <Edit2 size={12} className="text-zinc-300" />
                         </p>
                         <div className="flex items-center gap-2 mt-1">
-                          <span className={`text-[12px] font-semibold ${isLowStock ? 'text-rose-600' : 'text-emerald-600'}`}>
-                            {item.stock} en stock
+                          <span className={`text-[12px] font-bold ${stockTone}`}>
+                            {item.stock} uds
                           </span>
                           <span className="text-[11px] font-medium text-zinc-400">Min: {item.min_stock}</span>
                         </div>
+                        <ProgressBar value={item.stock} max={stockScale} barClassName={stockBar} className="mt-2 max-w-[240px]" />
                       </div>
                       
                       <div className="flex items-center gap-1 bg-zinc-100 p-1 rounded-xl">

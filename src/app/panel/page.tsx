@@ -2,9 +2,10 @@
 
 import { useEffect, useState, useMemo, useRef } from 'react';
 import {
-  ArrowDownLeft, ArrowUpRight, BedDouble, Sparkles, BarChart3,
-  MessageCircle, TrendingUp, RefreshCw, AlertCircle, Users, Moon,
-  Wallet, Package, Plus, Lock, XCircle, History, Phone, Clock, CheckCircle2, Wrench, X, CircleDot
+  BedDouble, Sparkles, BarChart3,
+  MessageCircle, TrendingUp, RefreshCw, AlertCircle,
+  Wallet, Package, Plus, Lock, XCircle, History, Phone, Clock, CheckCircle2, Wrench, X,
+  Home, PieChart, AlertTriangle, Check, LogIn, LogOut
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -12,7 +13,14 @@ import { format, addDays, formatDistanceToNow, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
 import { getSeason } from '@/lib/beds24-pure';
-import { getChannelBadge, CHANNEL_COLLECT_OTAS } from '@/lib/channels';
+import { CHANNEL_COLLECT_OTAS } from '@/lib/channels';
+import { ChannelPill } from '@/components/ui/ChannelPill';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Pill } from '@/components/ui/Pill';
+import { StatTile } from '@/components/ui/StatTile';
+import { AlertCard } from '@/components/ui/AlertCard';
+import { Avatar } from '@/components/ui/Avatar';
+import { Card } from '@/components/ui/Card';
 import { copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { hotelToday } from '@/lib/hotel-date';
 
@@ -333,6 +341,8 @@ export default function AdminDashboard() {
   const [conversations, setConversations] = useState<any[]>([]);
   const [roomStatuses, setRoomStatuses] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
+  // Artículos del almacén en el mínimo o por debajo (aviso de "Stock bajo")
+  const [lowStock, setLowStock] = useState<{ item_name: string; stock: number }[]>([]);
   const [seasonRanges, setSeasonRanges] = useState<any[]>([]);
   const [tempDiscounts, setTempDiscounts] = useState<any[]>([]);
   const [beds24Prices, setBeds24Prices] = useState<any>(null);
@@ -354,15 +364,23 @@ export default function AdminDashboard() {
     if (!silent) setIsLoading(true);
     setTokenError(false);
     try {
-      const [resRes, roomsRes, tasksRes, chkRes, seasonRes, discountsRes, pricesRes] = await Promise.all([
+      const [resRes, roomsRes, tasksRes, chkRes, seasonRes, discountsRes, pricesRes, stockRes] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()).catch(() => null),
         fetch('/api/room-status?t=' + Date.now()).catch(() => null),
         fetch('/api/tasks?t=' + Date.now()).catch(() => null),
         supabase.from('checkins').select('*'),
         supabase.from('settings').select('value').eq('key', 'season_ranges').maybeSingle(),
         supabase.from('settings').select('value').eq('key', 'temp_discounts').maybeSingle(),
-        fetch('/api/beds24-prices?t=' + Date.now()).catch(() => null)
+        fetch('/api/beds24-prices?t=' + Date.now()).catch(() => null),
+        supabase.from('inventory').select('item_name, stock, min_stock')
       ]);
+
+      if (Array.isArray(stockRes?.data)) {
+        setLowStock(stockRes.data
+          .filter((i: { stock: unknown; min_stock: unknown }) => Number(i.stock) <= Number(i.min_stock))
+          .map((i: { item_name: unknown; stock: unknown }) => ({ item_name: String(i.item_name), stock: Number(i.stock) || 0 }))
+          .sort((a: { stock: number }, b: { stock: number }) => a.stock - b.stock));
+      }
 
       if (seasonRes?.data?.value) {
         setSeasonRanges(typeof seasonRes.data.value === 'string' ? JSON.parse(seasonRes.data.value) : seasonRes.data.value);
@@ -783,19 +801,41 @@ export default function AdminDashboard() {
     !isBlockReservation(r)
   ).length;
 
+  // Unidades de Beds24 (las locales 500-507 y 601-607 no cuentan para disponibles ni ocupación)
+  const sellableRooms = ROOMS.filter(r => {
+    const num = parseInt(r, 10);
+    return !((num >= 500 && num <= 507) || (num >= 601 && num <= 607));
+  });
+  const occupiedTonight = sellableRooms.filter(r => reservas.some(res => {
+    if (res.status === 'cancelled' || res.status === 'cancelado') return false;
+    const cIn = (res.check_in || res.arrival || '').split('T')[0].split(' ')[0];
+    const cOut = (res.check_out || res.departure || '').split('T')[0].split(' ')[0];
+    return matchesRoomNumber(res, r) && cIn <= todayStr && cOut > todayStr;
+  })).length;
+  const availableTonight = sellableRooms.length - occupiedTonight;
+  const occupancyPct = sellableRooms.length > 0 ? Math.round((occupiedTonight / sellableRooms.length) * 100) : 0;
+
+  // Estado operativo de cada habitación (uno por habitación, para los contadores y el aviso de limpieza)
+  const operStatusOf = (roomNum: string) => {
+    const dbStatus = getRoomDbStatus(roomNum, roomStatuses);
+    const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(roomNum));
+    return getRoomOperationalStatus(roomNum, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
+  };
+  const roomOper = ROOMS.map(operStatusOf);
+  const CLEANING_TODAY = ['sucio_checkout', 'salida_hoy', 'en_limpieza', 'limpieza_programada', 'limpieza_profunda', 'limpia'];
+  const cleaningTotal = roomOper.filter(st => CLEANING_TODAY.includes(st)).length;
+  const cleaningReady = roomOper.filter(st => st === 'limpia').length;
+  const activeIncidents = tasks.filter(t => t.status === 'pendiente' || t.status === 'nuevo' || t.status === 'en_proceso');
+
   return (
     <div className="space-y-6 pb-28 bg-[#fafafa] min-h-screen">
 
-      {/* ── HEADER ─────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-[22px] font-bold text-zinc-900 tracking-tight">Centro de Control</h2>
-          <div className="flex items-center gap-2 mt-0.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[13px] font-medium text-zinc-500 capitalize">{hoy}</span>
-          </div>
-        </div>
-      </div>
+      {/* ── CABECERA ── */}
+      <SectionHeader
+        title="Resumen Diario"
+        subtitle={<span className="capitalize">{hoy}</span>}
+        right={<Pill tone="blue" icon={<RefreshCw size={11} strokeWidth={2.5} />}>Beds24 en vivo</Pill>}
+      />
 
       {/* Token error banner */}
       {tokenError && (
@@ -906,313 +946,140 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* ── KPIs ───────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-3 gap-2">
-        <button
-          onClick={() => setKpiModalType('encasa')}
-          className="bg-white border border-zinc-200/80 rounded-2xl p-3 text-center shadow-sm cursor-pointer hover:bg-zinc-50/50 hover:border-zinc-300 active:scale-95 transition-all outline-none"
-        >
-          <p className="text-[20px] font-bold text-zinc-900">{activeNow}</p>
-          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide">En casa</p>
-        </button>
-        <button
-          onClick={() => setKpiModalType('llegan')}
-          className="bg-white border border-zinc-200/80 rounded-2xl p-3 text-center shadow-sm cursor-pointer hover:bg-zinc-50/50 hover:border-zinc-300 active:scale-95 transition-all outline-none"
-        >
-          <p className="text-[20px] font-bold text-emerald-600">
-            {todasLlegadasHoy.length}
-          </p>
-          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide">Llegan hoy</p>
-        </button>
-        <button
-          onClick={() => setKpiModalType('salen')}
-          className="bg-white border border-zinc-200/80 rounded-2xl p-3 text-center shadow-sm cursor-pointer hover:bg-zinc-50/50 hover:border-zinc-300 active:scale-95 transition-all outline-none"
-        >
-          <p className="text-[20px] font-bold text-amber-500">
-            {todasSalidasHoy.length}
-          </p>
-          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide">Salen hoy</p>
-        </button>
+      {/* ── CIFRAS DEL DÍA ── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <StatTile label="Llegan hoy" value={todasLlegadasHoy.length} tone="blue" icon={<BedDouble size={14} />} onClick={() => setKpiModalType('llegan')} />
+        <StatTile label="Salen hoy" value={todasSalidasHoy.length} tone="amber" icon={<Clock size={14} />} onClick={() => setKpiModalType('salen')} />
+        <StatTile label="En casa" value={activeNow} tone="teal" icon={<Home size={14} />} onClick={() => setKpiModalType('encasa')} />
+        <StatTile label="Ocupación" value={`${occupancyPct}%`} tone="violet" icon={<PieChart size={14} />} hint={`${occupiedTonight} de ${sellableRooms.length} esta noche`} onClick={() => setKpiModalType('disponibles')} />
       </div>
 
+      {/* ── AVISOS: stock bajo, incidencias y limpieza ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <AlertCard
+          tone={lowStock.length > 0 ? 'rose' : 'emerald'}
+          icon={lowStock.length > 0 ? <AlertTriangle size={15} /> : <Check size={15} strokeWidth={3} />}
+          title={lowStock.length > 0 ? 'Stock bajo' : 'Stock en orden'}
+          onClick={() => router.push('/inventario')}
+        >
+          {lowStock.length > 0
+            ? lowStock.slice(0, 2).map(i => `${i.item_name} · ${i.stock} uds`).join(' · ') + (lowStock.length > 2 ? ` · +${lowStock.length - 2}` : '')
+            : 'Ningún artículo bajo el mínimo'}
+        </AlertCard>
+        <AlertCard
+          tone={activeIncidents.length > 0 ? 'amber' : 'emerald'}
+          icon={activeIncidents.length > 0 ? <Wrench size={15} /> : <Check size={15} strokeWidth={3} />}
+          title={activeIncidents.length > 0 ? `${activeIncidents.length} incidencia${activeIncidents.length !== 1 ? 's' : ''}` : 'Sin incidencias'}
+          onClick={() => router.push('/mantenimiento')}
+        >
+          {activeIncidents.length > 0
+            ? activeIncidents.slice(0, 2).map(t => `${t.room ? t.room + ' ' : ''}${String(t.description || '').replace(/^\[PROGRAMADO\]\s*/, '').slice(0, 28)}`).join(' · ')
+            : 'Mantenimiento al día'}
+        </AlertCard>
+        <AlertCard tone="emerald" icon={<Check size={15} strokeWidth={3} />} title="Limpieza" onClick={() => setKpiModalType('terminada')}>
+          {cleaningTotal > 0 ? `${cleaningReady} de ${cleaningTotal} listas` : 'Sin limpiezas pendientes'}
+        </AlertCard>
+      </div>
 
-      {/* ── 2. LLEGADAS HOY ───────────────────────────────────────────── */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-3">
-            <h3 className="text-[12px] font-bold text-zinc-400 uppercase tracking-widest flex items-center gap-2">
-              <ArrowDownLeft size={13} className="text-emerald-500" />
-              Pendientes Check-In
-            </h3>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-100">
-              {llegadasHoy.length} pendientes
-            </span>
+      {/* ── 2. LLEGADAS PENDIENTES DE CHECK-IN ── */}
+      <Card padded={false} className="overflow-hidden">
+        <div className="flex items-center justify-between px-4 pt-4 pb-2">
+          <h3 className="text-[15px] font-bold text-zinc-900">Llegan hoy</h3>
+          <Pill tone="blue">{llegadasHoy.length} pendiente{llegadasHoy.length !== 1 ? 's' : ''}</Pill>
+        </div>
+        {isLoading ? (
+          <div className="p-8 flex justify-center">
+            <div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin" />
           </div>
-        </div>
-
-        <div className="bg-white border border-zinc-200/80 rounded-2xl shadow-sm overflow-hidden">
-          {isLoading ? (
-            <div className="p-8 flex justify-center">
-              <div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin" />
-            </div>
-          ) : llegadasHoy.length === 0 ? (
-            <div className="p-8 text-center text-zinc-400 text-[13px] font-medium">No hay check-ins pendientes.</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[850px]">
-                <thead>
-                  <tr className="border-b border-zinc-100 bg-zinc-50/30">
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Unidad</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Acción</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Huésped</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Canal</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Teléfono</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Pax</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Noches</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Total</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Tarifa</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Adeudo</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100">
-                  {llegadasHoy.map(r => {
-                    const paxTotal = (r.num_adult || 1) + (r.num_child || 0);
-                    const unit = getUnitDisplay(r.room || r.room_name || '');
-                    const dailyRate = r.price_per_night || (r.price_estimate && r.nights ? Math.round(r.price_estimate / r.nights) : 0);
-                    const isOTA = CHANNEL_COLLECT_OTAS.some(c => (r.channel || '').toLowerCase().includes(c));
-                    const rawBalance = Math.max(0, Number(r.price_estimate || r.price || 0) - Number(r.deposit || 0));
-                    const balanceVal = isOTA ? 0 : rawBalance;
-                    return (
-                      <tr
-                        key={r.id}
-                        onClick={() => router.push(`/reservas?id=${r.id}`)}
-                        className="hover:bg-zinc-50/50 transition-colors cursor-pointer"
+        ) : llegadasHoy.length === 0 ? (
+          <div className="px-4 pb-6 pt-2 text-center text-zinc-400 text-[13px] font-medium">No hay check-ins pendientes.</div>
+        ) : (
+          <div className="divide-y divide-zinc-100 px-4 pb-1">
+            {llegadasHoy.map(r => {
+              const paxTotal = (r.num_adult || 1) + (r.num_child || 0);
+              const unit = getUnitDisplay(r.room || r.room_name || '');
+              const isOTA = CHANNEL_COLLECT_OTAS.some(c => (r.channel || '').toLowerCase().includes(c));
+              const balanceVal = isOTA ? 0 : Math.max(0, Number(r.price_estimate || r.price || 0) - Number(r.deposit || 0));
+              return (
+                <div key={r.id} onClick={() => router.push(`/reservas?id=${r.id}`)} className="flex items-center gap-3 py-3 cursor-pointer">
+                  <Avatar name={r.guest_name} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-bold text-zinc-900 truncate">{r.guest_name}</p>
+                    <p className="text-[12px] text-zinc-500 font-medium truncate">
+                      Unidad {unit} · {r.nights || 1} noche{(r.nights || 1) !== 1 ? 's' : ''} · {paxTotal} pax
+                      {balanceVal > 0 && <span className="text-rose-600 font-bold"> · Debe ${balanceVal.toLocaleString('es-MX')}</span>}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <ChannelPill channel={r.channel} />
+                    {r.checked_in ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700"><CheckCircle2 size={12} /> En casa</span>
+                    ) : (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); router.push(`/recepcion?checkin=${r.id}`); }}
+                        className="inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] py-1 px-2.5 rounded-lg active:scale-95 transition cursor-pointer"
                       >
-                        <td className="py-3 px-4">
-                          <span className="inline-flex items-center justify-center font-extrabold text-[12px] bg-zinc-900 text-white rounded-lg px-2.5 py-1 min-w-[36px]">
-                            {unit}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          {r.checked_in ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-100">
-                              <CheckCircle2 size={12} /> En Casa
-                            </span>
-                          ) : (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                router.push(`/recepcion?checkin=${r.id}`);
-                              }}
-                              className="bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-[11px] py-1.5 px-3 rounded-xl transition-all cursor-pointer shadow-sm active:scale-95"
-                            >
-                              Check-In
-                            </button>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-zinc-950 text-[13px] max-w-[140px] truncate">
-                          {r.guest_name}
-                        </td>
-                        <td className="py-3 px-4">
-                          {(() => {
-                            const badge = getChannelBadge(r.channel);
-                            return (
-                              <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border whitespace-nowrap ${badge.className}`}>
-                                {badge.emoji} {badge.label}
-                              </span>
-                            );
-                          })()}
-                        </td>
-                        <td className="py-3 px-4 text-[12px] text-zinc-500 font-medium">
-                          {r.guest_phone ? (() => {
-                            let waPhone = r.guest_phone.replace(/\D/g, '');
-                            if (waPhone.startsWith('521') && waPhone.length === 13) waPhone = '52' + waPhone.substring(3);
-                            else if (waPhone.length === 10) waPhone = '52' + waPhone;
-                            return (
-                              <a
-                                href={`https://wa.me/${waPhone}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="flex items-center gap-1 hover:text-emerald-600 transition-colors"
-                              >
-                                <Phone size={11} className="text-emerald-500" />
-                                {r.guest_phone}
-                              </a>
-                            );
-                          })() : (
-                            <span className="text-zinc-300">—</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-center text-[12px] font-semibold text-zinc-700">
-                          <span className="inline-flex items-center gap-1">
-                            <Users size={12} className="text-zinc-400" />
-                            {paxTotal}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center text-[12px] font-semibold text-zinc-700">
-                          <span className="inline-flex items-center gap-1">
-                            <Moon size={12} className="text-zinc-400" />
-                            {r.nights || 1}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right font-bold text-zinc-900 text-[13px]">
-                          ${r.price_estimate?.toLocaleString('es-MX') || '—'}
-                        </td>
-                        <td className="py-3 px-4 text-right font-semibold text-zinc-600 text-[13px]">
-                          ${dailyRate.toLocaleString('es-MX') || '—'}
-                        </td>
-                        <td className="py-3 px-4 text-right text-[13px]">
-                          {isOTA ? (
-                            <span className="text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
-                              $0.00
-                            </span>
-                          ) : balanceVal > 0 ? (
-                            <span className="text-rose-600 font-bold bg-rose-50 px-2 py-0.5 rounded border border-rose-100">
-                              ${balanceVal.toLocaleString('es-MX')}
-                            </span>
-                          ) : (
-                            <span className="text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
-                              $0.00
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ── 3. SALIDAS HOY ────────────────────────────────────────────── */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-3">
-            <h3 className="text-[12px] font-bold text-zinc-400 uppercase tracking-widest flex items-center gap-2">
-              <ArrowUpRight size={13} className="text-amber-500" />
-              Pendientes por Salir
-            </h3>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-100">
-              {salidasHoy.length} pendientes
-            </span>
+                        <LogIn size={11} strokeWidth={2.5} /> Check-in
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </div>
+        )}
+      </Card>
 
-        <div className="bg-white border border-zinc-200/80 rounded-2xl shadow-sm overflow-hidden">
-          {isLoading ? (
-            <div className="p-8 flex justify-center">
-              <div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin" />
-            </div>
-          ) : salidasHoy.length === 0 ? (
-            <div className="p-8 text-center text-zinc-400 text-[13px] font-medium">
-              No hay salidas pendientes para hoy.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[850px]">
-                <thead>
-                  <tr className="border-b border-zinc-100 bg-zinc-50/30">
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Unidad</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Acción</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Huésped</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Teléfono</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Noches</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Total</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Tarifa</th>
-                    <th className="py-3 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Estado</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100">
-                  {salidasHoy.map(r => {
-                    const unit = getUnitDisplay(r.room || r.room_name || '');
-                    const isPending = !r.checked_out;
-                    const dailyRate = r.price_per_night || (r.price_estimate && r.nights ? Math.round(r.price_estimate / r.nights) : 0);
-                    return (
-                      <tr
-                        key={r.id}
-                        onClick={() => router.push(`/reservas?id=${r.id}`)}
-                        className="hover:bg-zinc-50/50 transition-colors cursor-pointer"
-                      >
-                        <td className="py-3 px-4">
-                          <span className="inline-flex items-center justify-center font-extrabold text-[12px] bg-zinc-900 text-white rounded-lg px-2.5 py-1 min-w-[36px]">
-                            {unit}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          {isPending ? (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                router.push(`/recepcion?checkout=${r.id}`);
-                              }}
-                              className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] py-1.5 px-3 rounded-xl transition-all cursor-pointer shadow-sm active:scale-95"
-                            >
-                              Dar Salida
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-zinc-400 font-bold">Listo ✓</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-zinc-950 text-[13px] max-w-[140px] truncate">
-                          {r.guest_name}
-                        </td>
-                        <td className="py-3 px-4 text-[12px] text-zinc-500 font-medium">
-                          {r.guest_phone ? (() => {
-                            let waPhone = r.guest_phone.replace(/\D/g, '');
-                            if (waPhone.startsWith('521') && waPhone.length === 13) waPhone = '52' + waPhone.substring(3);
-                            else if (waPhone.length === 10) waPhone = '52' + waPhone;
-                            return (
-                              <a
-                                href={`https://wa.me/${waPhone}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="flex items-center gap-1 hover:text-emerald-600 transition-colors"
-                              >
-                                <Phone size={11} className="text-emerald-500" />
-                                {r.guest_phone}
-                              </a>
-                            );
-                          })() : (
-                            <span className="text-zinc-300">—</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-center text-[12px] font-semibold text-zinc-700">
-                          {r.nights || 1}n
-                        </td>
-                        <td className="py-3 px-4 text-right font-bold text-zinc-900 text-[13px]">
-                          ${r.price_estimate?.toLocaleString('es-MX') || '—'}
-                        </td>
-                        <td className="py-3 px-4 text-right font-semibold text-zinc-600 text-[13px]">
-                          ${dailyRate.toLocaleString('es-MX') || '—'}
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          {r.checked_out ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-zinc-500 bg-zinc-100 px-2.5 py-1 rounded-xl border border-zinc-200">
-                              Completado
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-100">
-                              <CircleDot size={10} className="animate-pulse" /> Pendiente Out
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+      {/* ── 3. SALIDAS PENDIENTES ── */}
+      <Card padded={false} className="overflow-hidden">
+        <div className="flex items-center justify-between px-4 pt-4 pb-2">
+          <h3 className="text-[15px] font-bold text-zinc-900">Salen hoy</h3>
+          <Pill tone="amber">{salidasHoy.length} pendiente{salidasHoy.length !== 1 ? 's' : ''}</Pill>
         </div>
-      </div>
+        {isLoading ? (
+          <div className="p-8 flex justify-center">
+            <div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin" />
+          </div>
+        ) : salidasHoy.length === 0 ? (
+          <div className="px-4 pb-6 pt-2 text-center text-zinc-400 text-[13px] font-medium">No hay salidas pendientes para hoy.</div>
+        ) : (
+          <div className="divide-y divide-zinc-100 px-4 pb-1">
+            {salidasHoy.map(r => {
+              const unit = getUnitDisplay(r.room || r.room_name || '');
+              const lateDays = r.check_out < todayStr;
+              return (
+                <div key={r.id} onClick={() => router.push(`/reservas?id=${r.id}`)} className="flex items-center gap-3 py-3 cursor-pointer">
+                  <Avatar name={r.guest_name} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-bold text-zinc-900 truncate">{r.guest_name}</p>
+                    <p className="text-[12px] text-zinc-500 font-medium truncate">
+                      Unidad {unit} · {r.nights || 1} noche{(r.nights || 1) !== 1 ? 's' : ''}
+                      {lateDays && <span className="text-rose-600 font-bold"> · Salida del {r.check_out}</span>}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <ChannelPill channel={r.channel} />
+                    {r.checked_out ? (
+                      <span className="text-[11px] font-bold text-zinc-400">Completado ✓</span>
+                    ) : (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); router.push(`/recepcion?checkout=${r.id}`); }}
+                        className="inline-flex items-center gap-1 bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] py-1 px-2.5 rounded-lg active:scale-95 transition cursor-pointer"
+                      >
+                        <LogOut size={11} strokeWidth={2.5} /> Dar salida
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
 
       {/* ── 4. ACCIONES RÁPIDAS ───────────────────────────────────────── */}
       <div>
-        <h3 className="text-[12px] font-bold text-zinc-400 uppercase tracking-widest mb-3">Acciones Rápidas</h3>
+        <h3 className="text-[15px] font-bold text-zinc-900 mb-2.5">Acciones rápidas</h3>
         <div className="grid grid-cols-3 gap-2">
           <Link href="/nueva"
             className="bg-zinc-900 hover:bg-black text-white rounded-2xl p-4 flex flex-col items-center gap-2 text-center active:scale-[0.97] transition-all shadow-sm">
@@ -1236,7 +1103,7 @@ export default function AdminDashboard() {
 
       {/* ── 5. HERRAMIENTAS ───────────────────────────────────────────── */}
       <div>
-        <h3 className="text-[12px] font-bold text-zinc-400 uppercase tracking-widest mb-3">Herramientas</h3>
+        <h3 className="text-[15px] font-bold text-zinc-900 mb-2.5">Herramientas</h3>
         <div className="grid grid-cols-2 gap-3">
           {/* FINANZAS */}
           <Link href="/finanzas" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-sm flex flex-col gap-3 hover:border-zinc-300 active:scale-[0.98] transition-all">
@@ -1287,14 +1154,14 @@ export default function AdminDashboard() {
       {/* ── 6. HABITACIONES DISPONIBLES / LIMPIAS ──────────────────────── */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-[12px] font-bold text-zinc-400 uppercase tracking-widest flex items-center gap-2">
-            <BedDouble size={13} className="text-blue-500" />
-            Habitaciones Disponibles / Limpias
+          <h3 className="text-[15px] font-bold text-zinc-900 flex items-center gap-2">
+            <BedDouble size={16} className="text-blue-500" />
+            Habitaciones
           </h3>
           <Link href="/recepcion" className="text-[11px] font-bold text-blue-600 hover:underline">Ir a Recepción →</Link>
         </div>
 
-        <div className="bg-white border border-zinc-200/80 rounded-[28px] shadow-sm p-5 space-y-4">
+        <div className="bg-white border border-zinc-200/70 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-4 space-y-4">
           {/* Conteo por estados (4 columnas igual que recepción) */}
           <div className="grid grid-cols-4 gap-1.5">
             {/* DISPONIBLES: habitaciones con checkout hoy pero SIN reserva por llegar → número fijo del día */}
@@ -1303,17 +1170,7 @@ export default function AdminDashboard() {
               className="bg-emerald-50/50 border-2 border-emerald-500 rounded-xl p-2 text-center shadow-sm cursor-pointer hover:bg-emerald-100/60 active:scale-95 transition-all"
             >
               <span className="text-[15px] font-black text-emerald-700">
-                {ROOMS.filter(r => {
-                  const num = parseInt(r, 10);
-                  if ((num >= 500 && num <= 507) || (num >= 601 && num <= 607)) return false;
-                  const hasResTonight = reservas.some(res => {
-                    if (res.status === 'cancelled' || res.status === 'cancelado') return false;
-                    const cIn = (res.check_in || res.arrival || '').split('T')[0].split(' ')[0];
-                    const cOut = (res.check_out || res.departure || '').split('T')[0].split(' ')[0];
-                    return matchesRoomNumber(res, r) && cIn <= todayStr && cOut > todayStr;
-                  });
-                  return !hasResTonight;
-                }).length}
+                {availableTonight}
               </span>
               <p className="text-[7.2px] font-black text-emerald-600 uppercase tracking-wider mt-0.5">Disponibles</p>
             </div>

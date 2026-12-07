@@ -7,7 +7,7 @@ import {
   CheckCircle2, ArrowDownLeft, ArrowUpRight, BedDouble,
   User, UserPlus, Camera, Upload, Wallet, X, Plus, Sparkles, Wrench, AlertTriangle, Send, Package, Minus,
   ShieldAlert, Lock, Unlock, Phone, Calendar, Moon, Users, CircleDot, ChevronDown, FileText, Edit, Loader2, RefreshCw, Trash2, Video, LogOut,
-  MessageCircle, CreditCard, Copy, ExternalLink, AlertCircle
+  MessageCircle, CreditCard, Copy, ExternalLink, AlertCircle, Clock, Home
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { createDbClient } from '@/lib/db-client';
@@ -21,7 +21,9 @@ import EmployeeModal from '@/components/EmployeeModal';
 import CameraModal from '@/components/CameraModal';
 import InventarioPage from '../inventario/page';
 import { getParentMapping, getBeds24RoomIdAndUnit, getDirectTotalForStay, getCapacityRules, computeOtaSplit, areBookingsInSameGroup, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
-import { getChannelBadge, CHANNEL_COLLECT_OTAS } from '@/lib/channels';
+import { CHANNEL_COLLECT_OTAS } from '@/lib/channels';
+import { ChannelPill } from '@/components/ui/ChannelPill';
+import { StatTile } from '@/components/ui/StatTile';
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, MAINTENANCE_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
@@ -5691,7 +5693,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
       <div className="flex items-center justify-between">
         <div className="space-y-1">
           <div className="flex items-center gap-3">
-            <h2 className="text-[22px] font-bold text-zinc-900 tracking-tight">Recepción</h2>
+            <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Recepción</h2>
             
             {/* Header Badge de Empleado Activo */}
             {activeEmployee ? (
@@ -5768,35 +5770,17 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
       {mainTab === 'recepcion' && (
         <div className="space-y-6">
 
-          {/* ── KPIs DE HOY (Replicado de Admin pero seguro) ────────────────── */}
+          {/* ── CIFRAS DEL DÍA ── */}
           <div className="grid grid-cols-3 gap-2">
-            <button 
+            <StatTile label="Llegan hoy" value={todasLlegadas.length} tone="blue" icon={<BedDouble size={13} />} onClick={() => setKpiModalType('llegan')} />
+            <StatTile label="Salen hoy" value={todasSalidas.length} tone="amber" icon={<Clock size={13} />} onClick={() => setKpiModalType('salen')} />
+            <StatTile
+              label="En casa"
+              value={reservas.filter(r => r.check_out > todayStr && r.checked_in && !isBlockReservation(r)).length}
+              tone="teal"
+              icon={<Home size={13} />}
               onClick={() => setKpiModalType('encasa')}
-              className="bg-white border border-zinc-200/80 rounded-2xl p-3 text-center shadow-sm cursor-pointer hover:bg-zinc-50/50 hover:border-zinc-300 active:scale-95 transition-all outline-none"
-            >
-              <p className="text-[20px] font-bold text-zinc-900">
-                {reservas.filter(r => r.check_out > todayStr && r.checked_in && !isBlockReservation(r)).length}
-              </p>
-              <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide">En casa</p>
-            </button>
-            <button 
-              onClick={() => setKpiModalType('llegan')}
-              className="bg-white border border-zinc-200/80 rounded-2xl p-3 text-center shadow-sm cursor-pointer hover:bg-zinc-50/50 hover:border-zinc-300 active:scale-95 transition-all outline-none"
-            >
-              <p className="text-[20px] font-bold text-emerald-600">
-                {todasLlegadas.length}
-              </p>
-              <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide">Llegan hoy</p>
-            </button>
-            <button 
-              onClick={() => setKpiModalType('salen')}
-              className="bg-white border border-zinc-200/80 rounded-2xl p-3 text-center shadow-sm cursor-pointer hover:bg-zinc-50/50 hover:border-zinc-300 active:scale-95 transition-all outline-none"
-            >
-              <p className="text-[20px] font-bold text-amber-500">
-                {todasSalidas.length}
-              </p>
-              <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide">Salen hoy</p>
-            </button>
+            />
           </div>
 
           {/* ── BOTONES DE ACCIÓN RÁPIDA ─────────────────────────────────── */}
@@ -5914,13 +5898,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                             {r.guest_name}
                           </td>
                           <td className="py-4 px-4">
-                            {(() => {
-                              const ch = (r.channel || '').toLowerCase();
-                              if (ch.includes('airbnb')) return <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 whitespace-nowrap">🏠 Airbnb</span>;
-                              if (ch.includes('booking')) return <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">🔵 Booking</span>;
-                              if (ch.includes('expedia')) return <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-yellow-50 text-yellow-700 border border-yellow-200 whitespace-nowrap">✈️ Expedia</span>;
-                              return <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">✅ Directa</span>;
-                            })()}
+                            <ChannelPill channel={r.channel} />
                           </td>
                           <td className="py-4 px-4 text-[12px] text-zinc-500 font-medium">
                             {(r.guest_phone && !isDummyOrInvalidPhone(r.guest_phone, r.notes, r.channel)) ? (() => {
@@ -7223,14 +7201,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                   <div className="bg-zinc-50 border border-zinc-200/80 p-4 rounded-2xl flex justify-between items-center shadow-[0_2px_8px_rgba(0,0,0,0.01)]">
                     <div>
                       <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-0.5">Canal reservado</span>
-                      {(() => {
-                        const badge = getChannelBadge(selectedReserva.channel);
-                        return (
-                          <span className={`px-2.5 py-1 font-bold rounded-lg text-[11px] uppercase tracking-wide inline-block mt-1 ${badge.className}`}>
-                            {badge.emoji} {badge.label}
-                          </span>
-                        );
-                      })()}
+                      <ChannelPill channel={selectedReserva.channel} className="mt-1" />
                     </div>
                     <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold border ${
                       selectedReserva.status === 'confirmed' ? 'bg-emerald-50 border-emerald-100 text-emerald-700' :

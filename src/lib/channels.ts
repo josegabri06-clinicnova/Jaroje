@@ -1,15 +1,7 @@
 /**
- * Helper centralizado para el badge de canal de reserva.
- * Retorna { label, className } para renderizar el badge en cualquier página.
- *
- * Canales disponibles:
- *  - 'Airbnb'        → naranja
- *  - 'Booking.com'   → azul marino
- *  - 'Expedia'       → amarillo
- *  - 'Google'        → verde Google (Booking Page de Beds24)
- *  - 'WhatsApp'      → verde WhatsApp
- *  - 'Directo'       → azul
- *  - cualquier otro  → gris
+ * Canales de reserva: nombre y colores en un solo sitio (insignias, barras del calendario, gráficos).
+ * Los colores de marca están en globals.css (@theme): booking = azul marino, airbnb = rosa, expedia = naranja,
+ * directo = verde azulado. Google, WhatsApp y el portal propio (Jaroje) tienen su propio color; cualquier otro, gris.
  */
 /**
  * OTAs que COBRAN al huésped por adelantado el total de la reserva (el pago llega anotado en Payments de Beds24 desde el principio):
@@ -33,59 +25,51 @@ export function keepsOtaPrice(source?: string | null): boolean {
   return ['airbnb', 'booking', 'expedia'].some(ota => s.includes(ota));
 }
 
-export function getChannelBadge(channel: string | null | undefined): {
-  label: string;
-  className: string;
-  emoji: string;
-} {
-  const ch = (channel || 'Directo').trim();
-  const chLower = ch.toLowerCase();
+export type ChannelKey = 'airbnb' | 'booking' | 'expedia' | 'google' | 'whatsapp' | 'jaroje' | 'directo' | 'otro';
 
-  if (chLower.includes('airbnb')) {
-    return {
-      label: 'Airbnb',
-      emoji: '🏠',
-      className: 'bg-orange-50 border border-orange-200 text-orange-700',
-    };
-  }
-  if (chLower.includes('booking')) {
-    return {
-      label: 'Booking.com',
-      emoji: '🔵',
-      className: 'bg-blue-900/10 border border-blue-900/20 text-blue-900',
-    };
-  }
-  if (chLower.includes('expedia')) {
-    return {
-      label: 'Expedia',
-      emoji: '✈️',
-      className: 'bg-yellow-50 border border-yellow-200 text-yellow-800',
-    };
-  }
-  if (chLower.includes('google')) {
-    return {
-      label: 'Google Ads',
-      emoji: '🎯',
-      className: 'bg-green-50 border border-green-200 text-green-800',
-    };
-  }
-  if (chLower.includes('whatsapp') || chLower.includes('whatssap')) {
-    return {
-      label: 'WhatsApp',
-      emoji: '💬',
-      className: 'bg-emerald-50 border border-emerald-200 text-emerald-800',
-    };
-  }
-  if (chLower.includes('jaroje')) {
-    return {
-      label: 'Jaroje Oficial',
-      emoji: '🏨',
-      className: 'bg-indigo-50 border border-indigo-200 text-indigo-700 font-extrabold',
-    };
-  }
-  return {
-    label: ch === 'Directo' ? 'Directo' : ch,
-    emoji: '📞',
-    className: 'bg-blue-50 border border-blue-100 text-blue-700',
-  };
+/** Canal normalizado a partir del texto de Beds24 o de la app ('Booking.com', 'airbnb', 'Directo', vacío…) */
+export function channelKey(channel: string | null | undefined): ChannelKey {
+  const ch = String(channel || '').trim().toLowerCase();
+  if (!ch || ch === 'directo' || ch === 'directa') return 'directo';
+  if (ch.includes('airbnb')) return 'airbnb';
+  if (ch.includes('booking')) return 'booking';
+  if (ch.includes('expedia')) return 'expedia';
+  if (ch.includes('google')) return 'google';
+  if (ch.includes('whatsapp') || ch.includes('whatssap')) return 'whatsapp';
+  if (ch.includes('jaroje')) return 'jaroje';
+  return 'otro';
+}
+
+/**
+ * Estilos por canal (clases literales de Tailwind, para que el compilador las encuentre):
+ * `pill` = insignia suave (fondo claro y texto del color), `solid` = relleno (barras del calendario), `dot` = punto de leyenda.
+ * El texto de las insignias usa un tono más oscuro que el color de marca cuando hace falta para que se lea bien.
+ */
+export const CHANNEL_STYLES: Record<ChannelKey, { label: string; emoji: string; pill: string; solid: string; dot: string }> = {
+  booking:  { label: 'Booking',        emoji: '🔵', pill: 'bg-booking/10 text-booking',     solid: 'bg-booking text-white',     dot: 'bg-booking' },
+  airbnb:   { label: 'Airbnb',         emoji: '🏠', pill: 'bg-airbnb/10 text-rose-700',      solid: 'bg-airbnb text-white',      dot: 'bg-airbnb' },
+  expedia:  { label: 'Expedia',        emoji: '✈️', pill: 'bg-expedia/10 text-orange-700',   solid: 'bg-expedia text-white',     dot: 'bg-expedia' },
+  google:   { label: 'Google Ads',     emoji: '🎯', pill: 'bg-green-50 text-green-700',      solid: 'bg-green-600 text-white',   dot: 'bg-green-600' },
+  whatsapp: { label: 'WhatsApp',       emoji: '💬', pill: 'bg-emerald-50 text-emerald-700',  solid: 'bg-emerald-600 text-white', dot: 'bg-emerald-600' },
+  jaroje:   { label: 'Jaroje Oficial', emoji: '🏨', pill: 'bg-indigo-50 text-indigo-700',    solid: 'bg-indigo-600 text-white',  dot: 'bg-indigo-600' },
+  directo:  { label: 'Directo',        emoji: '📞', pill: 'bg-directo/10 text-teal-700',     solid: 'bg-directo text-white',     dot: 'bg-directo' },
+  otro:     { label: 'Otro',           emoji: '📞', pill: 'bg-zinc-100 text-zinc-600',       solid: 'bg-zinc-500 text-white',    dot: 'bg-zinc-400' },
+};
+
+/** Mismos colores en hexadecimal, para estilos en línea (gráficos). Deben coincidir con globals.css (@theme). */
+export const CHANNEL_HEX: Record<ChannelKey, string> = {
+  booking: '#1e3a8a', airbnb: '#e11d48', expedia: '#ea7c0c', google: '#16a34a',
+  whatsapp: '#059669', jaroje: '#4f46e5', directo: '#0d9488', otro: '#71717a',
+};
+
+/** Nombre a mostrar de un canal: el de la tabla, o el texto original si es un canal desconocido */
+export function channelLabel(channel: string | null | undefined): string {
+  const key = channelKey(channel);
+  return key === 'otro' ? String(channel).trim() : CHANNEL_STYLES[key].label;
+}
+
+/** Insignia de canal (compatibilidad): nombre, clases de la insignia suave y emoji */
+export function getChannelBadge(channel: string | null | undefined): { label: string; className: string; emoji: string } {
+  const style = CHANNEL_STYLES[channelKey(channel)];
+  return { label: channelLabel(channel), className: style.pill, emoji: style.emoji };
 }
