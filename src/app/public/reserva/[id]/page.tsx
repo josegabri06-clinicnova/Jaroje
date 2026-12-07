@@ -1077,8 +1077,8 @@ export default function PublicReservaPage() {
       return <p className="text-[11px] text-zinc-500 leading-relaxed font-medium">{t.verifyNoPhone}</p>;
     }
     return (
-      <div className="bg-brand-sand/60 border border-brand-line rounded-xl p-4 space-y-2.5">
-        <h4 className="text-[12px] font-extrabold text-brand-brown-dark uppercase tracking-wide">{t.verifyTitle}</h4>
+      <div className="bg-indigo-50/60 border border-indigo-100 rounded-xl p-4 space-y-2.5">
+        <h4 className="text-[12px] font-extrabold text-indigo-900 uppercase tracking-wide">{t.verifyTitle}</h4>
         <p className="text-[11.5px] text-zinc-600 leading-relaxed">{t.verifyDesc}</p>
         <div className="flex gap-2">
           <input
@@ -1089,13 +1089,13 @@ export default function PublicReservaPage() {
             value={verifyLast4}
             onChange={e => { setVerifyLast4(e.target.value.replace(/\D/g, '')); setVerifyError(null); }}
             placeholder="0000"
-            className="w-24 text-center tracking-[0.3em] font-mono text-sm bg-white border border-brand-line rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-brand-gold"
+            className="w-24 text-center tracking-[0.3em] font-mono text-sm bg-white border border-indigo-200 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-300"
           />
           <button
             type="button"
             onClick={handleVerify}
             disabled={verifying || verifyLast4.length !== 4}
-            className="px-4 py-2.5 bg-brand-brown hover:bg-brand-brown-dark disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors"
+            className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors"
           >
             {verifying ? t.verifying : t.verifyButton}
           </button>
@@ -1279,8 +1279,8 @@ export default function PublicReservaPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-brand-cream flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-12 h-12 border-4 border-brand-brown/30 border-t-brand-brown rounded-full animate-spin mb-4" />
+      <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center p-6 text-center">
+        <div className="w-12 h-12 border-4 border-indigo-600/30 border-t-indigo-600 rounded-full animate-spin mb-4" />
         <p className="text-zinc-650 font-medium text-sm">
           {lang === 'en' ? 'Loading your reservation details...' : 'Cargando los detalles de tu reservación...'}
         </p>
@@ -1290,7 +1290,7 @@ export default function PublicReservaPage() {
 
   if (error || !booking) {
     return (
-      <div className="min-h-screen bg-brand-cream flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto">
+      <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto">
         <div className="w-16 h-16 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center mb-4 border border-rose-100">
           <AlertTriangle size={32} />
         </div>
@@ -1304,7 +1304,7 @@ export default function PublicReservaPage() {
           href="https://wa.me/529581168698"
           target="_blank"
           rel="noopener noreferrer"
-          className="bg-brand-brown text-white font-bold text-sm py-3 px-6 rounded-xl shadow-md hover:bg-brand-brown-dark transition-all cursor-pointer"
+          className="bg-indigo-600 text-white font-bold text-sm py-3 px-6 rounded-xl shadow-md hover:bg-indigo-700 transition-all cursor-pointer"
         >
           {lang === 'en' ? 'Contact on WhatsApp' : 'Contactar por WhatsApp'}
         </a>
@@ -1317,7 +1317,7 @@ export default function PublicReservaPage() {
   if ((booking as any).locked) {
     const firstName = (booking as any).guest_first_name as string | undefined;
     return (
-      <div className="min-h-screen bg-brand-cream flex flex-col items-center justify-center p-6 max-w-md mx-auto">
+      <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center p-6 max-w-md mx-auto">
         <div className="w-full bg-white border border-zinc-100 rounded-3xl shadow-sm p-6 space-y-4 text-center">
           <h1 className="text-zinc-900 font-extrabold text-lg">
             {lang === 'en' ? `Hello${firstName ? `, ${firstName}` : ''}!` : `¡Hola${firstName ? `, ${firstName}` : ''}!`}
@@ -1497,29 +1497,31 @@ export default function PublicReservaPage() {
 
 
   return (
-    <div className="min-h-screen bg-brand-cream text-zinc-900 pb-16 font-sans">
-      <header className="bg-brand-cream text-brand-brown text-center pt-7 pb-6 px-4 border-b-4 border-brand-gold relative overflow-hidden flex flex-col items-center">
-        {/* Logotipo Oficial (colores del hotel: crema, dorado y café) */}
-        <img 
-          src="/logo-jaroje-transparente.png" 
-          alt="Jaroje Condominios" 
-          className="h-28 md:h-36 object-contain mb-2" 
-        />
+    <div className="min-h-screen bg-[#F6F5F2] text-zinc-900 pb-16 font-sans">
+      <header className="bg-gradient-to-br from-teal-600 to-cyan-700 text-white text-center pt-7 pb-8 px-4 rounded-b-[28px] relative overflow-hidden flex flex-col items-center shadow-sm">
+        {/* Logotipo Oficial sobre placa blanca */}
+        <div className="bg-white rounded-2xl px-5 py-2 shadow-md mb-3">
+          <img 
+            src="/logo-jaroje-transparente.png" 
+            alt="Jaroje Condominios" 
+            className="h-20 md:h-24 object-contain" 
+          />
+        </div>
 
-        <p className="text-brand-brown/80 text-[11px] font-bold tracking-wider uppercase">{t.subtitle}</p>
+        <p className="text-white/90 text-[11px] font-bold tracking-wider uppercase">{t.subtitle}</p>
 
-        {/* Selector de Idioma Centrado */}
-        <div className="mt-4 flex items-center gap-1.5 bg-brand-sand p-1 rounded-full border border-brand-line z-20 text-[10px] font-extrabold">
+        {/* Selector de Idioma Centrado (sobre cabecera turquesa) */}
+        <div className="mt-4 flex items-center gap-1.5 bg-white/15 p-1 rounded-full border border-white/20 z-20 text-[10px] font-extrabold">
           <button
             onClick={() => changeLanguage('es')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'es' ? 'bg-brand-brown text-white shadow-sm font-black' : 'text-brand-brown/70 hover:text-brand-brown'}`}
+            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'es' ? 'bg-white text-teal-700 shadow-sm font-black' : 'text-white/80 hover:text-white'}`}
           >
             <span>ESP</span>
             <span>🇪🇸</span>
           </button>
           <button
             onClick={() => changeLanguage('en')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'en' ? 'bg-brand-brown text-white shadow-sm font-black' : 'text-brand-brown/70 hover:text-brand-brown'}`}
+            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'en' ? 'bg-white text-teal-700 shadow-sm font-black' : 'text-white/80 hover:text-white'}`}
           >
             <span>ENG</span>
             <span>🇺🇸</span>
@@ -1551,7 +1553,7 @@ export default function PublicReservaPage() {
                 href={booking.phone ? `https://jaroje-app.vercel.app/public/reservar?phone=${encodeURIComponent(booking.phone)}` : "https://jaroje-app.vercel.app/public/reservar"}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 w-full py-3.5 bg-brand-brown hover:bg-brand-brown-dark text-white font-extrabold text-[13px] rounded-xl shadow-md transition-all active:scale-[0.98] cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[13px] rounded-xl shadow-md transition-all active:scale-[0.98] cursor-pointer"
               >
                 🏨 {lang === 'en' ? 'Book Again' : 'Reservar Nuevamente'}
               </a>
@@ -1563,7 +1565,7 @@ export default function PublicReservaPage() {
             </div>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-4 overflow-hidden relative">
+          <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4 overflow-hidden relative">
             <div className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest block border-b border-zinc-100 pb-1.5 mb-2.5">
               {t.stateTitle}
             </div>
@@ -1574,7 +1576,7 @@ export default function PublicReservaPage() {
 
               {/* Línea coloreada de progreso activo */}
               <div
-                className="absolute left-0 top-[14px] h-[3px] bg-brand-gold-dark rounded-full transition-all duration-500 z-0"
+                className="absolute left-0 top-[14px] h-[3px] bg-teal-600 rounded-full transition-all duration-500 z-0"
                 style={{
                   width: `${(Math.max(0, activeIndex) / (steps.length - 1)) * 100}%`
                 }}
@@ -1587,16 +1589,16 @@ export default function PublicReservaPage() {
                   <div key={step.state} className="flex flex-col items-center relative z-10 flex-shrink-0">
                     <div
                       className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-300 ${isCompleted
-                          ? 'bg-brand-gold-dark text-white shadow-sm'
+                          ? 'bg-teal-600 text-white shadow-sm'
                           : isActive
-                            ? 'bg-white border-2 border-brand-gold-dark text-brand-gold-dark shadow-md ring-4 ring-brand-sand animate-pulse'
+                            ? 'bg-white border-2 border-teal-600 text-teal-600 shadow-md ring-4 ring-teal-50 animate-pulse'
                             : 'bg-white border border-zinc-250 text-zinc-400'
                         }`}
                     >
                       {isCompleted ? <Check size={14} className="stroke-[3]" /> : idx + 1}
                     </div>
                     <span
-                      className={`text-[8.5px] mt-1.5 font-bold tracking-tight text-center max-w-[62px] block leading-tight ${isActive ? 'text-brand-gold-dark font-black' : isCompleted ? 'text-zinc-700' : 'text-zinc-400'
+                      className={`text-[8.5px] mt-1.5 font-bold tracking-tight text-center max-w-[62px] block leading-tight ${isActive ? 'text-teal-600 font-black' : isCompleted ? 'text-zinc-700' : 'text-zinc-400'
                         }`}
                     >
                       {step.label}
@@ -1610,8 +1612,8 @@ export default function PublicReservaPage() {
 
         {/* 2. MENSAJE SEGÚN EL ESTADO */}
         {currentState !== 'liberada' && (
-          <div className="bg-brand-sand/60 border border-brand-line rounded-2xl p-4 shadow-sm relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-20 h-20 bg-brand-gold/5 rounded-full -mr-6 -mt-6 pointer-events-none" />
+          <div className="bg-teal-50/60 border border-teal-100 rounded-2xl p-4 shadow-sm relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-20 h-20 bg-teal-500/5 rounded-full -mr-6 -mt-6 pointer-events-none" />
             <p className="text-zinc-800 text-[13px] leading-relaxed font-semibold">
               {statusMessage}
             </p>
@@ -1641,18 +1643,18 @@ export default function PublicReservaPage() {
         )}
 
         {/* 3. RESUMEN DE LA ESTANCIA */}
-        <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-4">
+        <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
           <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <FileText size={18} className="text-brand-gold-dark" />
-            <h3 className="font-extrabold text-brand-brown text-[14.5px] uppercase tracking-wider">{t.summaryTitle}</h3>
+            <FileText size={18} className="text-teal-600" />
+            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{t.summaryTitle}</h3>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="bg-brand-cream p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{t.guest}</span>
               <strong className="text-zinc-900 font-bold text-[13px] block mt-0.5">{booking.guest_name}</strong>
             </div>
-            <div className="bg-brand-cream p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{t.bookingId}</span>
               <strong className="text-zinc-900 font-bold text-[13px] block mt-0.5 flex items-center gap-1.5 flex-wrap">
                 <span>{booking.id}</span>
@@ -1663,7 +1665,7 @@ export default function PublicReservaPage() {
                 )}
               </strong>
             </div>
-            <div className="bg-brand-cream p-2.5 rounded-xl border border-zinc-100 col-span-2">
+            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100 col-span-2">
               <span className="text-zinc-500 font-semibold block">{t.accommodation}</span>
               {/* Desglose por habitación */}
               {booking.rooms_detail && booking.rooms_detail.length > 1 ? (
@@ -1725,21 +1727,21 @@ export default function PublicReservaPage() {
                 </strong>
               )}
             </div>
-            <div className="bg-brand-cream p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{t.checkin}</span>
               <span className="text-zinc-900 font-bold text-[11.5px] block mt-0.5">{formatDateStr(booking.check_in)}</span>
               <span className="text-zinc-500 text-[10px] mt-0.5 block">{t.checkinTime}</span>
             </div>
-            <div className="bg-brand-cream p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{t.checkout}</span>
               <span className="text-zinc-900 font-bold text-[11.5px] block mt-0.5">{formatDateStr(booking.check_out)}</span>
               <span className="text-zinc-500 text-[10px] mt-0.5 block">{t.checkoutTime}</span>
             </div>
-            <div className="bg-brand-cream p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{lang === 'en' ? 'Nights' : 'Estancia'}</span>
               <strong className="text-zinc-900 font-bold text-[13px] block mt-0.5">{t.nights(booking.nights)}</strong>
             </div>
-            <div className="bg-brand-cream p-3 rounded-xl border border-zinc-100 flex flex-col justify-between min-h-[110px]">
+            <div className="bg-[#FAF9F6] p-3 rounded-xl border border-zinc-100 flex flex-col justify-between min-h-[110px]">
               <div>
                 <span className="text-zinc-500 font-semibold block mb-1">
                   {lang === 'en' ? 'Registered Guests' : 'Huéspedes registrados'}
@@ -1773,10 +1775,10 @@ export default function PublicReservaPage() {
 
         {/* 4. ESTADO DE CUENTA (Expedia incluida: cobra en el hotel) */}
         {!isPrepaidOta && (
-          <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-3.5">
+          <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-3.5">
             <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-              <Clock size={18} className="text-brand-gold-dark" />
-              <h3 className="font-extrabold text-brand-brown text-[14.5px] uppercase tracking-wider">{t.accountTitle}</h3>
+              <Clock size={18} className="text-teal-600" />
+              <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{t.accountTitle}</h3>
             </div>
 
             {/* Desglose de Pagos Colapsable */}
@@ -1909,7 +1911,7 @@ export default function PublicReservaPage() {
                 </>
               ) : (
                 <>
-                  <div className="flex justify-between items-center text-brand-brown font-semibold bg-brand-sand/50 px-3 py-2 rounded-xl border border-brand-line/80">
+                  <div className="flex justify-between items-center text-indigo-600 font-semibold bg-indigo-50/50 px-3 py-2 rounded-xl border border-indigo-100/80">
                     <span>{t.anticipoRequerido}</span>
                     <strong className="font-black">${(extraChargesTotal > 0 ? anticipoConExtras : anticipoRequerido).toLocaleString('es-MX')} {curr}</strong>
                   </div>
@@ -1938,10 +1940,10 @@ export default function PublicReservaPage() {
           const totalBookingPrice = Number(booking.price || 0);
 
           return (
-            <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-4">
+            <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
               <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-                <CreditCard size={18} className="text-brand-gold-dark" />
-                <h3 className="font-extrabold text-brand-brown text-[14.5px] uppercase tracking-wider">
+                <CreditCard size={18} className="text-teal-600" />
+                <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">
                   {hasPaid ? t.paymentTitlePending : t.paymentTitle}
                 </h3>
               </div>
@@ -1954,24 +1956,24 @@ export default function PublicReservaPage() {
                     <button
                       onClick={() => setPaymentSplit('50')}
                       className={`py-2 px-3 rounded-lg text-xs font-black transition-all flex flex-col items-center justify-center ${paymentSplit === '50'
-                          ? 'bg-brand-brown text-white shadow-md'
+                          ? 'bg-indigo-600 text-white shadow-md'
                           : 'text-zinc-600 hover:text-zinc-950 bg-transparent'
                         }`}
                     >
                       <span>{t.anticipoSelector}</span>
-                      <span className={`text-[10px] opacity-90 mt-0.5 ${paymentSplit === '50' ? 'text-brand-sand' : 'text-zinc-500'}`}>
+                      <span className={`text-[10px] opacity-90 mt-0.5 ${paymentSplit === '50' ? 'text-indigo-200' : 'text-zinc-500'}`}>
                         ${(Math.ceil(booking.price * 0.5 * 100) / 100).toLocaleString('es-MX', { minimumFractionDigits: 2 })} {curr}
                       </span>
                     </button>
                     <button
                       onClick={() => setPaymentSplit('100')}
                       className={`py-2 px-3 rounded-lg text-xs font-black transition-all flex flex-col items-center justify-center ${paymentSplit === '100'
-                          ? 'bg-brand-brown text-white shadow-md'
+                          ? 'bg-indigo-600 text-white shadow-md'
                           : 'text-zinc-600 hover:text-zinc-950 bg-transparent'
                         }`}
                     >
                       <span>{t.totalSelector}</span>
-                      <span className={`text-[10px] opacity-90 mt-0.5 ${paymentSplit === '100' ? 'text-brand-sand' : 'text-zinc-500'}`}>
+                      <span className={`text-[10px] opacity-90 mt-0.5 ${paymentSplit === '100' ? 'text-indigo-200' : 'text-zinc-500'}`}>
                         ${Number(booking.price.toFixed(2)).toLocaleString('es-MX', { minimumFractionDigits: 2 })} {curr}
                       </span>
                     </button>
@@ -1982,9 +1984,9 @@ export default function PublicReservaPage() {
 
 
               {/* Monto seleccionado explicito */}
-              <div className="bg-brand-sand/40 border border-brand-line/50 rounded-xl p-3.5 text-center">
-                <span className="text-[10px] font-extrabold text-brand-brown uppercase tracking-wider block">{t.amountSelected}</span>
-                <span className="text-xl font-black text-brand-brown-dark">
+              <div className="bg-indigo-50/40 border border-indigo-100/50 rounded-xl p-3.5 text-center">
+                <span className="text-[10px] font-extrabold text-indigo-600 uppercase tracking-wider block">{t.amountSelected}</span>
+                <span className="text-xl font-black text-indigo-950">
                   ${targetAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} {curr}
                 </span>
               </div>
@@ -1999,10 +2001,10 @@ export default function PublicReservaPage() {
                     <div className="space-y-3.5">
                       {/* Selector de Método USD (Wise vs PayPal) */}
                       <div className="space-y-1.5">
-                        <span className="text-[10px] font-extrabold uppercase text-brand-brown tracking-wider block">
+                        <span className="text-[10px] font-extrabold uppercase text-indigo-600 tracking-wider block">
                           {lang === 'en' ? 'Select Payment Method (USD)' : 'Selecciona Método de Pago (USD)'}
                         </span>
-                        <div className="grid grid-cols-2 gap-2 bg-zinc-100/80 p-1 rounded-xl border border-brand-line shadow-inner">
+                        <div className="grid grid-cols-2 gap-2 bg-zinc-100/80 p-1 rounded-xl border border-zinc-200/60 shadow-inner">
                           <button
                             type="button"
                             onClick={() => setUsdPaymentMethod('wise')}
@@ -2065,7 +2067,7 @@ export default function PublicReservaPage() {
                           </a>
                           <a
                             href={`/public/pago-transferencia?id=${booking.id}&amount=${targetAmount}&total=${totalBookingPrice}&paymentType=${paymentType}&name=${encodeURIComponent(booking.guest_name || '')}&phone=${encodeURIComponent(booking.phone || booking.guest_phone || booking.mobile || '')}&lang=${lang}&method=wise`}
-                            className="w-full mt-2 bg-brand-brown hover:bg-brand-brown-dark text-white font-bold text-xs py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                            className="w-full mt-2 bg-[#18181b] hover:bg-[#27272a] text-white font-bold text-xs py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                           >
                             <Upload size={14} className="text-zinc-200" />
                             {lang === 'en' ? 'Upload Wise Receipt' : 'Subir Comprobante de Wise'}
@@ -2213,7 +2215,7 @@ export default function PublicReservaPage() {
                           {/* Botón de Subir Comprobante PayPal */}
                           <a
                             href={`/public/pago-transferencia?id=${booking.id}&amount=${targetAmount}&total=${totalBookingPrice}&paymentType=${paymentType}&fee=${paypalFee}&name=${encodeURIComponent(booking.guest_name || '')}&phone=${encodeURIComponent(booking.phone || booking.guest_phone || booking.mobile || '')}&lang=${lang}&method=paypal`}
-                            className="w-full mt-2 bg-brand-brown hover:bg-brand-brown-dark text-white font-bold text-xs py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                            className="w-full mt-2 bg-[#18181b] hover:bg-[#27272a] text-white font-bold text-xs py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                           >
                             <Upload size={14} className="text-zinc-200" />
                             {lang === 'en' ? 'Upload PayPal Receipt' : 'Subir Comprobante de PayPal'}
@@ -2269,7 +2271,7 @@ export default function PublicReservaPage() {
                   {(booking.portal_settings?.show_card_payment !== false) && (
                     <>
                       <div className="space-y-2">
-                        <span className="text-[10px] font-extrabold uppercase text-brand-brown tracking-wider block">{t.optionCard}</span>
+                        <span className="text-[10px] font-extrabold uppercase text-indigo-600 tracking-wider block">{t.optionCard}</span>
                         <a
                           href="https://link.mercadopago.com.mx/jaroje"
                           target="_blank"
@@ -2301,7 +2303,7 @@ export default function PublicReservaPage() {
                     <span className="text-[10px] font-extrabold uppercase text-zinc-650 tracking-wider block">{t.optionTransfer}</span>
                     <a
                       href={`/public/pago-transferencia?id=${booking.id}&amount=${targetAmount}&total=${totalBookingPrice}&paymentType=${paymentType}&name=${encodeURIComponent(booking.guest_name || '')}&phone=${encodeURIComponent(booking.phone || booking.guest_phone || booking.mobile || '')}&lang=${lang}`}
-                      className="w-full bg-brand-brown hover:bg-brand-brown-dark text-white font-bold text-sm py-3.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full bg-[#18181b] hover:bg-[#27272a] text-white font-bold text-sm py-3.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <FileText size={18} />
                       {t.payWithTransfer}
@@ -2323,10 +2325,10 @@ export default function PublicReservaPage() {
 
         {/* SECCIÓN HISTORIAL DE COMPROBANTES DE TRANSFERENCIA (Solo si hay comprobantes subidos) */}
         {booking && booking.transfer_receipts && booking.transfer_receipts.length > 0 && (
-          <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-4">
+          <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
             <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
               <FileText size={18} className="text-zinc-650" />
-              <h3 className="font-extrabold text-brand-brown text-[14.5px] uppercase tracking-wider">
+              <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">
                 {lang === 'en' ? 'Payment Receipts History' : 'Historial de Comprobantes'}
               </h3>
             </div>
@@ -2411,7 +2413,7 @@ export default function PublicReservaPage() {
                         href={r.receipt_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-[10.5px] font-bold text-brand-brown hover:text-brand-brown-dark flex items-center gap-1 cursor-pointer select-none"
+                        className="text-[10.5px] font-bold text-indigo-650 hover:text-indigo-800 flex items-center gap-1 cursor-pointer select-none"
                       >
                         <FileText size={12} />
                         {lang === 'en' ? 'View Document' : 'Ver Comprobante'}
@@ -2428,13 +2430,13 @@ export default function PublicReservaPage() {
 
         {/* SECCIÓN REGISTRO DE IDENTIFICACIÓN / DNI */}
         {booking && currentState !== 'liberada' && (
-          <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-4">
+          <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
             <div className="flex items-center gap-3 border-b border-zinc-100 pb-2.5">
-              <div className="w-10 h-10 rounded-full bg-brand-sand flex items-center justify-center shrink-0">
-                <User size={20} className="text-brand-brown" />
+              <div className="w-10 h-10 rounded-full bg-indigo-50 flex items-center justify-center shrink-0">
+                <User size={20} className="text-indigo-600" />
               </div>
               <div>
-                <h3 className="font-extrabold text-brand-brown text-[14.5px] uppercase tracking-wider">
+                <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">
                   {t.dniTitle}
                 </h3>
                 <p className="text-[10.5px] text-zinc-500 font-medium leading-tight mt-0.5">
@@ -2474,7 +2476,7 @@ export default function PublicReservaPage() {
                       href={uploadedDniUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-1 bg-brand-sand hover:bg-brand-sand text-brand-brown text-[10.5px] font-extrabold rounded-lg transition-colors border border-brand-line shadow-xs cursor-pointer"
+                      className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10.5px] font-extrabold rounded-lg transition-colors border border-indigo-100 shadow-xs cursor-pointer"
                     >
                       {lang === 'en' ? 'Open PDF' : 'Abrir PDF'}
                     </a>
@@ -2531,7 +2533,7 @@ export default function PublicReservaPage() {
                   </div>
                 )}
 
-                <label className="w-full h-14 bg-brand-brown hover:bg-brand-brown-dark text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer select-none">
+                <label className="w-full h-14 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer select-none">
                   {uploadingDni ? (
                     <>
                       <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -2558,10 +2560,10 @@ export default function PublicReservaPage() {
 
         {/* BOTÓN SOLICITAR FACTURA — visible cuando ya hay anticipo registrado */}
         {booking && Number(booking.deposit || 0) > 0 && (
-          <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm">
+          <div className="bg-white rounded-2xl p-5 border border-indigo-100 shadow-sm">
             <div className="flex items-center gap-3 mb-3">
-              <div className="w-10 h-10 rounded-full bg-brand-sand flex items-center justify-center shrink-0">
-                <ReceiptText size={20} className="text-brand-brown" />
+              <div className="w-10 h-10 rounded-full bg-indigo-50 flex items-center justify-center shrink-0">
+                <ReceiptText size={20} className="text-indigo-600" />
               </div>
               <div>
                 <h3 className="font-extrabold text-zinc-900 text-[13.5px] uppercase tracking-wider">
@@ -2585,7 +2587,7 @@ export default function PublicReservaPage() {
                 setFacturaWhatsappMsg('');
                 setShowFacturaModal(true);
               }}
-              className="w-full py-3.5 bg-brand-brown hover:bg-brand-brown-dark text-white font-extrabold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
             >
               <ReceiptText size={17} />
               {lang === 'en' ? '📄 Request Invoice' : '📄 Solicitar Factura'}
@@ -2595,14 +2597,14 @@ export default function PublicReservaPage() {
         )}
 
         {/* 6. CARACTERÍSTICAS DEL ALOJAMIENTO */}
-        <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-4">
+        <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
           <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <Home size={18} className="text-brand-gold-dark" />
-            <h3 className="font-extrabold text-brand-brown text-[14.5px] uppercase tracking-wider">{t.featuresTitle}</h3>
+            <Home size={18} className="text-teal-600" />
+            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{t.featuresTitle}</h3>
           </div>
 
           <div className="space-y-3.5">
-            <div className="bg-brand-cream border border-zinc-200/40 rounded-xl p-3 flex items-center text-xs">
+            <div className="bg-[#FAF9F6] border border-zinc-200/40 rounded-xl p-3 flex items-center text-xs">
               <span className="text-zinc-700 font-extrabold uppercase tracking-wide">
                 {featuresData.title}
               </span>
@@ -2610,8 +2612,8 @@ export default function PublicReservaPage() {
 
             <ul className="grid grid-cols-1 gap-2 text-xs text-zinc-650">
               {featuresData.features.map((feature, index) => (
-                <li key={index} className="flex items-start gap-2 bg-brand-cream border border-zinc-100 p-2.5 rounded-xl">
-                  <span className="text-brand-brown mt-0.5 font-bold leading-none">•</span>
+                <li key={index} className="flex items-start gap-2 bg-[#FAF9F6] border border-zinc-100 p-2.5 rounded-xl">
+                  <span className="text-indigo-600 mt-0.5 font-bold leading-none">•</span>
                   <span className="font-medium text-zinc-700">{feature}</span>
                 </li>
               ))}
@@ -2620,10 +2622,10 @@ export default function PublicReservaPage() {
         </div>
 
         {/* 7. CARRUSEL DE FOTOGRAFÍAS */}
-        <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-4">
+        <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
           <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <Compass size={18} className="text-brand-gold-dark" />
-            <h3 className="font-extrabold text-brand-brown text-[14.5px] uppercase tracking-wider">{t.photosTitle}</h3>
+            <Compass size={18} className="text-teal-600" />
+            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{t.photosTitle}</h3>
           </div>
 
           <div className="relative group">
@@ -2643,10 +2645,10 @@ export default function PublicReservaPage() {
         </div>
 
         {/* 8. INFORMACIÓN PARA TU ESTANCIA */}
-        <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-3.5">
+        <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-3.5">
           <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <Info size={18} className="text-brand-gold-dark" />
-            <h3 className="font-extrabold text-brand-brown text-[14.5px] uppercase tracking-wider">{lang === 'en' ? 'Stay Information' : 'Información para tu estancia'}</h3>
+            <Info size={18} className="text-teal-600" />
+            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{lang === 'en' ? 'Stay Information' : 'Información para tu estancia'}</h3>
           </div>
 
           <div className="space-y-3 text-xs leading-relaxed text-zinc-650">
@@ -2791,7 +2793,7 @@ export default function PublicReservaPage() {
               </>
             )}
 
-            <div className="bg-brand-cream border border-zinc-200/50 rounded-xl p-3 space-y-2 mt-2">
+            <div className="bg-[#FAF9F6] border border-zinc-200/50 rounded-xl p-3 space-y-2 mt-2">
               <h4 className="font-extrabold text-zinc-900 uppercase text-[10px] tracking-wide">{t.stayPolicies}</h4>
               <ul className="list-disc pl-4 space-y-1">
                 <li>{t.policyPets}</li>
@@ -2803,10 +2805,10 @@ export default function PublicReservaPage() {
         </div>
 
         {/* 9. CÓMO LLEGAR */}
-        <div className="bg-white rounded-2xl p-5 border border-brand-line shadow-sm space-y-3.5">
+        <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-3.5">
           <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <MapPin size={18} className="text-brand-gold-dark" />
-            <h3 className="font-extrabold text-brand-brown text-[14.5px] uppercase tracking-wider">{lang === 'en' ? 'Location & Directions' : 'Ubicación y Cómo Llegar'}</h3>
+            <MapPin size={18} className="text-teal-600" />
+            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{lang === 'en' ? 'Location & Directions' : 'Ubicación y Cómo Llegar'}</h3>
           </div>
 
           <div className="space-y-3 text-xs">
@@ -2815,7 +2817,7 @@ export default function PublicReservaPage() {
               href={HOTEL_MAPS_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full py-3.5 bg-brand-brown hover:bg-brand-brown-dark text-white font-bold rounded-xl text-center flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-center flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
             >
               <MapPin size={16} />
               {lang === 'en' ? 'Open in Google Maps' : 'Abrir en Google Maps'}
@@ -2844,7 +2846,7 @@ export default function PublicReservaPage() {
                 setMaintenanceSuccess(false);
                 setShowMaintenanceModal(true);
               }}
-              className="w-full bg-brand-brown hover:bg-brand-brown-dark text-white font-extrabold text-sm py-4 rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer text-center border border-zinc-700"
+              className="w-full bg-zinc-800 hover:bg-zinc-750 text-white font-extrabold text-sm py-4 rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer text-center border border-zinc-700"
             >
               {t.maintenanceBtn}
             </button>
@@ -2867,7 +2869,7 @@ export default function PublicReservaPage() {
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[95vh] flex flex-col">
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 bg-brand-brown text-white">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 bg-indigo-600 text-white">
               <div className="flex items-center gap-2.5">
                 <ReceiptText size={20} />
                 <span className="font-extrabold text-[14px] uppercase tracking-wider">
@@ -2883,14 +2885,14 @@ export default function PublicReservaPage() {
               {!facturaSuccess ? (
                 <>
                   {/* Info prellenada */}
-                  <div className="bg-brand-sand border border-brand-line rounded-xl p-3 space-y-1.5 text-[11.5px]">
+                  <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-3 space-y-1.5 text-[11.5px]">
                     <div className="flex justify-between">
                       <span className="text-zinc-500 font-semibold">Habitación:</span>
                       <span className="font-bold text-zinc-900">{booking.room_name}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-zinc-500 font-semibold">Total pagado:</span>
-                      <span className="font-extrabold text-brand-brown">${(booking.deposit || booking.price || 0).toLocaleString('es-MX')} {curr}</span>
+                      <span className="font-extrabold text-indigo-700">${(booking.deposit || booking.price || 0).toLocaleString('es-MX')} {curr}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-zinc-500 font-semibold">Check-in:</span>
@@ -2912,7 +2914,7 @@ export default function PublicReservaPage() {
                       value={facturaEmail}
                       onChange={e => setFacturaEmail(e.target.value)}
                       placeholder="tu@correo.com"
-                      className="w-full border border-zinc-200 rounded-xl px-3.5 py-2.5 text-[13px] font-medium focus:outline-none focus:ring-2 focus:ring-brand-gold focus:border-transparent"
+                      className="w-full border border-zinc-200 rounded-xl px-3.5 py-2.5 text-[13px] font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent"
                     />
                   </div>
 
@@ -2924,7 +2926,7 @@ export default function PublicReservaPage() {
                     <select
                       value={facturaCfdi}
                       onChange={e => setFacturaCfdi(e.target.value)}
-                      className="w-full border border-zinc-200 rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium focus:outline-none focus:ring-2 focus:ring-brand-gold bg-white"
+                      className="w-full border border-zinc-200 rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white"
                     >
                       <option value="">-- Selecciona el uso del CFDI --</option>
                       {CFDI_OPTIONS.map(opt => (
@@ -2938,7 +2940,7 @@ export default function PublicReservaPage() {
                     <label className="text-[11px] font-extrabold text-zinc-700 uppercase tracking-wider block">
                       📎 Constancia de Situación Fiscal (PDF) *
                     </label>
-                    <label className={`flex items-center gap-3 w-full border-2 border-dashed rounded-xl px-4 py-3 cursor-pointer transition-all ${facturaPdfName ? 'border-emerald-300 bg-emerald-50' : 'border-zinc-200 hover:border-brand-gold hover:bg-brand-sand/50'}`}>
+                    <label className={`flex items-center gap-3 w-full border-2 border-dashed rounded-xl px-4 py-3 cursor-pointer transition-all ${facturaPdfName ? 'border-emerald-300 bg-emerald-50' : 'border-zinc-200 hover:border-indigo-300 hover:bg-indigo-50/50'}`}>
                       <Upload size={18} className={facturaPdfName ? 'text-emerald-600' : 'text-zinc-400'} />
                       <div className="flex-1 min-w-0">
                         {facturaPdfName ? (
@@ -2962,7 +2964,7 @@ export default function PublicReservaPage() {
                       onChange={e => setFacturaNotas(e.target.value)}
                       placeholder="Ej: Hospedaje del 25 al 26 de julio 2026, incluir RFC en leyenda..."
                       rows={3}
-                      className="w-full border border-zinc-200 rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium focus:outline-none focus:ring-2 focus:ring-brand-gold resize-none"
+                      className="w-full border border-zinc-200 rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 resize-none"
                     />
                   </div>
 
@@ -2981,7 +2983,7 @@ export default function PublicReservaPage() {
                   <button
                     onClick={handleSubmitFactura}
                     disabled={facturaSubmitting}
-                    className="w-full py-4 bg-brand-brown hover:bg-brand-brown-dark disabled:opacity-60 text-white font-extrabold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+                    className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-extrabold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
                   >
                     {facturaSubmitting ? <Loader2 size={18} className="animate-spin" /> : <ReceiptText size={18} />}
                     {facturaSubmitting ? 'Enviando datos...' : 'Enviar Solicitud de Factura'}
@@ -3001,7 +3003,7 @@ export default function PublicReservaPage() {
                     <div className="flex gap-2"><span className="text-zinc-500 w-20 shrink-0">Correo:</span><span className="font-bold text-zinc-900">{facturaEmail}</span></div>
                     <div className="flex gap-2"><span className="text-zinc-500 w-20 shrink-0">CFDI:</span><span className="font-bold text-zinc-900">{facturaCfdi}</span></div>
                     <div className="flex gap-2"><span className="text-zinc-500 w-20 shrink-0">Habitación:</span><span className="font-bold text-zinc-900">{booking.room_name}</span></div>
-                    <div className="flex gap-2"><span className="text-zinc-500 w-20 shrink-0">Monto:</span><span className="font-extrabold text-brand-brown">${(booking.deposit || booking.price || 0).toLocaleString('es-MX')} {curr}</span></div>
+                    <div className="flex gap-2"><span className="text-zinc-500 w-20 shrink-0">Monto:</span><span className="font-extrabold text-indigo-700">${(booking.deposit || booking.price || 0).toLocaleString('es-MX')} {curr}</span></div>
                     {facturaNotes && <div className="flex gap-2"><span className="text-zinc-500 w-20 shrink-0">Obs.:</span><span className="font-bold text-zinc-900">{facturaNotes}</span></div>}
                   </div>
 
@@ -3107,7 +3109,7 @@ export default function PublicReservaPage() {
 
             <div className="mt-4 overflow-y-auto pr-1 flex-1 space-y-5">
               {/* Información de capacidades */}
-              <div className="bg-brand-cream border border-zinc-200/50 rounded-2xl p-3.5 space-y-1.5 text-xs text-zinc-650">
+              <div className="bg-[#FAF9F6] border border-zinc-200/50 rounded-2xl p-3.5 space-y-1.5 text-xs text-zinc-650">
                 <p className="font-bold text-zinc-800">
                   {booking.rooms_detail && booking.rooms_detail.length > 1
                     ? `Capacidad máxima del grupo: ${booking.rooms_detail.reduce((sum: number, r: any) => sum + getIndividualRoomCapacityRules(r).max, 0)} huéspedes.`
@@ -3139,13 +3141,13 @@ export default function PublicReservaPage() {
                         🏨 {room.room_name}
                       </h4>
                       
-                      <div className="bg-brand-cream border border-zinc-200/35 rounded-xl px-3 py-1.5 mb-3 text-[10.5px] text-zinc-500 font-semibold inline-block">
+                      <div className="bg-[#FAF9F6] border border-zinc-200/35 rounded-xl px-3 py-1.5 mb-3 text-[10.5px] text-zinc-500 font-semibold inline-block">
                         Capacidad base: {room.base} · Máxima: {room.max}
                       </div>
 
                       <div className="grid grid-cols-2 gap-3.5">
                         {/* Controles de Adultos */}
-                        <div className="flex items-center justify-between bg-brand-cream p-2.5 rounded-xl border border-zinc-100">
+                        <div className="flex items-center justify-between bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
                           <div>
                             <span className="font-bold text-zinc-800 text-xs block">{t.adultsLabel}</span>
                             <span className="text-[9px] text-zinc-400 block">Edad 13+</span>
@@ -3172,7 +3174,7 @@ export default function PublicReservaPage() {
                         </div>
 
                         {/* Controles de Niños */}
-                        <div className="flex items-center justify-between bg-brand-cream p-2.5 rounded-xl border border-zinc-100">
+                        <div className="flex items-center justify-between bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
                           <div>
                             <span className="font-bold text-zinc-800 text-xs block">{t.childrenLabel}</span>
                             <span className="text-[9px] text-zinc-400 block">Edad 2-12</span>
@@ -3318,7 +3320,7 @@ export default function PublicReservaPage() {
                   }
                 }}
                 disabled={isUpdatingGuests}
-                className="flex-1 py-3 bg-brand-brown hover:bg-brand-brown-dark text-white font-extrabold rounded-xl text-center text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-center text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {isUpdatingGuests && <Loader2 className="animate-spin" size={14} />}
                 {isUpdatingGuests ? (lang === 'en' ? 'Saving...' : 'Guardando...') : (lang === 'en' ? 'Confirm Changes' : 'Confirmar Cambios')}
@@ -3368,7 +3370,7 @@ export default function PublicReservaPage() {
             <div className="mt-6">
               <button
                 onClick={() => setShowOtaWarningModal(false)}
-                className="w-full py-3.5 bg-brand-brown hover:bg-brand-brown-dark text-white font-bold text-xs rounded-xl uppercase tracking-wider transition-all shadow-md active:scale-98 cursor-pointer"
+                className="w-full py-3.5 bg-zinc-950 hover:bg-black text-white font-bold text-xs rounded-xl uppercase tracking-wider transition-all shadow-md active:scale-98 cursor-pointer"
               >
                 {lang === 'en' ? 'Close' : 'Cerrar'}
               </button>
@@ -3398,7 +3400,7 @@ export default function PublicReservaPage() {
                   <p className="text-zinc-800 font-extrabold text-sm">{t.reportSuccess}</p>
                   <button
                     onClick={() => setShowMaintenanceModal(false)}
-                    className="px-6 py-2 bg-brand-brown text-white text-xs font-bold rounded-xl hover:bg-brand-brown-dark transition-all cursor-pointer mt-2"
+                    className="px-6 py-2 bg-zinc-800 text-white text-xs font-bold rounded-xl hover:bg-zinc-950 transition-all cursor-pointer mt-2"
                   >
                     {lang === 'en' ? 'Close' : 'Cerrar'}
                   </button>
@@ -3417,7 +3419,7 @@ export default function PublicReservaPage() {
                         <select
                           value={maintenanceType}
                           onChange={(e) => setMaintenanceType(e.target.value)}
-                          className="w-full bg-brand-cream border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 focus:outline-none focus:border-brand-gold-dark font-bold transition-all cursor-pointer"
+                          className="w-full bg-[#FAF9F6] border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 focus:outline-none focus:border-indigo-500 font-bold transition-all cursor-pointer"
                         >
                           <option value={roomOptionVal}>{roomOptionVal}</option>
                           <option value="Alberca">{lang === 'en' ? 'Pool 🏊‍♂️' : 'Alberca 🏊‍♂️'}</option>
@@ -3440,7 +3442,7 @@ export default function PublicReservaPage() {
                       onChange={(e) => setMaintenanceDesc(e.target.value)}
                       placeholder={t.maintenanceDescPlaceholder}
                       rows={4}
-                      className="w-full bg-brand-cream border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 focus:outline-none focus:border-brand-gold-dark font-medium transition-all"
+                      className="w-full bg-[#FAF9F6] border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 focus:outline-none focus:border-indigo-500 font-medium transition-all"
                     />
                   </div>
 
@@ -3492,7 +3494,7 @@ export default function PublicReservaPage() {
                         }
                       }}
                       disabled={isSubmittingMaintenance}
-                      className="flex-1 py-3 bg-brand-brown hover:bg-brand-brown-dark text-white font-extrabold rounded-xl text-center text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-center text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
                       {isSubmittingMaintenance && <Loader2 className="animate-spin" size={14} />}
                       {t.sendReport}
