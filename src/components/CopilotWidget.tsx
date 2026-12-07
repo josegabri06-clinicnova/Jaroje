@@ -12,14 +12,15 @@ import { usePathname } from "next/navigation";
  * antes de los hooks del componente: así el número de hooks no cambia entre renders, y navegar de una página pública a una
  * privada (o al revés) no provoca el error de React "Rendered more/fewer hooks than expected" que tumba toda la pantalla.
  */
-export default function CopilotWidget() {
+/** `defaultOpen`: se monta ya abierto (LazyCopilot lo carga al pulsar su botón, cuando el evento de abrir ya pasó) */
+export default function CopilotWidget({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const pathname = usePathname();
   if (pathname?.startsWith('/public')) return null;
-  return <CopilotWidgetInner />;
+  return <CopilotWidgetInner defaultOpen={defaultOpen} />;
 }
 
-function CopilotWidgetInner() {
-  const [isOpen, setIsOpen] = useState(false);
+function CopilotWidgetInner({ defaultOpen }: { defaultOpen: boolean }) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [role, setRole] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   

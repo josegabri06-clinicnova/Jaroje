@@ -47,7 +47,7 @@ export function BottomNav() {
     // Staff limpieza/mantenimiento: panel + calendar only
     if (role !== 'recepcion') {
       return (
-        <nav className="fixed bottom-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-t border-zinc-200/80 pb-safe">
+        <nav className="fixed bottom-0 left-0 right-0 z-50 bg-white/95 border-t border-zinc-200/80 pb-safe">
           <div className="flex justify-center items-center gap-16 px-6 py-2 pb-3 max-w-md mx-auto">
             <Link href={homePath} className="flex flex-col items-center gap-1 p-1">
               <div className={`p-1.5 rounded-xl transition-all ${pathname === homePath ? 'bg-blue-50 text-blue-600' : 'text-zinc-400 hover:text-zinc-600'}`}>
@@ -68,7 +68,7 @@ export function BottomNav() {
 
     // Recepción: panel + calendar + reservas
     return (
-      <nav className="fixed bottom-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-t border-zinc-200/80 pb-safe">
+      <nav className="fixed bottom-0 left-0 right-0 z-50 bg-white/95 border-t border-zinc-200/80 pb-safe">
         <div className="flex justify-around items-center px-4 py-2 pb-3 max-w-md mx-auto">
           {[
             { href: '/recepcion', icon: <Home size={20} />, label: 'Panel' },
@@ -89,7 +89,7 @@ export function BottomNav() {
 
   // Admin / General: panel + calendar + reservas
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-t border-zinc-200/80 pb-safe">
+    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-white/95 border-t border-zinc-200/80 pb-safe">
       <div className="flex justify-around items-center px-4 py-2 pb-3 max-w-md mx-auto">
         {[
           { href: '/panel', icon: <Home size={20} />, label: 'Panel' },

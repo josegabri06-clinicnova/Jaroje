@@ -4,11 +4,22 @@ import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { logout, fetchServerSession, clearServerSessionCache, clearLegacyPinCopies } from '@/lib/auth';
 import { LogOut, Shield, Wrench, Sparkles, KeyRound, Hammer, RefreshCw, Settings, Package } from 'lucide-react';
-import { NotificationBell } from '@/components/NotificationBell';
+import dynamic from 'next/dynamic';
+
+// La campana (historial y avisos, ~1.300 líneas) solo la usa el administrador: se descarga aparte, después de pintar la página,
+// y los demás perfiles nunca la descargan. Mientras llega se reserva su hueco para que la cabecera no salte.
+const NotificationBell = dynamic(() => import('@/components/NotificationBell').then(m => m.NotificationBell), {
+  ssr: false,
+  loading: () => <div className="w-9 h-9" aria-hidden />,
+});
 
 type Role = 'admin' | 'recepcion' | 'staff_limpieza' | 'staff_mantenimiento' | 'staff_inventario' | null;
 
 const PUBLIC_ROUTES = ['/login'];
+
+/** Pantalla de inicio de cada rol (también a donde se manda a un rol que entra en una ruta que no tiene) */
+const homeOf = (r: Exclude<Role, null>) =>
+  r === 'admin' || r === 'recepcion' ? '/calendario' : r === 'staff_inventario' ? '/inventario' : '/staff';
 
 const PERMITTED_ROUTES: Record<string, string[]> = {
   admin: ['/'], // Admin has universal access
@@ -43,74 +54,65 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     clearLegacyPinCopies();
+    const path = pathname || '';
+
+    // Las páginas públicas (portal de venta, reserva del huésped…) abren al instante para cualquiera: no dependen de la sesión
+    // del personal, y un móvil con sesión de personal abierta no debe ser redirigido al abrir el enlace de una plantilla de WhatsApp
+    if (path.startsWith('/public')) {
+      // El rol se lee de localStorage, que no existe al generar la página en el servidor: solo se puede decidir aquí, tras montar
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setChecked(true);
+      return;
+    }
+
+    // Con un rol decide si se muestra la página o se redirige (al login, a su panel o fuera de una ruta que su rol no tiene)
+    const apply = (r: Role) => {
+      if (!r) {
+        if (PUBLIC_ROUTES.includes(path)) setChecked(true);
+        else router.replace('/login');
+        return;
+      }
+      if (path === '/login') {
+        router.replace(homeOf(r));
+        return;
+      }
+      if (r !== 'admin' && !(PERMITTED_ROUTES[r] || []).some(prefix => path.startsWith(prefix))) {
+        console.warn(`Acceso denegado a ${path} para el rol ${r}. Redirigiendo...`);
+        router.replace(homeOf(r));
+        return;
+      }
+      setChecked(true);
+    };
+
+    // Con la copia del rol de este dispositivo se pinta al instante, sin esperar al servidor: el middleware ya comprobó la cookie
+    // antes de servir esta página (sin sesión válida nunca llega aquí). La consulta de abajo va detrás y solo corrige si algo cambió.
+    // En /login se espera siempre al servidor: una copia antigua sin cookie provocaría un ir y venir entre /login y el panel.
+    const stored = localStorage.getItem('jaroje_role') as Role;
+    const paintedEarly = Boolean(stored) && path !== '/login';
+    if (paintedEarly) {
+      setRole(stored);
+      apply(stored);
+    }
 
     (async () => {
       // La fuente de verdad es la cookie de sesión del servidor; localStorage solo es una copia para pintar la interfaz.
-      // Si el servidor no reconoce la sesión (p. ej. sesión antigua anterior a la cookie), se borra la copia: así nunca
-      // queda una pantalla en blanco ni un bucle entre /login y el panel.
+      // Si el servidor no reconoce la sesión, se borra la copia: así nunca queda una pantalla en blanco ni un bucle con /login.
+      // Sin red ('error') se mantiene la copia.
       const server = await fetchServerSession();
       if (cancelled) return;
-
-      let stored = localStorage.getItem('jaroje_role') as Role;
+      let current = stored;
       if (server.status === 'ok') {
         if (stored !== server.role) {
           localStorage.setItem('jaroje_role', server.role as string);
-          stored = server.role;
+          current = server.role;
         }
       } else if (server.status === 'none' && stored) {
         localStorage.removeItem('jaroje_role');
-        stored = null;
+        current = null;
       }
-      setRole(stored);
-
-      const isPublicRoute = PUBLIC_ROUTES.includes(pathname || '') || (pathname || '').startsWith('/public');
-
-      if (!stored) {
-        if (!isPublicRoute) {
-          router.replace('/login');
-        } else {
-          setChecked(true);
-        }
-        return;
-      }
-
-      // Si está autenticado e intenta ir a /login, redirigir a su panel por defecto
-      if (pathname === '/login') {
-        if (stored === 'admin' || stored === 'recepcion') router.replace('/calendario');
-        else if (stored === 'staff_inventario') router.replace('/inventario');
-        else router.replace('/staff');
-        return;
-      }
-
-      // Las páginas públicas (portal de venta, reserva del huésped…) abren para cualquier rol: un móvil con sesión
-      // de personal abierta no debe ser redirigido a su panel al abrir el enlace de una plantilla de WhatsApp
-      if ((pathname || '').startsWith('/public')) {
-        setChecked(true);
-        return;
-      }
-
-      // Validar acceso a la ruta según el rol
-      if (stored === 'admin') {
-        setChecked(true);
-        return;
-      }
-
-      const allowed = PERMITTED_ROUTES[stored] || [];
-      const isAllowed = allowed.some(prefix => (pathname || '').startsWith(prefix));
-
-      if (!isAllowed) {
-        console.warn(`Acceso denegado a ${pathname} para el rol ${stored}. Redirigiendo...`);
-        if (stored === 'recepcion') {
-          router.replace('/calendario');
-        } else if (stored === 'staff_inventario') {
-          router.replace('/inventario');
-        } else {
-          router.replace('/staff');
-        }
-        return;
-      }
-
-      setChecked(true);
+      if (paintedEarly && current === stored) return; // ya se pintó con el rol correcto
+      setRole(current);
+      apply(current);
     })();
 
     return () => { cancelled = true; };
@@ -130,7 +132,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <header className="px-4 py-3.5 sticky top-0 z-30 w-full flex items-center justify-between bg-white/70 backdrop-blur-xl border-b border-zinc-200/80 shadow-[0_1px_0_rgba(0,0,0,0.04)]">
+      <header className="px-4 py-3.5 sticky top-0 z-30 w-full flex items-center justify-between bg-white/95 border-b border-zinc-200/80 shadow-[0_1px_0_rgba(0,0,0,0.04)]">
         <div className="flex items-center gap-2.5">
           <img src="/logo-jaroje.png" alt="Jaroje Condominios" className="h-[38px] w-auto object-contain" />
         </div>
