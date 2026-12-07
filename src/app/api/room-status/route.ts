@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { maskPhone } from '@/lib/log-mask';
+import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +47,13 @@ export async function POST(req: Request) {
 
     if (error) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    }
+
+    // Habitación limpia o disponible: se cierran sus tareas de limpieza abiertas (la de "Check-out completado" y similares).
+    // Antes quedaban pendientes para siempre porque el tablero solo cambiaba el estado de la habitación.
+    // Las limpiezas programadas para días futuros se respetan.
+    if (status === 'limpia' || status === 'disponible') {
+      await closeOpenCleaningTasks(String(room_number));
     }
 
     // Si se marca como limpia, verificar si hay un huésped llegando hoy para esta habitación y notificarle
@@ -208,5 +216,32 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: true, message: `Habitación ${room_number} → ${status}` });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  }
+}
+
+/** Cierra las tareas de limpieza abiertas de una habitación (sin tocar las programadas para días futuros). No interrumpe el guardado del estado si falla. */
+async function closeOpenCleaningTasks(roomNumber: string) {
+  if (!/^\d+$/.test(roomNumber)) return;
+  try {
+    const today = hotelToday();
+    const { data: open, error } = await supabase
+      .from('tasks')
+      .select('id, room, scheduled_date')
+      .eq('type', 'limpieza')
+      .in('status', ['pendiente', 'en_proceso']);
+    if (error || !open?.length) return;
+    // El campo room guarda textos como "Habitación Doble (302)", "Habitación 302" o "302": se busca el número como palabra completa
+    const sameRoom = new RegExp(`(^|\\D)${roomNumber}(\\D|$)`);
+    const ids = open
+      .filter(t => sameRoom.test(String(t.room || '')) && !(t.scheduled_date && t.scheduled_date > today))
+      .map(t => t.id);
+    if (!ids.length) return;
+    const { error: updErr } = await supabase
+      .from('tasks')
+      .update({ status: 'resuelta', resolved_at: new Date().toISOString() })
+      .in('id', ids);
+    if (updErr) console.error('[Room Status] No se pudieron cerrar las tareas de limpieza:', updErr.message);
+  } catch (e) {
+    console.error('[Room Status] Error cerrando tareas de limpieza:', e);
   }
 }
