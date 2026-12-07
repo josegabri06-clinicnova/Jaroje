@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getSeason, pushRatesToBeds24, JAROJE_PRICES } from '@/lib/beds24';
+import { loadPriceFloorContext } from '@/lib/price-floors-server';
+import { clampRawToFloor } from '@/lib/price-floors';
 import { writeRatesToMirror } from '@/lib/rates-mirror';
 import { hotelToday } from '@/lib/hotel-date';
 
@@ -38,7 +40,7 @@ async function handleSync(req: Request, checkAuth: boolean) {
     }
 
     // 1. Obtener reglas, rangos de temporadas y descuentos temporales de Supabase
-    const [{ data: rules, error: rulesErr }, { data: seasonRow }, { data: discountRow }, { data: basePricesRow }] = await Promise.all([
+    const [{ data: rules, error: rulesErr }, { data: seasonRow }, { data: discountRow }, { data: basePricesRow }, floorCtx] = await Promise.all([
       supabase
         .from('pricing_rules')
         .select('*')
@@ -57,7 +59,9 @@ async function handleSync(req: Request, checkAuth: boolean) {
         .from('settings')
         .select('value')
         .eq('key', 'season_base_prices')
-        .maybeSingle()
+        .maybeSingle(),
+      // Precios mínimos: la sincronización nunca envía a Beds24 una noche por debajo de su mínimo
+      loadPriceFloorContext()
     ]);
 
     if (rulesErr) {
@@ -89,6 +93,7 @@ async function handleSync(req: Request, checkAuth: boolean) {
     }
 
     const ratesPayload: any[] = [];
+    let raisedToFloor = 0;
 
     // 3. Calcular tarifas noche por noche para cada cuarto hijo y el cuarto padre
     ROOM_GROUPS.forEach(group => {
@@ -163,6 +168,15 @@ async function handleSync(req: Request, checkAuth: boolean) {
             }
           }
 
+          // Última red de seguridad: si una regla o tarifa especial antigua queda por debajo del mínimo, se envía el mínimo
+          if (priceUsed > 0) {
+            const safePrice = clampRawToFloor(floorCtx.floors, group.parentId, dateStr, seasonRanges, priceUsed);
+            if (safePrice !== priceUsed) {
+              raisedToFloor++;
+              priceUsed = safePrice;
+            }
+          }
+
           if (priceUsed > 0) {
             calendarDays.push({
               from: dateStr,
@@ -183,13 +197,18 @@ async function handleSync(req: Request, checkAuth: boolean) {
 
     // 4. Empujar todas las tarifas a Beds24 en una sola petición para evitar el límite de créditos/peticiones (Rate Limit)
     console.log(`[Sync API] Sincronizando ${ratesPayload.length} habitaciones a Beds24 en una sola petición...`);
+    if (raisedToFloor > 0) {
+      console.warn(`[Sync API] ${raisedToFloor} noches estaban por debajo del precio mínimo y se enviaron al mínimo.`);
+    }
     await pushRatesToBeds24(ratesPayload);
     // La copia de tarifas del portal de venta refleja al momento lo que acaba de aceptar Beds24 (sin consultas ni créditos)
     await writeRatesToMirror(ratesPayload);
 
     return NextResponse.json({ 
       success: true, 
-      message: `Tarifas sincronizadas exitosamente en Beds24 para 540 días en ${ratesPayload.length} habitaciones.`
+      message: `Tarifas sincronizadas exitosamente en Beds24 para 540 días en ${ratesPayload.length} habitaciones.` +
+        (raisedToFloor > 0 ? ` ${raisedToFloor} noches estaban por debajo del precio mínimo y se enviaron al mínimo.` : ''),
+      raisedToFloor
     });
 
   } catch (err: any) {

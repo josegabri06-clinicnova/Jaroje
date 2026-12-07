@@ -4,6 +4,11 @@ import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getBeds24Token, getSeason, getAllChildRoomIds } from '@/lib/beds24';
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 import { hotelToday } from '@/lib/hotel-date';
+import { loadPriceFloorContext } from '@/lib/price-floors-server';
+import {
+  PRICE_FLOORS_KEY, datesInclusive, findRateViolations, describeViolations, validatePriceFloorsInput,
+  changedSeasonPriceViolations, changedDiscountViolations,
+} from '@/lib/price-floors';
 
 export const dynamic = 'force-dynamic';
 
@@ -359,6 +364,19 @@ export async function PUT(req: Request) {
           price1: Math.round(priceRaw * 100) / 100,
         }];
 
+    // Barrera de precios mínimos: ninguna noche (desde hoy) puede quedar por debajo del mínimo de su temporada
+    const isDate = (d: unknown) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+    if (!calendarEntries.every((e: { from: unknown; to: unknown }) => isDate(e.from) && isDate(e.to) && String(e.from) <= String(e.to))) {
+      return NextResponse.json({ success: false, error: 'Fechas no válidas.' }, { status: 400 });
+    }
+    const today = hotelToday();
+    const floorCtx = await loadPriceFloorContext();
+    const nights = calendarEntries.flatMap((e: { from: string; to: string }) => datesInclusive(e.from < today ? today : e.from, e.to));
+    const violations = findRateViolations(floorCtx.floors, String(roomId), priceRaw, nights, floorCtx.ranges);
+    if (violations.length > 0) {
+      return NextResponse.json({ success: false, error: describeViolations(String(roomId), violations) }, { status: 400 });
+    }
+
     const roomIdsToUpdate = getAllChildRoomIds(roomId);
     if (!roomIdsToUpdate.includes(roomId)) {
       roomIdsToUpdate.push(roomId);
@@ -410,7 +428,34 @@ export async function POST(req: Request) {
     _cachedPricesTimestamp = 0;
 
     const body = await req.json();
-    const { airbnb, booking, google, expedia, capacitySettings, temp_discounts, season_base_prices } = body;
+    const { airbnb, booking, google, expedia, capacitySettings, temp_discounts, season_base_prices, price_floors } = body;
+
+    // Precios mínimos (con impuestos) por tipo de habitación y temporada
+    if (price_floors !== undefined) {
+      const check = validatePriceFloorsInput(price_floors);
+      if (!check.ok) return NextResponse.json({ success: false, error: check.error }, { status: 400 });
+      const { error } = await supabase
+        .from('settings')
+        .upsert({ key: PRICE_FLOORS_KEY, value: check.floors }, { onConflict: 'key' });
+      if (error) throw error;
+    }
+
+    // Antes de guardar tarifas de temporada o especiales, se comprueba que las que cambian no bajan del mínimo
+    if (season_base_prices || temp_discounts) {
+      const [floorCtx, stored] = await Promise.all([
+        loadPriceFloorContext(),
+        supabase.from('settings').select('key, value').in('key', ['season_base_prices', 'temp_discounts']),
+      ]);
+      if (stored.error) throw stored.error;
+      const prev = (key: string) => stored.data?.find(r => r.key === key)?.value;
+      const problems = [
+        ...(season_base_prices ? changedSeasonPriceViolations(season_base_prices, prev('season_base_prices'), floorCtx.floors) : []),
+        ...(temp_discounts ? changedDiscountViolations(temp_discounts, prev('temp_discounts'), floorCtx.floors, floorCtx.ranges, hotelToday()) : []),
+      ];
+      if (problems.length > 0) {
+        return NextResponse.json({ success: false, error: problems.join('\n') }, { status: 400 });
+      }
+    }
 
     if (capacitySettings) {
       const { error } = await supabase
