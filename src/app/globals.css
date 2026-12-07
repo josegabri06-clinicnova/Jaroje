@@ -12,6 +12,14 @@
   --color-season-media: #f59e0b;
   --color-season-media-alta: #f97316;
   --color-season-alta: #ef4444;
+  /* Colores del hotel (portal del huésped) */
+  --color-brand-cream: #fdf8ee;
+  --color-brand-sand: #f5ecd9;
+  --color-brand-line: #eadfc8;
+  --color-brand-gold: #f2b705;
+  --color-brand-gold-dark: #b07d0a;
+  --color-brand-brown: #5c3317;
+  --color-brand-brown-dark: #45250f;
 }
 
 :root {
