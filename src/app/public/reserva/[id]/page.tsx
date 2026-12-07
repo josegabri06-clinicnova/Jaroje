@@ -32,6 +32,7 @@ import { COMMON_PHOTOS, getRoomPhotos } from '@/lib/room-photos';
 import { getRoomTypeKey } from '@/lib/room-type';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
+import { HOTEL_MAPS_URL } from '@/lib/hotel-location';
 
 // Mapeo de fichas técnicas por tipo de habitación
 const ROOM_FEATURES: Record<string, { title: string; capacity: number; features: string[] }> = {
@@ -2811,7 +2812,7 @@ export default function PublicReservaPage() {
           <div className="space-y-3 text-xs">
             <p className="text-zinc-650 leading-relaxed whitespace-pre-line">{t.locationDesc}</p>
             <a
-              href="https://maps.app.goo.gl/1DzGMNAu5yeRJ5Qr6?g_st=ic"
+              href={HOTEL_MAPS_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-center flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"

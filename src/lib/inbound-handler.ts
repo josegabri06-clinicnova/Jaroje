@@ -5,6 +5,7 @@ import { isTesterPhone } from '@/lib/test-phones';
 import { hotelToday } from '@/lib/hotel-date';
 import { claimTemplateSend, releaseTemplateClaim } from '@/lib/send-claim';
 import { accessInfoReply, accessInfoShort } from '@/lib/access-codes';
+import { HOTEL_MAPS_URL } from '@/lib/hotel-location';
 
 const requestCache = new Map<string, number>();
 const welcomeSentMemoryCache = new Map<string, number>();
@@ -709,7 +710,7 @@ export async function handleInboundMessage(params: InboundMessageParams) {
     rawPayload.includes('ubicación')
   ) {
     const isEnglish = guestMsgClean.includes('location') || guestMsgClean.includes('maps');
-    const mapsUrl = 'https://maps.app.goo.gl/ZEYCWntV2rdT48kK8';
+    const mapsUrl = HOTEL_MAPS_URL;
     isAutoReplyTriggered = true;
     finalBotResponse = isEnglish
       ? `📍 *Location - Condominios Jaroje*\n\nWe are located in Santa María Huatulco, Oaxaca.\n\n👉 Google Maps directions: ${mapsUrl}`
