@@ -20,6 +20,7 @@ import { normalizePhone } from '@/lib/phone';
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 import { hotelToday } from '@/lib/hotel-date';
+import { HOTEL_MAPS_URL } from '@/lib/hotel-location';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -7418,7 +7419,7 @@ function ReservasListInner() {
                         const cleanName = guestFullName.trim();
                         const guestFirstName = cleanName ? cleanName.split(' ')[0] : (isEn ? 'Guest' : 'Huésped');
                         const portalLink = `https://jaroje-app.vercel.app/public/reserva/${selectedRes.id}?lang=${portalLanguage}`;
-                        const howToGetLink = "https://maps.app.goo.gl/95aU9N2YtE1mBwLh8";
+                        const howToGetLink = HOTEL_MAPS_URL;
                         const reviewLink = "https://g.page/r/CVL6xPUz98QaEAE/review";
                         const checkAvailabilityLink = isEn ? "https://beds24.com/booking2.php?propid=327286&lang=en" : "https://beds24.com/booking2.php?propid=327286";
                         const photosLink = "https://condominiosjaroje.com/";
