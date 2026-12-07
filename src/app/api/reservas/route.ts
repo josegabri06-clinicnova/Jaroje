@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { newReservationsFloorErrors, editedReservationsFloorError } from '@/lib/reservation-floor-guard';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice } from '@/lib/channels';
 import { getSessionFromRequest } from '@/lib/session';
 import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment } from '@/lib/beds24';
@@ -503,6 +504,12 @@ export async function POST(req: Request) {
 
     const paymentDenied = await rejectInvalidPayments(req, body.newPayment !== undefined ? [body.newPayment] : []);
     if (paymentDenied) return paymentDenied;
+
+    // Precio mínimo de seguridad: no se puede crear una reserva por debajo del mínimo de su estancia (los bloqueos no llevan precio)
+    if (!isBlock) {
+      const floorErrors = await newReservationsFloorErrors(checkIn, checkOut, [{ roomId, price }]);
+      if (floorErrors.length) return NextResponse.json({ error: floorErrors.join(' '), code: 'PRICE_BELOW_FLOOR' }, { status: 400 });
+    }
 
     // Normalizar teléfono a formato canónico de dígitos puros para que no se atore ninguna plantilla
     const cleanPhone = phone ? normalizePhone(phone) : '';
@@ -1286,6 +1293,16 @@ export async function PUT(req: Request) {
       if (denied) return denied;
       const result = await registerGroupDeposit(groupDeposit);
       return NextResponse.json(result.body, { status: result.status });
+    }
+
+    // Precio mínimo de seguridad: un precio nuevo (de una reserva o de las habitaciones de un grupo) no puede quedar por debajo
+    // del mínimo de la estancia. La vista previa no guarda nada, así que no se frena.
+    if (!preview) {
+      const edits = Array.isArray(body.groupBookings) && body.groupBookings.length > 0
+        ? body.groupBookings.map((m: { id?: unknown; price?: unknown }) => ({ id: m.id, price: m.price, checkIn, checkOut }))
+        : [{ id, price, checkIn, checkOut, roomName }];
+      const floorError = await editedReservationsFloorError(edits);
+      if (floorError) return NextResponse.json({ error: floorError, code: 'PRICE_BELOW_FLOOR' }, { status: 400 });
     }
 
     if (body.action === 'reactivate') {
