@@ -1498,30 +1498,28 @@ export default function PublicReservaPage() {
 
   return (
     <div className="min-h-screen bg-[#F6F5F2] text-zinc-900 pb-16 font-sans">
-      <header className="bg-gradient-to-br from-teal-600 to-cyan-700 text-white text-center pt-7 pb-8 px-4 rounded-b-[28px] relative overflow-hidden flex flex-col items-center shadow-sm">
-        {/* Logotipo Oficial sobre placa blanca */}
-        <div className="bg-white rounded-2xl px-5 py-2 shadow-md mb-3">
-          <img 
-            src="/logo-jaroje.png" 
-            alt="Jaroje Condominios" 
-            className="h-20 md:h-24 object-contain" 
-          />
-        </div>
+      <header className="bg-[#FDF8EE] text-[#5C3317] text-center pt-7 pb-6 px-4 border-b-4 border-[#F2B705] relative overflow-hidden flex flex-col items-center">
+        {/* Logotipo Oficial (colores del hotel: crema, dorado y café) */}
+        <img 
+          src="/logo-jaroje.png" 
+          alt="Jaroje Condominios" 
+          className="h-28 md:h-36 object-contain mb-2" 
+        />
 
-        <p className="text-white/90 text-[11px] font-bold tracking-wider uppercase">{t.subtitle}</p>
+        <p className="text-[#5C3317]/80 text-[11px] font-bold tracking-wider uppercase">{t.subtitle}</p>
 
-        {/* Selector de Idioma Centrado (sobre cabecera turquesa) */}
-        <div className="mt-4 flex items-center gap-1.5 bg-white/15 p-1 rounded-full border border-white/20 z-20 text-[10px] font-extrabold">
+        {/* Selector de Idioma Centrado */}
+        <div className="mt-4 flex items-center gap-1.5 bg-[#F5ECD9] p-1 rounded-full border border-[#E8D9B5] z-20 text-[10px] font-extrabold">
           <button
             onClick={() => changeLanguage('es')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'es' ? 'bg-white text-teal-700 shadow-sm font-black' : 'text-white/80 hover:text-white'}`}
+            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'es' ? 'bg-[#5C3317] text-white shadow-sm font-black' : 'text-[#5C3317]/70 hover:text-[#5C3317]'}`}
           >
             <span>ESP</span>
             <span>🇪🇸</span>
           </button>
           <button
             onClick={() => changeLanguage('en')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'en' ? 'bg-white text-teal-700 shadow-sm font-black' : 'text-white/80 hover:text-white'}`}
+            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'en' ? 'bg-[#5C3317] text-white shadow-sm font-black' : 'text-[#5C3317]/70 hover:text-[#5C3317]'}`}
           >
             <span>ENG</span>
             <span>🇺🇸</span>
