@@ -107,6 +107,12 @@ export async function middleware(req: NextRequest) {
   // 4. Control de Acceso Basado en Roles (RBAC) en el Servidor
   const role = session.role;
 
+  // La raíz lleva directamente a la pantalla de inicio de cada rol (sin descargar una página que solo redirige)
+  if (pathname === '/') {
+    const home = role === 'admin' || role === 'recepcion' ? '/calendario' : role === 'staff_inventario' ? '/inventario' : '/staff';
+    return NextResponse.redirect(new URL(home, req.url));
+  }
+
   // Registro de Passkeys: Exclusivo para Administrador autenticado
   if (pathname.startsWith('/api/auth/webauthn/register')) {
     if (role !== 'admin') {

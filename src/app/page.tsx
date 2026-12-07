@@ -12,6 +12,8 @@ export default function RootPage() {
       router.replace('/login');
     } else if (role === 'admin' || role === 'recepcion') {
       router.replace('/calendario');
+    } else if (role === 'staff_inventario') {
+      router.replace('/inventario');
     } else {
       router.replace('/staff');
     }

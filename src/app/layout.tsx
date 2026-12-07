@@ -2,7 +2,7 @@ import './globals.css';
 import { Inter } from 'next/font/google';
 import { BottomNav } from '@/components/BottomNav';
 import { AuthGuard } from '@/components/AuthGuard';
-import CopilotWidget from '@/components/CopilotWidget';
+import { LazyCopilot } from '@/components/LazyCopilot';
 
 import { LayoutWrapper } from '@/components/LayoutWrapper';
 
@@ -46,7 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             {children}
           </LayoutWrapper>
           <BottomNav />
-          <CopilotWidget />
+          <LazyCopilot />
         </AuthGuard>
       </body>
     </html>
