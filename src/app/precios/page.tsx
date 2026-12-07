@@ -13,6 +13,7 @@ import {
 } from '@/lib/ota-display-prices';
 import { DOUBLE_ROOM_ID } from '@/lib/ota-multipliers';
 import { hotelToday } from '@/lib/hotel-date';
+import PriceFloorsEditor from '@/components/PriceFloorsEditor';
 
 const fmtDate = (isoStr: string) => {
   if (!isoStr) return '';
@@ -70,6 +71,7 @@ export default function PreciosPage() {
       }
     } catch (e) {
       console.error("Error al guardar season_base_prices en DB:", e);
+      throw e; // quien llama muestra el error (por ejemplo, un precio por debajo del mínimo)
     }
   };
 
@@ -232,8 +234,8 @@ export default function PreciosPage() {
           [params.seasonId]: newPriceRaw
         }
       };
-      setSeasonBasePrices(updatedBasePrices);
       await saveSeasonBasePricesToDB(updatedBasePrices);
+      setSeasonBasePrices(updatedBasePrices);
 
       // 2. Calcular rangos sin solapamiento
       const nonOverlappingRanges = subtractDiscountsFromRanges(params.ranges, tempDiscounts, params.roomId);
@@ -1110,6 +1112,9 @@ export default function PreciosPage() {
               </div>
             )}
           </div>
+
+          {/* Precios mínimos de seguridad */}
+          <PriceFloorsEditor />
 
           {/* Header */}
           <div className="flex items-center justify-between">

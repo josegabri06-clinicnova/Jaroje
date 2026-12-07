@@ -58,6 +58,7 @@ export const SETTINGS_READ: Record<string, DbRole[]> = {
   temp_discounts: ADMIN_REC,
   ota_multipliers: ADMIN_REC,
   season_base_prices: ADMIN_REC,
+  price_floors: ADMIN_REC,
   default_transfer_account: ADMIN,
   maintenance_schedules: ADMIN_STAFF,
   disable_automatic_whatsapp: ADMIN,
