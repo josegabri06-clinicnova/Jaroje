@@ -403,6 +403,9 @@ function ReservasListInner() {
   }, []);
   // Plantillas automáticas de WhatsApp que no llegaron y ya no se reintentan, por id de reserva
   const [whatsappAlerts, setWhatsappAlerts] = useState<Record<string, { template: string; attempts: number }[]>>({});
+  // Reservas de OTA que entraron por debajo del precio mínimo y el gerente aún no ha revisado, por id de reserva
+  const [floorAlerts, setFloorAlerts] = useState<Record<string, { channel: string; price: number; floor: number }>>({});
+  const [reviewingFloorAlert, setReviewingFloorAlert] = useState<string | null>(null);
   // El historial de completadas solo se pide a partir de que se abre su pestaña, para no alargar la carga normal
   const completedHistoryRef = useRef(false);
   const reservasRequest = useRef(0); // para que una carga atrasada (sin historial) no pise a una más nueva
@@ -2154,6 +2157,16 @@ function ReservasListInner() {
       void fetchWhatsappAlerts().then(alerts => {
         if (alerts && waRequest === whatsappAlertsRequest.current) setWhatsappAlerts(alerts);
       });
+      // Avisos de OTA por debajo del mínimo: tampoco retrasan la carga; si fallan se conservan los que había
+      void fetch('/api/reservas/price-floor-alerts', { cache: 'no-store' })
+        .then(r => r.json())
+        .then(j => {
+          if (!j?.success || !Array.isArray(j.items) || waRequest !== whatsappAlertsRequest.current) return;
+          const map: Record<string, { channel: string; price: number; floor: number }> = {};
+          for (const it of j.items) map[String(it.reservationId)] = { channel: String(it.channel), price: Number(it.price) || 0, floor: Number(it.floor) || 0 };
+          setFloorAlerts(map);
+        })
+        .catch(() => {});
 
       const [res, chk, acc, capRes, trData, billRes] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}${completedHistoryRef.current ? `&completedDays=${COMPLETED_HISTORY_DAYS}` : ''}&t=` + Date.now()),
@@ -3888,6 +3901,34 @@ function ReservasListInner() {
   const whatsappAlertsOf = (r: any): { template: string; attempts: number }[] =>
     (r?.is_group_card ? (r.group_members || []) : [r]).flatMap((m: any) => whatsappAlerts[String(m?.id)] || []);
   const alertedReservas = activeReservas.filter(r => whatsappAlertsOf(r).length > 0);
+  // Avisos de precio mínimo (uno por habitación; en una tarjeta de grupo, los de todas sus habitaciones)
+  const floorAlertItems = activeReservas.flatMap(r =>
+    (r?.is_group_card ? (r.group_members || []) : [r]).flatMap((m: { id?: unknown; guest_name?: string; room_name?: string }) => {
+      const a = floorAlerts[String(m?.id)];
+      return a ? [{ id: String(m.id), res: r, guest: m.guest_name || r.guest_name, room: m.room_name || r.room_name, ...a }] : [];
+    }));
+  const alertCount = alertedReservas.length + floorAlertItems.length;
+  const markFloorAlertReviewed = async (reservationId: string) => {
+    setReviewingFloorAlert(reservationId);
+    try {
+      const res = await fetch('/api/reservas/price-floor-alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reservationId }),
+      });
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j?.success) throw new Error(j?.error || 'No se pudo guardar');
+      setFloorAlerts(prev => {
+        const next = { ...prev };
+        delete next[reservationId];
+        return next;
+      });
+    } catch (e) {
+      alert(`No se pudo marcar como revisado: ${(e as Error).message}`);
+    } finally {
+      setReviewingFloorAlert(null);
+    }
+  };
   const openReservation = (r: any) => {
     setSelectedRes(r);
     if (typeof window !== 'undefined') {
@@ -4067,17 +4108,17 @@ function ReservasListInner() {
             <Download size={13} className={exportLoading ? 'animate-bounce' : ''} />
             SQL
           </button>
-          {alertedReservas.length > 0 && (
+          {alertCount > 0 && (
             <button
               type="button"
               onClick={() => setShowWhatsappAlerts(v => !v)}
               aria-expanded={showWhatsappAlerts}
-              aria-label={`WhatsApp sin entregar: ${alertedReservas.length}`}
-              title="WhatsApp sin entregar"
+              aria-label={`Avisos de reservas: ${alertCount}`}
+              title="Avisos: WhatsApp sin entregar y reservas por debajo del mínimo"
               className={`flex items-center gap-1.5 px-3 py-2 text-[12px] font-bold text-amber-800 border border-amber-200 rounded-xl shadow-sm transition-all active:scale-95 cursor-pointer ${showWhatsappAlerts ? 'bg-amber-200' : 'bg-amber-50 hover:bg-amber-100'}`}
             >
               <AlertTriangle size={14} className="text-amber-600" />
-              {alertedReservas.length}
+              {alertCount}
             </button>
           )}
         </div>
@@ -4175,6 +4216,45 @@ function ReservasListInner() {
                   {showAllWhatsappAlerts ? 'Ver menos' : `+${alertedReservas.length - 6} más`}
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Aviso: reservas de OTA que entraron por debajo del precio mínimo (el precio lo pone la plataforma: solo se avisa) */}
+      {showWhatsappAlerts && floorAlertItems.length > 0 && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5 flex items-start gap-3">
+          <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="text-[13px] font-bold text-rose-900">
+              Por debajo del mínimo en {floorAlertItems.length} reserva{floorAlertItems.length !== 1 ? 's' : ''} de OTA
+            </p>
+            <p className="text-[11.5px] text-rose-800 font-medium mt-0.5">
+              El precio lo puso la plataforma. Revisa la tarifa de esa OTA en Beds24{userRole === 'admin' ? ' y marca el aviso como revisado' : ' o avisa al gerente'}.
+            </p>
+            <div className="flex flex-col items-start gap-1.5 mt-2">
+              {floorAlertItems.map(a => (
+                <div key={a.id} className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openReservation(a.res)}
+                    className="px-2.5 py-1 bg-white border border-rose-200 hover:bg-rose-100 text-rose-900 rounded-lg text-[11px] font-bold text-left transition-colors cursor-pointer"
+                  >
+                    {a.guest} · {a.room} · {a.channel} · MX${a.price.toLocaleString('es-MX')} de MX${a.floor.toLocaleString('es-MX')} mínimo
+                  </button>
+                  {userRole === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => markFloorAlertReviewed(a.id)}
+                      disabled={reviewingFloorAlert === a.id}
+                      className="flex items-center gap-1 px-2.5 py-1 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {reviewingFloorAlert === a.id ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} strokeWidth={3} />}
+                      Revisado
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
         </div>
