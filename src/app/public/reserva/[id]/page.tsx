@@ -1501,7 +1501,7 @@ export default function PublicReservaPage() {
       <header className="bg-[#FDF8EE] text-[#5C3317] text-center pt-7 pb-6 px-4 border-b-4 border-[#F2B705] relative overflow-hidden flex flex-col items-center">
         {/* Logotipo Oficial (colores del hotel: crema, dorado y café) */}
         <img 
-          src="/logo-jaroje.png" 
+          src="/logo-jaroje-transparente.png" 
           alt="Jaroje Condominios" 
           className="h-28 md:h-36 object-contain mb-2" 
         />
