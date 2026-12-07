@@ -12,7 +12,8 @@ import { format, addDays, formatDistanceToNow, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
 import { getSeason } from '@/lib/beds24-pure';
-import { getChannelBadge, CHANNEL_COLLECT_OTAS } from '@/lib/channels';
+import { CHANNEL_COLLECT_OTAS } from '@/lib/channels';
+import { ChannelPill } from '@/components/ui/ChannelPill';
 import { copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { hotelToday } from '@/lib/hotel-date';
 
@@ -1014,14 +1015,7 @@ export default function AdminDashboard() {
                           {r.guest_name}
                         </td>
                         <td className="py-3 px-4">
-                          {(() => {
-                            const badge = getChannelBadge(r.channel);
-                            return (
-                              <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border whitespace-nowrap ${badge.className}`}>
-                                {badge.emoji} {badge.label}
-                              </span>
-                            );
-                          })()}
+                          <ChannelPill channel={r.channel} />
                         </td>
                         <td className="py-3 px-4 text-[12px] text-zinc-500 font-medium">
                           {r.guest_phone ? (() => {

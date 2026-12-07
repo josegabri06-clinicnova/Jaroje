@@ -21,7 +21,8 @@ import EmployeeModal from '@/components/EmployeeModal';
 import CameraModal from '@/components/CameraModal';
 import InventarioPage from '../inventario/page';
 import { getParentMapping, getBeds24RoomIdAndUnit, getDirectTotalForStay, getCapacityRules, computeOtaSplit, areBookingsInSameGroup, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
-import { getChannelBadge, CHANNEL_COLLECT_OTAS } from '@/lib/channels';
+import { CHANNEL_COLLECT_OTAS } from '@/lib/channels';
+import { ChannelPill } from '@/components/ui/ChannelPill';
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, MAINTENANCE_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
@@ -5914,13 +5915,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                             {r.guest_name}
                           </td>
                           <td className="py-4 px-4">
-                            {(() => {
-                              const ch = (r.channel || '').toLowerCase();
-                              if (ch.includes('airbnb')) return <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 whitespace-nowrap">🏠 Airbnb</span>;
-                              if (ch.includes('booking')) return <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">🔵 Booking</span>;
-                              if (ch.includes('expedia')) return <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-yellow-50 text-yellow-700 border border-yellow-200 whitespace-nowrap">✈️ Expedia</span>;
-                              return <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">✅ Directa</span>;
-                            })()}
+                            <ChannelPill channel={r.channel} />
                           </td>
                           <td className="py-4 px-4 text-[12px] text-zinc-500 font-medium">
                             {(r.guest_phone && !isDummyOrInvalidPhone(r.guest_phone, r.notes, r.channel)) ? (() => {
@@ -7223,14 +7218,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                   <div className="bg-zinc-50 border border-zinc-200/80 p-4 rounded-2xl flex justify-between items-center shadow-[0_2px_8px_rgba(0,0,0,0.01)]">
                     <div>
                       <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-0.5">Canal reservado</span>
-                      {(() => {
-                        const badge = getChannelBadge(selectedReserva.channel);
-                        return (
-                          <span className={`px-2.5 py-1 font-bold rounded-lg text-[11px] uppercase tracking-wide inline-block mt-1 ${badge.className}`}>
-                            {badge.emoji} {badge.label}
-                          </span>
-                        );
-                      })()}
+                      <ChannelPill channel={selectedReserva.channel} className="mt-1" />
                     </div>
                     <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold border ${
                       selectedReserva.status === 'confirmed' ? 'bg-emerald-50 border-emerald-100 text-emerald-700' :

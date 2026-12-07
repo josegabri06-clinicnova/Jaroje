@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+/* Colores de la marca en un solo sitio. Se usan como clases de Tailwind: bg-booking, text-airbnb, bg-directo/10…
+   Si se cambia un color aquí, cambia en toda la aplicación (insignias de canal, barras del calendario, gráficos). */
+@theme {
+  --color-app: #fafafa;        /* fondo de la aplicación */
+  --color-booking: #1e3a8a;    /* Booking.com: azul marino */
+  --color-airbnb: #e11d48;     /* Airbnb: rosa */
+  --color-expedia: #ea7c0c;    /* Expedia: naranja */
+  --color-directo: #0d9488;    /* Directo y portal propio: verde azulado */
+  --color-season-baja: #3b82f6;
+  --color-season-media: #f59e0b;
+  --color-season-media-alta: #f97316;
+  --color-season-alta: #ef4444;
+}
+
 :root {
   color-scheme: light;
 }

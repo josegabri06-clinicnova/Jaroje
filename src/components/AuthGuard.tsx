@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { logout, fetchServerSession, clearServerSessionCache, clearLegacyPinCopies } from '@/lib/auth';
-import { LogOut, Shield, Wrench, Sparkles, KeyRound, Hammer, RefreshCw, Settings, Package } from 'lucide-react';
+import { LogOut, Shield, Sparkles, KeyRound, Hammer, RefreshCw, Settings, Package } from 'lucide-react';
 import dynamic from 'next/dynamic';
 
 // La campana (historial y avisos, ~1.300 líneas) solo la usa el administrador: se descarga aparte, después de pintar la página,
@@ -16,6 +16,17 @@ const NotificationBell = dynamic(() => import('@/components/NotificationBell').t
 type Role = 'admin' | 'recepcion' | 'staff_limpieza' | 'staff_mantenimiento' | 'staff_inventario' | null;
 
 const PUBLIC_ROUTES = ['/login'];
+
+/** Insignia del perfil en la cabecera */
+const ROLE_BADGES: Record<string, { label: string; className: string; Icon: typeof Shield }> = {
+  admin: { label: 'Admin', className: 'bg-zinc-900 text-white', Icon: Shield },
+  recepcion: { label: 'Recepción', className: 'bg-blue-50 text-blue-700', Icon: KeyRound },
+  staff_limpieza: { label: 'Limpieza', className: 'bg-amber-50 text-amber-700', Icon: Sparkles },
+  staff_mantenimiento: { label: 'Mantenimiento', className: 'bg-rose-50 text-rose-700', Icon: Hammer },
+  staff_inventario: { label: 'Inventario', className: 'bg-emerald-50 text-emerald-700', Icon: Package },
+};
+
+const ICON_BUTTON = 'w-9 h-9 flex items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 transition disabled:opacity-60 cursor-pointer';
 
 /** Pantalla de inicio de cada rol (también a donde se manda a un rol que entra en una ruta que no tiene) */
 const homeOf = (r: Exclude<Role, null>) =>
@@ -132,102 +143,64 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <header className="px-4 py-3.5 sticky top-0 z-30 w-full flex items-center justify-between bg-white/95 border-b border-zinc-200/80 shadow-[0_1px_0_rgba(0,0,0,0.04)]">
-        <div className="flex items-center gap-2.5">
-          <img src="/logo-jaroje.png" alt="Jaroje Condominios" className="h-[38px] w-auto object-contain" />
-        </div>
-        
-        <div className="flex items-center gap-2">
-          {/* Badge de rol */}
-          {role === 'admin' && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800">
-              <Shield size={10} className="text-white" />
-              <span className="text-[10px] font-bold text-white tracking-wide uppercase">Admin</span>
-            </div>
-          )}
-          {role === 'recepcion' && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-600 border border-blue-700">
-              <KeyRound size={10} className="text-white" />
-              <span className="text-[10px] font-bold text-white tracking-wide uppercase">Recepción</span>
-            </div>
-          )}
-          {role === 'staff_limpieza' && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500 border border-amber-600">
-              <Sparkles size={10} className="text-white" />
-              <span className="text-[10px] font-bold text-white tracking-wide uppercase">Limpieza</span>
-            </div>
-          )}
-          {role === 'staff_inventario' && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-600 border border-emerald-700">
-              <Package size={10} className="text-white" />
-              <span className="text-[10px] font-bold text-white tracking-wide uppercase">Inventario</span>
-            </div>
-          )}
-          {role === 'staff_mantenimiento' && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-600 border border-rose-700">
-              <Hammer size={10} className="text-white" />
-              <span className="text-[10px] font-bold text-white tracking-wide uppercase">Mantenimiento</span>
-            </div>
-          )}
+      <header className="sticky top-0 z-30 w-full bg-white/95 border-b border-zinc-200/70">
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <img src="/logo-jaroje.png" alt="Jaroje Condominios" className="h-[34px] w-auto object-contain" />
+            {role && ROLE_BADGES[role] && (() => {
+              const { label, className, Icon } = ROLE_BADGES[role];
+              return (
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide whitespace-nowrap ${className}`}>
+                  <Icon size={10} strokeWidth={2.5} />
+                  {label}
+                </span>
+              );
+            })()}
+          </div>
 
-          {/* Copilot */}
-          {role && role !== 'staff_mantenimiento' && role !== 'staff_limpieza' && role !== 'staff_inventario' && (
-            <button
-              onClick={() => window.dispatchEvent(new Event('open-copilot'))}
-              className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-zinc-100 transition-colors"
-              aria-label="Abrir Copiloto"
-            >
-              <Sparkles size={18} className="text-zinc-500" />
-            </button>
-          )}
+          <div className="flex items-center gap-0.5">
+            {/* Copilot */}
+            {role && role !== 'staff_mantenimiento' && role !== 'staff_limpieza' && role !== 'staff_inventario' && (
+              <button onClick={() => window.dispatchEvent(new Event('open-copilot'))} className={ICON_BUTTON} aria-label="Abrir Copiloto">
+                <Sparkles size={18} />
+              </button>
+            )}
 
-          {/* Registro Rápido de Finanzas ($) — solo admin */}
-          {role === 'admin' && (
-            <button
-              onClick={() => router.push('/finanzas?action=new_movement')}
-              className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-zinc-100 active:scale-95 transition-all text-zinc-500 hover:text-zinc-950 font-black text-[20px] leading-none cursor-pointer"
-              aria-label="Registrar movimiento financiero"
-            >
-              $
-            </button>
-          )}
+            {/* Registro Rápido de Finanzas ($) — solo admin */}
+            {role === 'admin' && (
+              <button
+                onClick={() => router.push('/finanzas?action=new_movement')}
+                className={`${ICON_BUTTON} font-black text-[19px] leading-none`}
+                aria-label="Registrar movimiento financiero"
+              >
+                $
+              </button>
+            )}
 
-          {/* Campana — solo admin */}
-          {role === 'admin' && <NotificationBell />}
+            {/* Campana — solo admin */}
+            {role === 'admin' && <NotificationBell />}
 
-          {/* Ajustes — solo admin */}
-          {role === 'admin' && (
-            <button
-              onClick={() => router.push('/ajustes')}
-              className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-zinc-100 active:scale-95 transition-all text-zinc-500 hover:text-zinc-950 cursor-pointer"
-              aria-label="Ir a Ajustes"
-            >
-              <Settings size={18} className="text-zinc-500" />
-            </button>
-          )}
+            {/* Ajustes — solo admin */}
+            {role === 'admin' && (
+              <button onClick={() => router.push('/ajustes')} className={ICON_BUTTON} aria-label="Ir a Ajustes">
+                <Settings size={18} />
+              </button>
+            )}
 
-          {/* Refresh button */}
-          {role && (
-            <button
-              onClick={handleRefresh}
-              disabled={isRefreshing}
-              className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-zinc-100 active:scale-95 transition-all cursor-pointer"
-              aria-label="Refrescar datos"
-            >
-              <RefreshCw size={17} className={`text-zinc-500 ${isRefreshing ? 'animate-spin' : ''}`} />
-            </button>
-          )}
+            {/* Refrescar datos */}
+            {role && (
+              <button onClick={handleRefresh} disabled={isRefreshing} className={ICON_BUTTON} aria-label="Refrescar datos">
+                <RefreshCw size={17} className={isRefreshing ? 'animate-spin' : ''} />
+              </button>
+            )}
 
-          {/* Logout */}
-          {role && (
-            <button
-              onClick={handleLogout}
-              className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-zinc-100 transition-colors"
-              aria-label="Cerrar sesión"
-            >
-              <LogOut size={18} strokeWidth={2} className="text-zinc-500" />
-            </button>
-          )}
+            {/* Cerrar sesión */}
+            {role && (
+              <button onClick={handleLogout} className={ICON_BUTTON} aria-label="Cerrar sesión">
+                <LogOut size={18} />
+              </button>
+            )}
+          </div>
         </div>
       </header>
       {children}
