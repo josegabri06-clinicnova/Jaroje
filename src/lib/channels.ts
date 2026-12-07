@@ -56,6 +56,12 @@ export const CHANNEL_STYLES: Record<ChannelKey, { label: string; emoji: string; 
   otro:     { label: 'Otro',           emoji: '📞', pill: 'bg-zinc-100 text-zinc-600',       solid: 'bg-zinc-500 text-white',    dot: 'bg-zinc-400' },
 };
 
+/** Mismos colores en hexadecimal, para estilos en línea (gráficos). Deben coincidir con globals.css (@theme). */
+export const CHANNEL_HEX: Record<ChannelKey, string> = {
+  booking: '#1e3a8a', airbnb: '#e11d48', expedia: '#ea7c0c', google: '#16a34a',
+  whatsapp: '#059669', jaroje: '#4f46e5', directo: '#0d9488', otro: '#71717a',
+};
+
 /** Nombre a mostrar de un canal: el de la tabla, o el texto original si es un canal desconocido */
 export function channelLabel(channel: string | null | undefined): string {
   const key = channelKey(channel);

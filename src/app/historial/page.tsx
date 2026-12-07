@@ -295,6 +295,33 @@ const AUDIT_ALLOWED_ACTIONS = new Set([
 ]);
 const AUDIT_FINANCE_MODULES = new Set(['finanzas', 'caja', 'pagos']);
 
+// Etiqueta de color por área (estilo "Historial de Auditoría" del video)
+const MODULE_PILLS = {
+  finanzas: { label: 'Finanzas', cls: 'bg-emerald-100 text-emerald-700' },
+  limpieza: { label: 'Limpieza', cls: 'bg-orange-100 text-orange-700' },
+  mantenimiento: { label: 'Mantenimiento', cls: 'bg-rose-100 text-rose-700' },
+  inventario: { label: 'Inventario', cls: 'bg-violet-100 text-violet-700' },
+  recepcion: { label: 'Recepción', cls: 'bg-blue-100 text-blue-700' },
+} as const;
+
+function modulePillOf(ev: { type: string; module: string }) {
+  const m = (ev.module || '').toLowerCase();
+  if (ev.type === 'finanzas' || AUDIT_FINANCE_MODULES.has(m) || m.includes('nomina')) return MODULE_PILLS.finanzas;
+  if (m.includes('limpieza')) return MODULE_PILLS.limpieza;
+  if (m.includes('inventario') || m.includes('almacen')) return MODULE_PILLS.inventario;
+  if (m.includes('mantenimiento') || ev.type === 'tarea') return MODULE_PILLS.mantenimiento;
+  return MODULE_PILLS.recepcion;
+}
+
+function ModulePill({ ev }: { ev: { type: string; module: string } }) {
+  const pill = modulePillOf(ev);
+  return (
+    <span className={`text-[9px] font-black tracking-wider uppercase px-2 py-0.5 rounded-full shrink-0 ${pill.cls}`}>
+      {pill.label}
+    </span>
+  );
+}
+
 function isAllowedAuditLog(log: any): boolean {
   const action = (log.action || '').toLowerCase();
   const module = (log.module || '').toLowerCase();
@@ -438,7 +465,7 @@ export default function HistorialPage() {
             <span className="flex items-center gap-1">
               👤 Firma: <span className="text-zinc-650 capitalize">{ev.employee_name}</span>
             </span>
-            <span className="text-[9px] text-zinc-300 font-black tracking-wider uppercase">FINANZAS</span>
+            <ModulePill ev={ev} />
           </div>
         </div>
       );
@@ -520,7 +547,7 @@ export default function HistorialPage() {
               {mtto.resolution_photo_url && (
                 <span className="text-[9px] font-bold text-emerald-650">✅ Evidencia</span>
               )}
-              <span className="text-[9px] text-zinc-300 font-black tracking-wider uppercase ml-1">MANTENIMIENTO</span>
+              <ModulePill ev={ev} />
             </div>
           </div>
         </div>
@@ -595,7 +622,7 @@ export default function HistorialPage() {
             <span className="flex items-center gap-1">
               👤 Operador: <span className="text-zinc-650 capitalize">{ev.employee_name}</span>
             </span>
-            <span className="text-[9px] text-zinc-300 font-black tracking-wider uppercase">RECEPCIÓN</span>
+            <ModulePill ev={ev} />
           </div>
         </div>
       );
@@ -613,6 +640,7 @@ export default function HistorialPage() {
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
+            <ModulePill ev={ev} />
             <p className="text-[14px] font-semibold text-zinc-900 leading-tight truncate">{ev.title}</p>
             <span className="opacity-0 group-hover:opacity-100 transition-opacity text-[10px] font-bold text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded-md border border-zinc-200 shrink-0">
               Detalles
@@ -947,7 +975,7 @@ export default function HistorialPage() {
       {/* ── HEADER ─────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-[22px] font-bold text-zinc-900 tracking-tight">Historial de Auditoría</h2>
+          <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Historial de Auditoría</h2>
           <p className="text-[13px] font-medium text-zinc-500 mt-0.5">
             {isLoading ? 'Sincronizando operaciones...' : 'Registro de actividad hotelera en tiempo real'}
           </p>

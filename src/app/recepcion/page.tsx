@@ -7,7 +7,7 @@ import {
   CheckCircle2, ArrowDownLeft, ArrowUpRight, BedDouble,
   User, UserPlus, Camera, Upload, Wallet, X, Plus, Sparkles, Wrench, AlertTriangle, Send, Package, Minus,
   ShieldAlert, Lock, Unlock, Phone, Calendar, Moon, Users, CircleDot, ChevronDown, FileText, Edit, Loader2, RefreshCw, Trash2, Video, LogOut,
-  MessageCircle, CreditCard, Copy, ExternalLink, AlertCircle
+  MessageCircle, CreditCard, Copy, ExternalLink, AlertCircle, Clock, Home
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { createDbClient } from '@/lib/db-client';
@@ -23,6 +23,7 @@ import InventarioPage from '../inventario/page';
 import { getParentMapping, getBeds24RoomIdAndUnit, getDirectTotalForStay, getCapacityRules, computeOtaSplit, areBookingsInSameGroup, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
 import { CHANNEL_COLLECT_OTAS } from '@/lib/channels';
 import { ChannelPill } from '@/components/ui/ChannelPill';
+import { StatTile } from '@/components/ui/StatTile';
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, MAINTENANCE_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
@@ -5692,7 +5693,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
       <div className="flex items-center justify-between">
         <div className="space-y-1">
           <div className="flex items-center gap-3">
-            <h2 className="text-[22px] font-bold text-zinc-900 tracking-tight">Recepción</h2>
+            <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Recepción</h2>
             
             {/* Header Badge de Empleado Activo */}
             {activeEmployee ? (
@@ -5769,35 +5770,17 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
       {mainTab === 'recepcion' && (
         <div className="space-y-6">
 
-          {/* ── KPIs DE HOY (Replicado de Admin pero seguro) ────────────────── */}
+          {/* ── CIFRAS DEL DÍA ── */}
           <div className="grid grid-cols-3 gap-2">
-            <button 
+            <StatTile label="Llegan hoy" value={todasLlegadas.length} tone="blue" icon={<BedDouble size={13} />} onClick={() => setKpiModalType('llegan')} />
+            <StatTile label="Salen hoy" value={todasSalidas.length} tone="amber" icon={<Clock size={13} />} onClick={() => setKpiModalType('salen')} />
+            <StatTile
+              label="En casa"
+              value={reservas.filter(r => r.check_out > todayStr && r.checked_in && !isBlockReservation(r)).length}
+              tone="teal"
+              icon={<Home size={13} />}
               onClick={() => setKpiModalType('encasa')}
-              className="bg-white border border-zinc-200/80 rounded-2xl p-3 text-center shadow-sm cursor-pointer hover:bg-zinc-50/50 hover:border-zinc-300 active:scale-95 transition-all outline-none"
-            >
-              <p className="text-[20px] font-bold text-zinc-900">
-                {reservas.filter(r => r.check_out > todayStr && r.checked_in && !isBlockReservation(r)).length}
-              </p>
-              <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide">En casa</p>
-            </button>
-            <button 
-              onClick={() => setKpiModalType('llegan')}
-              className="bg-white border border-zinc-200/80 rounded-2xl p-3 text-center shadow-sm cursor-pointer hover:bg-zinc-50/50 hover:border-zinc-300 active:scale-95 transition-all outline-none"
-            >
-              <p className="text-[20px] font-bold text-emerald-600">
-                {todasLlegadas.length}
-              </p>
-              <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide">Llegan hoy</p>
-            </button>
-            <button 
-              onClick={() => setKpiModalType('salen')}
-              className="bg-white border border-zinc-200/80 rounded-2xl p-3 text-center shadow-sm cursor-pointer hover:bg-zinc-50/50 hover:border-zinc-300 active:scale-95 transition-all outline-none"
-            >
-              <p className="text-[20px] font-bold text-amber-500">
-                {todasSalidas.length}
-              </p>
-              <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide">Salen hoy</p>
-            </button>
+            />
           </div>
 
           {/* ── BOTONES DE ACCIÓN RÁPIDA ─────────────────────────────────── */}

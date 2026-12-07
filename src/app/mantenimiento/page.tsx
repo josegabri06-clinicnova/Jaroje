@@ -864,7 +864,7 @@ export default function MantenimientoPage() {
       {/* Header */}
       <div className="flex items-center justify-between mb-2">
         <div>
-          <h2 className="text-[22px] font-semibold text-zinc-900 tracking-tight">Mantenimiento</h2>
+          <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Mantenimiento</h2>
           <p className="text-[13px] font-medium text-zinc-500">Gestión de Tareas y Reportes</p>
         </div>
         <div className="flex gap-2">
@@ -899,83 +899,40 @@ export default function MantenimientoPage() {
 
       {viewMode === 'tasks' ? (
         <>
-          {/* KPIs Grid */}
+          {/* Columnas por estado (en el móvil hacen de pestañas) */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 select-none">
-        {/* NUEVOS */}
-        <div 
-          onClick={() => setFilterStatus('nuevo')}
-          className={`border rounded-2xl p-3.5 flex flex-col justify-between cursor-pointer active:scale-95 transition-all ${
-            filterStatus === 'nuevo' 
-              ? 'bg-purple-50/10 border-purple-600 ring-2 ring-purple-500/10 shadow-md' 
-              : 'bg-white border-zinc-200/85 shadow-sm hover:bg-zinc-50/50'
-          }`}
-        >
-          <span className="text-[20px] font-black text-purple-650 leading-none">
-            {tasks.filter(t => t.status === 'nuevo' && (!t.scheduled_date || t.scheduled_date <= hotelToday())).length}
-          </span>
-          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">Nuevos</p>
-        </div>
-
-        {/* PENDIENTES */}
-        <div 
-          onClick={() => setFilterStatus('pendiente')}
-          className={`border rounded-2xl p-3.5 flex flex-col justify-between cursor-pointer active:scale-95 transition-all ${
-            filterStatus === 'pendiente' 
-              ? 'bg-amber-50/10 border-amber-500 ring-2 ring-amber-500/10 shadow-md' 
-              : 'bg-white border-zinc-200/85 shadow-sm hover:bg-zinc-50/50'
-          }`}
-        >
-          <span className="text-[20px] font-black text-amber-500 leading-none">
-            {tasks.filter(t => t.status === 'pendiente' && (!t.scheduled_date || t.scheduled_date <= hotelToday())).length}
-          </span>
-          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">Pendientes</p>
-        </div>
-
-        {/* EN PROCESO */}
-        <div 
-          onClick={() => setFilterStatus('en_proceso')}
-          className={`border rounded-2xl p-3.5 flex flex-col justify-between cursor-pointer active:scale-95 transition-all ${
-            filterStatus === 'en_proceso' 
-              ? 'bg-blue-50/10 border-blue-500 ring-2 ring-blue-500/10 shadow-md' 
-              : 'bg-white border-zinc-200/85 shadow-sm hover:bg-zinc-50/50'
-          }`}
-        >
-          <span className="text-[20px] font-black text-blue-500 leading-none">
-            {tasks.filter(t => t.status === 'en_proceso' && (!t.scheduled_date || t.scheduled_date <= hotelToday())).length}
-          </span>
-          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">En Proceso</p>
-        </div>
-
-        {/* PROGRAMADOS */}
-        <div 
-          onClick={() => setFilterStatus('programado')}
-          className={`border rounded-2xl p-3.5 flex flex-col justify-between cursor-pointer active:scale-95 transition-all ${
-            filterStatus === 'programado' 
-              ? 'bg-indigo-50/10 border-indigo-500 ring-2 ring-indigo-500/10 shadow-md' 
-              : 'bg-white border-zinc-200/85 shadow-sm hover:bg-zinc-50/50'
-          }`}
-        >
-          <span className="text-[20px] font-black text-indigo-500 leading-none">
-            {tasks.filter(t => t.scheduled_date && t.scheduled_date > hotelToday() && t.status !== 'resuelta').length}
-          </span>
-          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">Programados</p>
-        </div>
-
-        {/* RESUELTAS */}
-        <div 
-          onClick={() => setFilterStatus('resuelta')}
-          className={`border rounded-2xl p-3.5 flex flex-col justify-between cursor-pointer active:scale-95 transition-all ${
-            filterStatus === 'resuelta' 
-              ? 'bg-emerald-50/10 border-emerald-600 ring-2 ring-emerald-500/10 shadow-md' 
-              : 'bg-white border-zinc-200/85 shadow-sm hover:bg-zinc-50/50'
-          }`}
-        >
-          <span className="text-[20px] font-black text-emerald-650 leading-none">
-            {resolvedTasks.length}
-          </span>
-          <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mt-1">Resueltas · {resolvedTodayCount} hoy</p>
-        </div>
-      </div>
+            {([
+              { id: 'nuevo', label: 'Nuevos', dot: 'bg-rose-500', hint: '',
+                count: tasks.filter(t => t.status === 'nuevo' && (!t.scheduled_date || t.scheduled_date <= hotelToday())).length },
+              { id: 'pendiente', label: 'Pendientes', dot: 'bg-amber-500', hint: '',
+                count: tasks.filter(t => t.status === 'pendiente' && (!t.scheduled_date || t.scheduled_date <= hotelToday())).length },
+              { id: 'en_proceso', label: 'En proceso', dot: 'bg-orange-500', hint: '',
+                count: tasks.filter(t => t.status === 'en_proceso' && (!t.scheduled_date || t.scheduled_date <= hotelToday())).length },
+              { id: 'programado', label: 'Programados', dot: 'bg-indigo-500', hint: '',
+                count: tasks.filter(t => t.scheduled_date && t.scheduled_date > hotelToday() && t.status !== 'resuelta').length },
+              { id: 'resuelta', label: 'Resueltas', dot: 'bg-emerald-500', hint: `${resolvedTodayCount} hoy`,
+                count: resolvedTasks.length },
+            ] as const).map(col => (
+              <button
+                key={col.id}
+                type="button"
+                onClick={() => setFilterStatus(col.id)}
+                aria-pressed={filterStatus === col.id}
+                className={`text-left border rounded-2xl p-3.5 flex flex-col cursor-pointer active:scale-95 transition-all ${
+                  filterStatus === col.id
+                    ? 'bg-white border-zinc-900 ring-2 ring-zinc-900/5 shadow-sm'
+                    : 'bg-zinc-50/80 border-zinc-200/70 hover:bg-white'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 text-[12px] font-bold text-zinc-700">
+                  <span className={`w-2 h-2 rounded-full ${col.dot}`} />
+                  {col.label}
+                </span>
+                <span className="text-[24px] font-extrabold text-zinc-900 leading-none mt-2 tabular-nums">{col.count}</span>
+                {col.hint && <span className="text-[11px] font-semibold text-emerald-600 mt-1">{col.hint}</span>}
+              </button>
+            ))}
+          </div>
 
       {/* Search and Filters Bar */}
       <div className="flex gap-2 items-center">
@@ -1024,11 +981,11 @@ export default function MantenimientoPage() {
       )}
 
       {/* List */}
-      <div className="bg-white border border-zinc-200/80 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex flex-col divide-y divide-zinc-100 overflow-hidden">
+      <div className="flex flex-col gap-2.5">
         {isLoading ? (
-          <div className="p-8 text-center"><div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin mx-auto" /></div>
+          <div className="bg-white border border-zinc-200/70 rounded-2xl p-8 text-center"><div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin mx-auto" /></div>
         ) : filteredTasks.length === 0 ? (
-          <div className="p-8 text-center text-zinc-400 text-[13px] font-medium">No hay tareas en este estado.</div>
+          <div className="bg-white border border-zinc-200/70 rounded-2xl p-8 text-center text-zinc-400 text-[13px] font-medium">No hay tareas en este estado.</div>
         ) : (
           filteredTasks.map(task => {
             const cfg = TYPE_CFG[task.type] || TYPE_CFG['otro'];
@@ -1043,7 +1000,9 @@ export default function MantenimientoPage() {
                     openDetailsModal(task);
                   }
                 }}
-                className="p-4 flex flex-col gap-3 hover:bg-zinc-50 transition-colors cursor-pointer group"
+                className={`bg-white border rounded-2xl p-4 flex flex-col gap-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:border-zinc-300 transition-colors cursor-pointer group ${
+                  task.status === 'resuelta' ? 'border-emerald-400 ring-2 ring-emerald-100' : 'border-zinc-200/70'
+                }`}
               >
                 <div className="flex gap-4">
                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${cfg.bg} ${cfg.text}`}>
@@ -1054,6 +1013,9 @@ export default function MantenimientoPage() {
                       <p className="text-[14px] font-bold text-zinc-900 leading-tight group-hover:text-zinc-600 transition-colors whitespace-pre-line">
                         {task.description}
                       </p>
+                      {task.status === 'resuelta' && (
+                        <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">✓ Resuelta</span>
+                      )}
                     </div>
                   </div>
                 </div>

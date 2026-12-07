@@ -8,6 +8,8 @@ import { Plus, Users, Send, CheckCircle2, AlertCircle, Download, Paperclip, Rece
 import Link from 'next/link';
 import { getRole } from '@/lib/auth';
 import { hotelToday } from '@/lib/hotel-date';
+import { Avatar } from '@/components/ui/Avatar';
+import { StatTile } from '@/components/ui/StatTile';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -826,12 +828,37 @@ export default function EquipoPage() {
     document.body.removeChild(link);
   };
 
+  // Departamento de un empleado por su nombre (lista sincronizada de Google Sheets); sin coincidencia, sin insignia
+  const normName = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const departmentOf = (employeeName: string): string | null => {
+    const target = normName(employeeName);
+    const emp = syncedEmployees.find((e: { full_name?: string }) => normName(e.full_name) === target);
+    return emp?.department ? String(emp.department) : null;
+  };
+  const DEPARTMENT_BADGE: Record<string, { label: string; className: string }> = {
+    recepcion: { label: 'Recepción', className: 'bg-blue-600 text-white' },
+    mantenimiento: { label: 'Mantenimiento', className: 'bg-rose-600 text-white' },
+    limpieza: { label: 'Limpieza', className: 'bg-orange-600 text-white' },
+  };
+  // Pagos agrupados por periodo (quincena), en el orden en que llegan (los más recientes primero)
+  const recordGroups = records.reduce<{ period: string; items: PayrollRecord[]; total: number }[]>((groups, r) => {
+    const period = r.period || 'Sin periodo';
+    const last = groups[groups.length - 1];
+    if (last && last.period === period) {
+      last.items.push(r);
+      last.total += Number(r.amount) || 0;
+    } else {
+      groups.push({ period, items: [r], total: Number(r.amount) || 0 });
+    }
+    return groups;
+  }, []);
+
   return (
     <div className="space-y-6 flex flex-col min-h-screen bg-[#fafafa] pb-24">
       {/* Header */}
       <div className="flex items-center justify-between mb-2">
         <div>
-          <h2 className="text-[22px] font-semibold text-zinc-900 tracking-tight">Equipo</h2>
+          <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Equipo</h2>
           <p className="text-[13px] font-medium text-zinc-500">Gestión de Nóminas</p>
         </div>
         <div className="flex gap-2">
@@ -850,21 +877,8 @@ export default function EquipoPage() {
         </div>
       </div>
 
-      {/* KPI Resumen */}
-      <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-            <Users size={20} strokeWidth={2.5} />
-          </div>
-          <div>
-            <p className="text-[12px] font-semibold text-zinc-550 uppercase tracking-widest">Total Pagado (Mes)</p>
-            <div className="flex items-baseline gap-1">
-              <span className="text-lg text-zinc-400 font-medium">MX$</span>
-              <p className="text-2xl font-bold tracking-tighter text-zinc-900">{totalMes.toLocaleString('es-MX')}</p>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Total del mes */}
+      <StatTile label="Total pagado (mes)" value={`$${totalMes.toLocaleString('es-MX')}`} tone="emerald" icon={<Users size={14} />} hint="Nóminas registradas este mes" />
 
       {/* Sincronización con Google Sheets Card */}
       <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] space-y-4">
@@ -933,122 +947,139 @@ export default function EquipoPage() {
         )}
       </div>
 
-      {/* Historial de Pagos */}
-      <div className="pt-2">
-        <h3 className="text-[12px] font-bold text-zinc-400 uppercase tracking-widest mb-3">Historial de Pagos</h3>
-        <div className="bg-white border border-zinc-200/80 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex flex-col divide-y divide-zinc-100 overflow-hidden">
-          {isLoading ? (
-            <div className="p-8 text-center"><div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin mx-auto" /></div>
-          ) : records.length === 0 ? (
-            <div className="p-8 text-center text-zinc-400 text-[13px] font-medium">No hay nóminas registradas.</div>
-          ) : (
-            records.map(record => (
-              <div key={record.id} className="p-4 hover:bg-zinc-50 transition-colors">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex flex-col">
-                    <span className="text-[15px] font-bold text-zinc-900">{record.employee_name}</span>
-                    <span className="text-[12px] font-medium text-zinc-500">{record.period}</span>
-                  </div>
-                  <div className="flex flex-col items-end">
-                    <span className="text-[16px] font-bold text-zinc-900">MX${record.amount.toLocaleString('es-MX')}</span>
-                    <span className="text-[11px] font-bold uppercase px-2 py-0.5 mt-1 rounded bg-zinc-100 text-zinc-500">
-                      {record.type}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 mt-2 pt-2 border-t border-zinc-100/50 flex-wrap">
-                  {/* Badge de Estado: Aviso Principal */}
-                  {record.whatsapp_sent ? (
-                    <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
-                      <CheckCircle2 size={12} /> Aviso Enviado
-                    </span>
-                  ) : (
-                    <div className="flex items-center gap-1">
-                      <span className="flex items-center gap-1 text-[11px] font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md">
-                        <AlertCircle size={12} /> Sin notificar
-                      </span>
-                      <button
-                        onClick={() => handleRetryWhatsapp(record)}
-                        disabled={retryingId === record.id}
-                        className="text-[11px] font-bold text-amber-700 bg-amber-100 hover:bg-amber-200 disabled:opacity-50 px-2 py-1 rounded-md transition-colors cursor-pointer flex items-center gap-1"
-                      >
-                        {retryingId === record.id ? (
-                          <div className="w-3 h-3 border-2 border-amber-700 border-t-transparent rounded-full animate-spin" />
-                        ) : (
-                          <Send size={10} />
-                        )}
-                        Reintentar
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Badge de Estado: Comprobante Detallado */}
-                  {record.notes && record.comprobante_sent && (
-                    <span className="flex items-center gap-1 text-[11px] font-medium text-teal-600 bg-teal-50 px-2 py-0.5 rounded-md">
-                      <CheckCircle2 size={12} /> Comprobante Enviado
-                    </span>
-                  )}
-
-                  {record.document_url && (
-                    <a href={record.document_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[11px] font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-md transition-colors ml-1">
-                      <Paperclip size={12} /> Ver adjunto
-                    </a>
-                  )}
-
-                   {record.notes && (
-                    <>
-                      <button 
-                        onClick={() => setSelectedRecordForDetails(record)}
-                        className="flex items-center gap-1 text-[11px] font-bold text-zinc-700 bg-zinc-100 hover:bg-zinc-200 px-2.5 py-1 rounded-md transition-colors cursor-pointer"
-                      >
-                        <Receipt size={12} /> Ver Desglose
-                      </button>
-                      
-                      {record.comprobante_sent ? (
-                        <button 
-                          onClick={() => handleSendVerticalBreakdown(record)}
-                          disabled={sendingDetailId === record.id}
-                          className="flex items-center gap-1 text-[11px] font-bold text-zinc-650 bg-zinc-50 hover:bg-zinc-100 disabled:opacity-50 px-2.5 py-1 rounded-md transition-colors cursor-pointer border border-zinc-200/60"
-                          title="Reenviar comprobante de asistencia y nómina por WhatsApp"
-                        >
-                          {sendingDetailId === record.id ? (
-                            <div className="w-3 h-3 border-2 border-zinc-600 border-t-transparent rounded-full animate-spin" />
-                          ) : (
-                            <MessageSquare size={12} />
-                          )}
-                          Reenviar Comprobante
-                        </button>
-                      ) : (
-                        <button 
-                          onClick={() => handleSendVerticalBreakdown(record)}
-                          disabled={sendingDetailId === record.id}
-                          className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-2.5 py-1 rounded-md transition-colors cursor-pointer border border-emerald-100/50"
-                          title="Enviar comprobante de asistencia y nómina por WhatsApp"
-                        >
-                          {sendingDetailId === record.id ? (
-                            <div className="w-3 h-3 border-2 border-emerald-700 border-t-transparent rounded-full animate-spin" />
-                          ) : (
-                            <MessageSquare size={12} />
-                          )}
-                          Enviar Comprobante
-                        </button>
-                      )}
-                    </>
-                  )}
-                  <button 
-                    onClick={() => handleDeleteRecord(record.id, record.employee_name, record.amount, record.period)}
-                    className="flex items-center gap-1 text-[11px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-md transition-colors cursor-pointer ml-1 border border-rose-100/50"
-                    title="Eliminar Nómina"
-                  >
-                    <Trash2 size={12} />
-                    <span>Eliminar</span>
-                  </button>
-                  <span className="text-[11px] text-zinc-400 ml-auto">{format(new Date(record.created_at), 'd MMM', { locale: es })}</span>
-                </div>
+      {/* Historial de Pagos, por quincena */}
+      <div className="pt-2 space-y-4">
+        <h3 className="text-[15px] font-bold text-zinc-900">Historial de pagos</h3>
+        {isLoading ? (
+          <div className="bg-white border border-zinc-200/70 rounded-2xl p-8 text-center"><div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin mx-auto" /></div>
+        ) : records.length === 0 ? (
+          <div className="bg-white border border-zinc-200/70 rounded-2xl p-8 text-center text-zinc-400 text-[13px] font-medium">No hay nóminas registradas.</div>
+        ) : (
+          recordGroups.map((group, gi) => (
+            <div key={`${group.period}-${gi}`} className="bg-white border border-zinc-200/70 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+              <div className="px-4 pt-4 pb-1">
+                <h4 className="text-[17px] font-extrabold tracking-tight text-zinc-900">Nómina · {group.period}</h4>
               </div>
-            ))
-          )}
-        </div>
+              <div className="divide-y divide-zinc-100">
+                {group.items.map(record => {
+                  const dept = departmentOf(record.employee_name);
+                  const badge = dept ? DEPARTMENT_BADGE[dept] : null;
+                  return (
+                    <div key={record.id} className="px-4 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={record.employee_name} size={40} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[15px] font-bold text-zinc-900 truncate">{record.employee_name}</p>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            {badge && <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${badge.className}`}>{badge.label}</span>}
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-500">{record.type}</span>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-[10.5px] font-medium text-zinc-400">Neto a depositar</p>
+                          <p className="text-[18px] font-extrabold text-zinc-900 tabular-nums">${record.amount.toLocaleString('es-MX')}</p>
+                        </div>
+                      </div>
+                    <div className="flex items-center gap-2 mt-2 pt-2 border-t border-zinc-100/50 flex-wrap">
+                      {/* Badge de Estado: Aviso Principal */}
+                      {record.whatsapp_sent ? (
+                        <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
+                          <CheckCircle2 size={12} /> Aviso Enviado
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <span className="flex items-center gap-1 text-[11px] font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md">
+                            <AlertCircle size={12} /> Sin notificar
+                          </span>
+                          <button
+                            onClick={() => handleRetryWhatsapp(record)}
+                            disabled={retryingId === record.id}
+                            className="text-[11px] font-bold text-amber-700 bg-amber-100 hover:bg-amber-200 disabled:opacity-50 px-2 py-1 rounded-md transition-colors cursor-pointer flex items-center gap-1"
+                          >
+                            {retryingId === record.id ? (
+                              <div className="w-3 h-3 border-2 border-amber-700 border-t-transparent rounded-full animate-spin" />
+                            ) : (
+                              <Send size={10} />
+                            )}
+                            Reintentar
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Badge de Estado: Comprobante Detallado */}
+                      {record.notes && record.comprobante_sent && (
+                        <span className="flex items-center gap-1 text-[11px] font-medium text-teal-600 bg-teal-50 px-2 py-0.5 rounded-md">
+                          <CheckCircle2 size={12} /> Comprobante Enviado
+                        </span>
+                      )}
+
+                      {record.document_url && (
+                        <a href={record.document_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[11px] font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-md transition-colors ml-1">
+                          <Paperclip size={12} /> Ver adjunto
+                        </a>
+                      )}
+
+                       {record.notes && (
+                        <>
+                          <button 
+                            onClick={() => setSelectedRecordForDetails(record)}
+                            className="flex items-center gap-1 text-[11px] font-bold text-zinc-700 bg-zinc-100 hover:bg-zinc-200 px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+                          >
+                            <Receipt size={12} /> Ver Desglose
+                          </button>
+                      
+                          {record.comprobante_sent ? (
+                            <button 
+                              onClick={() => handleSendVerticalBreakdown(record)}
+                              disabled={sendingDetailId === record.id}
+                              className="flex items-center gap-1 text-[11px] font-bold text-zinc-650 bg-zinc-50 hover:bg-zinc-100 disabled:opacity-50 px-2.5 py-1 rounded-md transition-colors cursor-pointer border border-zinc-200/60"
+                              title="Reenviar comprobante de asistencia y nómina por WhatsApp"
+                            >
+                              {sendingDetailId === record.id ? (
+                                <div className="w-3 h-3 border-2 border-zinc-600 border-t-transparent rounded-full animate-spin" />
+                              ) : (
+                                <MessageSquare size={12} />
+                              )}
+                              Reenviar Comprobante
+                            </button>
+                          ) : (
+                            <button 
+                              onClick={() => handleSendVerticalBreakdown(record)}
+                              disabled={sendingDetailId === record.id}
+                              className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-2.5 py-1 rounded-md transition-colors cursor-pointer border border-emerald-100/50"
+                              title="Enviar comprobante de asistencia y nómina por WhatsApp"
+                            >
+                              {sendingDetailId === record.id ? (
+                                <div className="w-3 h-3 border-2 border-emerald-700 border-t-transparent rounded-full animate-spin" />
+                              ) : (
+                                <MessageSquare size={12} />
+                              )}
+                              Enviar Comprobante
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <button 
+                        onClick={() => handleDeleteRecord(record.id, record.employee_name, record.amount, record.period)}
+                        className="flex items-center gap-1 text-[11px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-md transition-colors cursor-pointer ml-1 border border-rose-100/50"
+                        title="Eliminar Nómina"
+                      >
+                        <Trash2 size={12} />
+                        <span>Eliminar</span>
+                      </button>
+                      <span className="text-[11px] text-zinc-400 ml-auto">{format(new Date(record.created_at), 'd MMM', { locale: es })}</span>
+                    </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between px-4 py-3.5 border-t border-zinc-100">
+                <span className="text-[14px] font-bold text-zinc-900">Total a depositar</span>
+                <span className="text-[20px] font-extrabold text-emerald-600 tabular-nums">${group.total.toLocaleString('es-MX')} MXN</span>
+              </div>
+            </div>
+          ))
+        )}
       </div>
 
       {/* Modal Registrar Pago */}

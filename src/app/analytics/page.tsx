@@ -1,26 +1,11 @@
 "use client";
 
 import { useEffect, useState, useMemo } from 'react';
-import { 
-  TrendingUp, 
-  TrendingDown, 
-  BarChart3, 
-  DollarSign, 
-  RefreshCw, 
-  Moon, 
-  AlertCircle, 
-  Download, 
-  Copy, 
-  Check, 
-  Calendar, 
-  User, 
-  Briefcase,
-  Layers,
-  ChevronDown,
-  Info,
-  ShieldCheck,
-  Percent
+import {
+  TrendingUp, TrendingDown, BarChart3, DollarSign, RefreshCw, Moon, AlertCircle, Download, Copy, Check, Calendar, User, Briefcase, Layers, ChevronDown, Info, ShieldCheck, Percent, Clock
 } from 'lucide-react';
+import { StatTile } from '@/components/ui/StatTile';
+import { CHANNEL_HEX, channelKey } from '@/lib/channels';
 import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, isBeds24Room, isBlock, isOperatingExpense, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
 import { hotelToday } from '@/lib/hotel-date';
 
@@ -103,7 +88,7 @@ function DoubleBarChart({
   }, [maxVal, minVal, range, isPercentage]);
 
   return (
-    <div className="bg-white border border-zinc-200/80 rounded-[32px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-6 flex flex-col">
+    <div className="bg-white border border-zinc-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] space-y-6 flex flex-col">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
         <div>
           <h3 className="text-[15px] font-black text-zinc-950 tracking-tight uppercase">{title}</h3>
@@ -845,7 +830,7 @@ export default function AnalyticsPage() {
         netRevenue: Math.round(d.netRevenue),
         bookingsCount: d.bookingsCount,
         pct: totalN > 0 ? Math.round((d.nights / totalN) * 100) : 0,
-        color: name.includes('Airbnb') ? '#FF5A5F' : name.includes('Booking') ? '#003580' : name.includes('Expedia') ? '#FFC000' : name.includes('WhatsApp') ? '#25D366' : '#111827'
+        color: CHANNEL_HEX[channelKey(name)]
       }))
       .sort((a, b) => b.grossRevenue - a.grossRevenue);
 
@@ -865,7 +850,7 @@ export default function AnalyticsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-[22px] font-black text-zinc-950 tracking-tight uppercase">Analytics & Reportes</h2>
+            <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Analytics</h2>
             <span className="bg-blue-50 text-blue-700 border border-blue-200/80 px-2 py-0.5 rounded-full text-[10px] font-black tracking-wider uppercase">
               Beds24 BI
             </span>
@@ -968,7 +953,7 @@ export default function AnalyticsPage() {
         <div className="space-y-6 animate-in fade-in duration-300">
           
           {/* Selector de Rango de Fechas & Presets */}
-          <div className="bg-white border border-zinc-200/80 p-5 rounded-[28px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col gap-4 select-none">
+          <div className="bg-white border border-zinc-200/80 p-5 rounded-[28px] shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col gap-4 select-none">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-zinc-50 rounded-xl border border-zinc-200 flex items-center justify-center text-zinc-700">
@@ -1064,12 +1049,7 @@ export default function AnalyticsPage() {
               <div className="flex items-center gap-2 flex-wrap">
                 {availableChannels.map(ch => {
                   const isSelected = selectedChannel.toLowerCase() === ch.toLowerCase();
-                  let colorBadge = '#18181b';
-                  if (ch === 'Airbnb') colorBadge = '#FF5A5F';
-                  else if (ch === 'Booking.com') colorBadge = '#003580';
-                  else if (ch === 'Expedia') colorBadge = '#EAA000';
-                  else if (ch === 'WhatsApp') colorBadge = '#25D366';
-                  else if (ch === 'Google') colorBadge = '#4285F4';
+                  const colorBadge = CHANNEL_HEX[channelKey(ch)];
 
                   return (
                     <button
@@ -1097,11 +1077,19 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
+          {/* Resumen: las 4 cifras clave del periodo */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+            <StatTile label="ADR" value={isLoading ? '…' : `$${hotelMetrics.adr.toLocaleString('es-MX')}`} tone="blue" icon={<DollarSign size={13} />} hint="Tarifa media por noche" />
+            <StatTile label="RevPAR" value={isLoading ? '…' : `$${hotelMetrics.revpar.toLocaleString('es-MX')}`} tone="violet" icon={<BarChart3 size={13} />} hint="Ingreso por hab. disponible" />
+            <StatTile label="Ocupación" value={isLoading ? '…' : `${ocupacionPeriodo}%`} tone="teal" icon={<Moon size={13} />} hint={`${nochesOcupadas} noches`} />
+            <StatTile label="Estancia media" value={isLoading ? '…' : <>{hotelMetrics.alos} <span className="text-[14px] font-bold">noches</span></>} tone="amber" icon={<Clock size={13} />} hint={`Cancelación ${hotelMetrics.cancellationRate}%`} />
+          </div>
+
           {/* Tarjetas Principales de Cantidades */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             
             {/* 1. UTILIDAD NETA OPERATIVA */}
-            <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-indigo-850 text-white p-6 rounded-[32px] shadow-[0_6px_20px_rgba(55,48,163,0.1)] flex flex-col justify-between relative overflow-hidden group min-h-[160px]">
+            <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-indigo-850 text-white p-6 rounded-2xl shadow-[0_6px_20px_rgba(55,48,163,0.1)] flex flex-col justify-between relative overflow-hidden group min-h-[160px]">
               <div className="absolute right-0 top-0 translate-x-4 -translate-y-4 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl pointer-events-none" />
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-indigo-200">
@@ -1128,7 +1116,7 @@ export default function AnalyticsPage() {
             </div>
 
             {/* 2. INGRESOS DEVENGADOS (ESTANCIA BEDS24) */}
-            <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col justify-between min-h-[160px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
+            <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">
                   {selectedChannel !== 'all' ? `Ingresos (${selectedChannel})` : 'Ingresos Devengados (Beds24)'}
@@ -1137,7 +1125,7 @@ export default function AnalyticsPage() {
               </div>
               <div>
                 {isLoading ? <Skeleton /> : (
-                  <p className="text-3xl font-black text-zinc-950 tracking-tight">
+                  <p className="text-[26px] font-extrabold text-zinc-900 tracking-tight tabular-nums">
                     MX${Math.round(ingresosDevengados).toLocaleString('es-MX')}
                   </p>
                 )}
@@ -1150,7 +1138,7 @@ export default function AnalyticsPage() {
             </div>
 
             {/* 3. COMISIONES OTA DEDUCIDAS */}
-            <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col justify-between min-h-[160px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
+            <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">
                   {selectedChannel !== 'all' ? `Comisión (${selectedChannel})` : 'Comisiones Canales (OTA)'}
@@ -1159,7 +1147,7 @@ export default function AnalyticsPage() {
               </div>
               <div>
                 {isLoading ? <Skeleton /> : (
-                  <p className="text-3xl font-black text-zinc-950 tracking-tight">
+                  <p className="text-[26px] font-extrabold text-zinc-900 tracking-tight tabular-nums">
                     MX${Math.round(comisionesOTAPeriodo).toLocaleString('es-MX')}
                   </p>
                 )}
@@ -1175,14 +1163,14 @@ export default function AnalyticsPage() {
             </div>
 
             {/* 4. EGRESOS JAROJE (OPERATIVOS) */}
-            <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col justify-between min-h-[160px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
+            <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Egresos Operativos Jaroje</span>
                 <Briefcase size={16} className="text-rose-500" />
               </div>
               <div>
                 {isLoading ? <Skeleton /> : (
-                  <p className="text-3xl font-black text-zinc-950 tracking-tight">
+                  <p className="text-[26px] font-extrabold text-zinc-900 tracking-tight tabular-nums">
                     MX${Math.round(egresosJarojePeriodo).toLocaleString('es-MX')}
                   </p>
                 )}
@@ -1191,14 +1179,14 @@ export default function AnalyticsPage() {
             </div>
 
             {/* 5. EGRESOS PERSONALES */}
-            <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col justify-between min-h-[160px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
+            <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Egresos Personales</span>
                 <User size={16} className="text-purple-500" />
               </div>
               <div>
                 {isLoading ? <Skeleton /> : (
-                  <p className="text-3xl font-black text-zinc-950 tracking-tight">
+                  <p className="text-[26px] font-extrabold text-zinc-900 tracking-tight tabular-nums">
                     MX${Math.round(egresosPersonalesPeriodo).toLocaleString('es-MX')}
                   </p>
                 )}
@@ -1207,7 +1195,7 @@ export default function AnalyticsPage() {
             </div>
 
             {/* 6. OCUPACIÓN HOTELERA */}
-            <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col justify-between min-h-[160px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
+            <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Porcentaje Ocupación</span>
                 <span className="text-[11px] font-bold text-zinc-500 flex items-center gap-1">
@@ -1216,7 +1204,7 @@ export default function AnalyticsPage() {
               </div>
               <div>
                 {isLoading ? <Skeleton /> : (
-                  <p className="text-3xl font-black text-zinc-950 tracking-tight">
+                  <p className="text-[26px] font-extrabold text-zinc-900 tracking-tight tabular-nums">
                     {ocupacionPeriodo}%
                   </p>
                 )}
@@ -1228,14 +1216,14 @@ export default function AnalyticsPage() {
             </div>
 
             {/* 7. ADR (TARIFA PROMEDIO DIARIA) */}
-            <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col justify-between min-h-[160px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
+            <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">ADR (Tarifa Promedio)</span>
                 <DollarSign size={16} className="text-zinc-600" />
               </div>
               <div>
                 {isLoading ? <Skeleton /> : (
-                  <p className="text-3xl font-black text-zinc-950 tracking-tight">
+                  <p className="text-[26px] font-extrabold text-zinc-900 tracking-tight tabular-nums">
                     MX${hotelMetrics.adr.toLocaleString('es-MX')}
                   </p>
                 )}
@@ -1244,14 +1232,14 @@ export default function AnalyticsPage() {
             </div>
 
             {/* 8. RevPAR (REVENUE POR HABITACIÓN DISPONIBLE) */}
-            <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col justify-between min-h-[160px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
+            <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">RevPAR (Hab. Disponible)</span>
                 <BarChart3 size={16} className="text-zinc-600" />
               </div>
               <div>
                 {isLoading ? <Skeleton /> : (
-                  <p className="text-3xl font-black text-zinc-950 tracking-tight">
+                  <p className="text-[26px] font-extrabold text-zinc-900 tracking-tight tabular-nums">
                     MX${hotelMetrics.revpar.toLocaleString('es-MX')}
                   </p>
                 )}
@@ -1260,7 +1248,7 @@ export default function AnalyticsPage() {
             </div>
 
             {/* 9. ESTANCIA PROMEDIO (ALOS) & CANCELACIONES */}
-            <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col justify-between min-h-[160px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
+            <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Estancia Media (ALOS)</span>
                 <span className="text-[10px] font-bold text-rose-500 flex items-center gap-1">
@@ -1269,7 +1257,7 @@ export default function AnalyticsPage() {
               </div>
               <div>
                 {isLoading ? <Skeleton /> : (
-                  <p className="text-3xl font-black text-zinc-950 tracking-tight">
+                  <p className="text-[26px] font-extrabold text-zinc-900 tracking-tight tabular-nums">
                     {hotelMetrics.alos} <span className="text-lg font-bold text-zinc-400">noches</span>
                   </p>
                 )}
@@ -1283,7 +1271,7 @@ export default function AnalyticsPage() {
 
           {/* Desglose por Canal de Venta (Beds24 Reports) */}
           {channelData.length > 0 ? (
-            <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
+            <div className="bg-white border border-zinc-200/80 p-6 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
               <div className="flex items-center justify-between mb-5 select-none">
                 <div>
                   <h3 className="text-[14px] font-extrabold text-zinc-950 uppercase tracking-wider">Desglose por Canal de Venta (Beds24)</h3>
@@ -1333,7 +1321,7 @@ export default function AnalyticsPage() {
           )}
 
           {/* Rendimiento por Habitación Física (BI Hotelero) */}
-          <div className="bg-white border border-zinc-200/80 p-6 rounded-[32px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-6">
+          <div className="bg-white border border-zinc-200/80 p-6 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
               <div>
                 <h3 className="text-[14px] font-extrabold text-zinc-950 uppercase tracking-wider">Rendimiento por Habitación</h3>
@@ -1507,8 +1495,8 @@ export default function AnalyticsPage() {
 
           {isLoading ? (
             <div className="space-y-4">
-              <div className="bg-white border border-zinc-200/80 p-8 rounded-[32px] h-60 animate-pulse" />
-              <div className="bg-white border border-zinc-200/80 p-8 rounded-[32px] h-60 animate-pulse" />
+              <div className="bg-white border border-zinc-200/80 p-8 rounded-2xl h-60 animate-pulse" />
+              <div className="bg-white border border-zinc-200/80 p-8 rounded-2xl h-60 animate-pulse" />
             </div>
           ) : (
             <div className="space-y-6">
@@ -1585,7 +1573,7 @@ export default function AnalyticsPage() {
       )}
 
       {/* ────────────────── PANEL DE EXPORTACIÓN & POWER QUERY ─────────────── */}
-      <div className="bg-zinc-900 rounded-[32px] p-6 space-y-4 shadow-[0_4px_16px_rgba(0,0,0,0.06)] select-none">
+      <div className="bg-zinc-900 rounded-2xl p-6 space-y-4 shadow-[0_4px_16px_rgba(0,0,0,0.06)] select-none">
         <div className="flex items-start justify-between">
           <div>
             <p className="text-[13px] font-bold text-white uppercase tracking-wider">Exportación & Power Query</p>
