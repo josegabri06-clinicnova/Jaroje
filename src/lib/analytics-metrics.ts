@@ -74,6 +74,58 @@ export function airbnbRetainedTaxes(channel: unknown, price: number, commission:
 }
 
 /**
+ * Extrae la suma de las tarifas diarias ("YYYY-MM-DD ... MXN 1234.56") del detalle de tarifa de Beds24
+ * para detectar si el `price` almacenado ya incluye impuestos (16% IVA + 3% ISH = 19%).
+ */
+function sumDailyRatesMxn(rateDescription: unknown): number {
+  const desc = String(rateDescription || '');
+  if (!desc) return 0;
+  let sum = 0;
+  for (const match of desc.matchAll(/^\d{4}-\d{2}-\d{2}\b[^\n]*?\bMXN\s+([\d,]+(?:\.\d+)?)/gim)) {
+    const val = Number(match[1].replace(/,/g, ''));
+    if (Number.isFinite(val)) sum += val;
+  }
+  return sum;
+}
+
+const OTA_COMMISSION_IVA = 1.16;
+
+/**
+ * Comisión real facturada o deducida por la OTA en MXN:
+ * - Booking.com y Expedia en México cobran 16% de IVA sobre su comisión y cargo por servicio de pagos,
+ *   mientras que Beds24 entrega la cifra antes de IVA.
+ * - Si una reserva histórica de Booking.com llegó de Beds24 sin comisión (0), la reconstruye según su
+ *   tarifa base (18% comisión + 3.1% servicio de pagos sobre el total con 19% impuestos) y añade el 16% de IVA.
+ */
+export function effectiveOtaCommission(
+  channel: unknown,
+  price: number,
+  rawCommission: number,
+  rateDescription: unknown
+): number {
+  const ch = String(channel || '').toLowerCase();
+  const comm = Number(rawCommission || 0);
+
+  if (ch.includes('booking')) {
+    let baseComm = comm;
+    if (baseComm <= 0 && price > 0) {
+      const rateSum = sumDailyRatesMxn(rateDescription);
+      const priceIncludesTax = rateSum > 0 && Math.abs(price / rateSum - 1.19) < 0.03;
+      const baseRate = priceIncludesTax ? price / 1.19 : price;
+      const guestTotal = priceIncludesTax ? price : price * 1.19;
+      baseComm = Math.round((baseRate * 0.18 + guestTotal * 0.031) * 100) / 100;
+    }
+    return baseComm > 0 ? Math.round(baseComm * OTA_COMMISSION_IVA * 100) / 100 : 0;
+  }
+
+  if (ch.includes('expedia')) {
+    return comm > 0 ? Math.round(comm * OTA_COMMISSION_IVA * 100) / 100 : 0;
+  }
+
+  return Math.max(0, Math.round(comm * 100) / 100);
+}
+
+/**
  * Gasto operativo del hotel: ni retiros personales ni traspasos. Un traspaso mueve dinero entre cuentas propias
  * (Finanzas lo apunta como "gasto" en la cuenta de origen e "ingreso" en la de destino), así que no se ha gastado nada.
  */

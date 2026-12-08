@@ -821,9 +821,10 @@ export function computeOtaSplit(
     } else if (isBooking) {
       // Booking.com en México: Tarifa base sin impuestos (16% IVA + 3% ISH = 19%)
       const roomRate = Number((totalAmount / 1.19).toFixed(2));
-      const bookingBaseComm = Number((roomRate * 0.18).toFixed(2));
-      const cardProcessing = Number((totalAmount * 0.031).toFixed(2));
-      commission = Number((bookingBaseComm + cardProcessing).toFixed(2));
+      const bookingBaseComm = roomRate * 0.18;
+      const cardProcessing = totalAmount * 0.031;
+      // +16% IVA sobre comisión y cargo por servicio de pagos (según factura mensual de Booking.com B.V.)
+      commission = Number(((bookingBaseComm + cardProcessing) * 1.16).toFixed(2));
       taxesRetained = Number((totalAmount - roomRate).toFixed(2));
       netRevenue = Number((roomRate - commission).toFixed(2));
     } else {

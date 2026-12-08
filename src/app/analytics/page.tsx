@@ -1153,8 +1153,8 @@ export default function AnalyticsPage() {
                 )}
                 <p className="text-[10px] text-zinc-400 font-bold mt-2">
                   {selectedChannel !== 'all'
-                    ? `Comisión de ${selectedChannel} según Beds24`
-                    : 'Comisiones según Beds24'}
+                    ? `Comisión de ${selectedChannel} (incl. 16% IVA en Booking/Expedia)`
+                    : 'Incluye 16% IVA en Booking.com y Expedia según facturación'}
                 </p>
                 <p className="text-[11px] text-rose-500 font-bold mt-1">
                   + Impuestos retenidos: MX${Math.round(retenidosPeriodo).toLocaleString('es-MX')}

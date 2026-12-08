@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { airbnbRetainedTaxes } from '@/lib/analytics-metrics';
+import { airbnbRetainedTaxes, effectiveOtaCommission } from '@/lib/analytics-metrics';
 import { getUnitName } from '@/lib/beds24';
 
 export const dynamic = 'force-dynamic';
@@ -60,15 +60,16 @@ export async function GET(req: Request) {
         ? Math.max(1, Math.round((departureDate.getTime() - arrivalDate.getTime()) / (1000 * 60 * 60 * 24)))
         : 1;
 
-      // Comisión y descripción de la tarifa tal como llegan de Beds24. Si no trae comisión, es 0: no se estima
       const beds24Info = Array.isArray(b.invoice_items) ? b.invoice_items.find((it: any) => it.metaType === 'beds24_commission_info') : null;
-      const commissionVal = Number(b.commission || beds24Info?.commission || 0);
+      const rawCommission = Number(b.commission || beds24Info?.commission || 0);
       // Las que el personal metió a mano con "PAGADO A…/PAGADO B…" en el nombre son reservas directas en Beds24; la app las trata como
       // Airbnb/Booking solo para los cobros. Aquí se muestra el canal real de Beds24 para que las noches por canal coincidan con sus informes.
       const guestNameUpper = String(b.guest_name || '').toUpperCase();
       const isManualOtaEntry = guestNameUpper.includes('PAGADO A') || guestNameUpper.includes('PAGADO B');
       const channel = isManualOtaEntry ? 'Directo' : (b.channel || 'Directo');
       const price = Number(b.price || b.price_estimate || 0);
+      const rateDesc = beds24Info?.rateDescription || b.rate_description || '';
+      const commissionVal = effectiveOtaCommission(channel, price, rawCommission, rateDesc);
 
       return {
         id: String(b.id),

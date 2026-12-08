@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { areBookingsInSameGroup, computeOtaSplit, extractGroupRoomsFromNotes, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
+import { effectiveOtaCommission } from '@/lib/analytics-metrics';
 
 const split = (total: number, channel: string, deposit = 0) => computeOtaSplit(total, channel, 'Habitación 101', '2026-12-10', '2026-12-12', [], 2, 0, deposit);
 
 describe('reparto de una reserva de plataforma (computeOtaSplit)', () => {
-  it('Booking.com: separa IVA+ISH (19%), comisión del 18% sobre la tarifa y 3,1% de tarjeta', () => {
+  it('Booking.com: separa IVA+ISH (19%), comisión 18% + 3,1% tarjeta + 16% IVA sobre comisión', () => {
     const r = split(1190, 'Booking.com');
     expect(r.isOTA).toBe(true);
     expect(r.channelLabel).toBe('Booking.com');
     expect(r.taxesRetained).toBe(190);      // 1190 - 1000
-    expect(r.commission).toBe(216.89);      // 180 (18% de 1000) + 36.89 (3,1% de 1190)
-    expect(r.netRevenue).toBe(783.11);      // 1000 - 216.89
+    expect(r.commission).toBe(251.59);      // (180 + 36.89) * 1.16 (incluye 16% IVA de factura)
+    expect(r.netRevenue).toBe(748.41);      // 1000 - 251.59
   });
 
   it('Booking.com: lo retenido + la comisión + el neto siempre suman el total (a un centavo)', () => {
@@ -136,5 +137,31 @@ describe('teléfonos falsos de las plataformas (isDummyOrInvalidPhone)', () => {
   it('un número mexicano normal es válido', () => {
     expect(isDummyOrInvalidPhone('+52 951 123 4567')).toBe(false);
     expect(isDummyOrInvalidPhone('529581168698')).toBe(false);
+  });
+});
+
+describe('comisiones de Analytics frente a facturas mensuales (effectiveOtaCommission)', () => {
+  it('Expedia: añade el 16% IVA sobre la comisión reportada por Beds24 (factura Nov 2026: 96.37 → 111.79)', () => {
+    expect(effectiveOtaCommission('Expedia', 777.37, 96.37, '2026-11-15 Per Day Rate MXN 642.46')).toBe(111.79);
+  });
+
+  it('Booking.com con comisión de Beds24: aplica el 16% IVA facturado por Booking.com B.V.', () => {
+    expect(effectiveOtaCommission('Booking.com', 3888.01, 708.63, '2026-11-06 (11890659 Standard Rate) MXN 3267.23 genius')).toBe(822.01);
+  });
+
+  it('Booking.com histórica sin comisión en Beds24 (ej. Ricardo Reyes): reconstruye 18% + 3.1% pago + 16% IVA', () => {
+    // Tarifa neta base 1440 sin 19% en price → 1440 * 0.18 + (1440 * 1.19) * 0.031 = 312.32; * 1.16 = 362.29
+    expect(effectiveOtaCommission('Booking.com', 1440, 0, '2026-11-28 Rate (11890659) MXN 1440')).toBe(362.29);
+    expect(effectiveOtaCommission('Booking.com', 2880, 0, '2026-11-28 Rate (11890659) MXN 2880')).toBe(724.58);
+  });
+
+  it('Booking.com histórica pero cuyo price sí incluye 19%: no vuelve a multiplicar por 1.19', () => {
+    // Base 1000 con price 1190 → (180 + 36.89) * 1.16 = 251.59
+    expect(effectiveOtaCommission('Booking.com', 1190, 0, '2026-11-28 Rate (11890659) MXN 1000')).toBe(251.59);
+  });
+
+  it('Airbnb y Directo mantienen su comisión intacta sin reajuste de Booking/Expedia', () => {
+    expect(effectiveOtaCommission('Airbnb', 3907.09, 599.3, '')).toBe(599.3);
+    expect(effectiveOtaCommission('Directo', 1600, 0, '')).toBe(0);
   });
 });
