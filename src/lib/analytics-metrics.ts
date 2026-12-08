@@ -77,7 +77,7 @@ export function airbnbRetainedTaxes(channel: unknown, price: number, commission:
  * Extrae la suma de las tarifas diarias ("YYYY-MM-DD ... MXN 1234.56") del detalle de tarifa de Beds24
  * para detectar si el `price` almacenado ya incluye impuestos (16% IVA + 3% ISH = 19%).
  */
-function sumDailyRatesMxn(rateDescription: unknown): number {
+export function sumDailyRatesMxn(rateDescription: unknown): number {
   const desc = String(rateDescription || '');
   if (!desc) return 0;
   let sum = 0;

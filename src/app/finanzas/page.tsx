@@ -15,6 +15,7 @@ import Link from 'next/link';
 import EmployeeModal from '@/components/EmployeeModal';
 import { Employee, validatePinAsync, getActiveEmployee } from '@/lib/auth';
 import { computeOtaSplit } from '@/lib/beds24-pure';
+import { effectiveOtaCommission, sumDailyRatesMxn } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
  
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
@@ -294,7 +295,7 @@ export default function FinanzasPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   // Filtros específicos para la liquidación mensual de comisiones OTAs (Booking / Expedia)
-  const [otaPeriodFilter, setOtaPeriodFilter] = useState<'historico' | 'futuras' | 'mes_actual' | 'mes_anterior' | 'este_ano' | 'custom'>('historico');
+  const [otaPeriodFilter, setOtaPeriodFilter] = useState<'historico' | 'futuras' | 'mes_actual' | 'mes_anterior' | 'este_ano' | 'custom'>('mes_actual');
   const [otaStartDate, setOtaStartDate] = useState('');
   const [otaEndDate, setOtaEndDate] = useState('');
   const [otaStatusFilter, setOtaStatusFilter] = useState<'todos' | 'activos' | 'finalizadas' | 'canceladas'>('activos');
@@ -1251,79 +1252,68 @@ export default function FinanzasPage() {
     return false;
   };
 
+  const otaPeriodShort: Record<string, string> = {
+    historico: 'Todo',
+    futuras: 'Próximas',
+    mes_actual: 'Este Mes',
+    mes_anterior: 'Mes Ant.',
+    este_ano: 'Este Año',
+    custom: 'Rango'
+  };
+
   const getOtaReservationMetrics = (r: any, otaType: 'booking' | 'expedia') => {
     const rawPrice = Number(r.price || r.price_estimate || 0);
     const rawDeposit = Number(r.deposit || r.actualPaid || r.rawDeposit || 0);
-    
-    let totalBruto = rawPrice;
-    if (totalBruto <= 0 && rawDeposit > 0) {
-      totalBruto = rawDeposit;
-    }
+    const totalBruto = rawPrice > 0 ? rawPrice : Math.max(0, rawDeposit);
 
     const ch = (r.channel || '').toLowerCase();
     const isBooking = otaType === 'booking' || ch.includes('booking');
+    const invoiceItems: any[] = Array.isArray(r.invoice_items) && r.invoice_items.length > 0
+      ? r.invoice_items
+      : (Array.isArray(r.invoiceItems) ? r.invoiceItems : []);
+    const metaComm = invoiceItems.find((it: any) => it.metaType === 'beds24_commission_info');
+    const rateDesc = r.rate_description || r.rateDescription || metaComm?.rateDescription || '';
+    const rawComm = Number(r.commission || r.rawCommission || metaComm?.commission || 0);
 
-    // Desglose oficial de la factura de comisiones OTA:
-    // Booking.com:
-    // 1. Tarifa Base Habitación (sin impuestos): Monto neto gravable antes de IVA (16%) e ISH (3%) [Total / 1.19 en MX]
-    // 2. Comisión Base de Booking: 18% sobre la tarifa base de la habitación
-    // 3. Cargo por procesamiento de tarjeta (Payment Charge): 3.1% sobre el cobro total procesado
-    // Total Factura Booking: ~18.23% del total pagado por el huésped
-    // NETO REAL DEL HOTEL = Tarifa Base Sin Impuestos - Comisiones OTA
+    let roomBase = 0;
+    let totalTaxes = 0;
+    if (invoiceItems.length > 0) {
+      const isTaxDesc = (desc: string) => desc.includes('iva') || desc.includes('impuesto') || desc.includes('tax');
+      const chargeVal = (it: any) => Number(it.lineTotal !== undefined ? it.lineTotal : (it.amount || 0));
+      const roomItems = invoiceItems.filter((it: any) => {
+        const type = (it.type || '').toLowerCase();
+        const desc = (it.description || '').toLowerCase();
+        return type === 'charge' && !isTaxDesc(desc) && !desc.includes('cancel') && it.metaType !== 'beds24_commission_info';
+      });
+      if (roomItems.length > 0) roomBase = roomItems.reduce((acc, it) => acc + chargeVal(it), 0);
+
+      const taxItems = invoiceItems.filter((it: any) =>
+        (it.type || '').toLowerCase() === 'charge' && isTaxDesc((it.description || '').toLowerCase())
+      );
+      if (taxItems.length > 0) totalTaxes = taxItems.reduce((acc, it) => acc + chargeVal(it), 0);
+    }
+
+    if (roomBase <= 0) {
+      const dailyRateSum = sumDailyRatesMxn(rateDesc);
+      if (dailyRateSum > 0) {
+        roomBase = Number(dailyRateSum.toFixed(2));
+      } else if (totalBruto > 0) {
+        roomBase = Number((totalBruto / (isBooking ? 1.19 : 1.21)).toFixed(2));
+      }
+    }
+    if (totalTaxes <= 0 && totalBruto > 0) {
+      totalTaxes = Number(Math.max(0, totalBruto - roomBase).toFixed(2));
+    }
+
     if (isBooking) {
-      let roomBase = 0;
-      let totalTaxes = 0;
-      if (r.invoice_items && Array.isArray(r.invoice_items) && r.invoice_items.length > 0) {
-        const roomItems = r.invoice_items.filter((item: any) => {
-          const type = (item.type || '').toLowerCase();
-          const desc = (item.description || '').toLowerCase();
-          return type === 'charge' && !desc.includes('iva') && !desc.includes('impuesto') && !desc.includes('tax') && !desc.includes('cancel') && item.metaType !== 'beds24_commission_info';
-        });
-        if (roomItems.length > 0) {
-          roomBase = roomItems.reduce((acc: number, it: any) => acc + (Number(it.lineTotal !== undefined ? it.lineTotal : (it.amount || 0))), 0);
-        }
-
-        const taxItems = r.invoice_items.filter((item: any) => {
-          const type = (item.type || '').toLowerCase();
-          const desc = (item.description || '').toLowerCase();
-          return type === 'charge' && (desc.includes('iva') || desc.includes('impuesto') || desc.includes('tax'));
-        });
-        if (taxItems.length > 0) {
-          totalTaxes = taxItems.reduce((acc: number, it: any) => acc + (Number(it.lineTotal !== undefined ? it.lineTotal : (it.amount || 0))), 0);
-        }
-      }
-      
-      // Si no hay desglose en invoice_items, en México la tarifa base antes de IVA (16%) e ISH (3%) es Total Bruto / 1.19
-      if (roomBase <= 0 && totalBruto > 0) {
-        roomBase = Number((totalBruto / 1.19).toFixed(2));
-      }
-      if (totalTaxes <= 0 && totalBruto > 0) {
-        totalTaxes = Number((totalBruto - roomBase).toFixed(2));
-      }
-
-      // 1. Comisión base Booking: 18% sobre la tarifa base de la habitación
-      let bookingBaseCommission = Number((roomBase * 0.18).toFixed(2));
-
-      // 2. Cargo por procesamiento de tarjeta: 3.1% sobre el total cobrado/bruto
-      let cardProcessing = Number((totalBruto * 0.031).toFixed(2));
-
-      // 3. Comisión total a liquidar a Booking en la factura mensual
-      let commission = Number((bookingBaseCommission + cardProcessing).toFixed(2));
-
-      // Priorizar el campo 'commission' directo de Beds24 si viene disponible (ej. 1328.68)
-      const metaComm = (r.invoice_items || []).find((it: any) => it.metaType === 'beds24_commission_info');
-      const rawComm = Number(r.commission || r.rawCommission || metaComm?.commission || 0);
-      if (rawComm > 0) {
-        commission = Number(rawComm.toFixed(2));
-        if (cardProcessing > 0 && commission > cardProcessing) {
-          bookingBaseCommission = Number((commission - cardProcessing).toFixed(2));
-        }
-      }
-
-      // NETO HOTEL REAL = Monto total base sin impuestos - comisiones
-      // (El 19% de IVA e ISH son impuestos que no le corresponden al hotel)
+      const commission = effectiveOtaCommission('booking', totalBruto, rawComm, rateDesc);
+      const preVat = rawComm > 0 ? rawComm : Number((commission / 1.16).toFixed(2));
+      const cardProcessing = Number((totalBruto * 0.031).toFixed(2));
+      const bookingBaseCommission = (cardProcessing > 0 && preVat > cardProcessing)
+        ? Number((preVat - cardProcessing).toFixed(2))
+        : Number((roomBase * 0.18).toFixed(2));
       const netRevenue = Number((roomBase - commission).toFixed(2));
-      const commissionPct = totalBruto > 0 ? ((commission / totalBruto) * 100).toFixed(2) : '18.23';
+      const commissionPct = totalBruto > 0 ? ((commission / totalBruto) * 100).toFixed(2) : '21.15';
 
       return {
         totalBruto: Math.max(0, totalBruto),
@@ -1340,60 +1330,31 @@ export default function FinanzasPage() {
           totalPct: Number(commissionPct)
         }
       };
-    } else {
-      // Expedia: 15% flat de comisión sobre la tarifa base de habitación sin impuestos
-      // En México / Oaxaca: 16% IVA + 5% ISH = 21% de impuestos totales (Divisor 1.21)
-      let roomBase = 0;
-      let totalTaxes = 0;
-      if (r.invoice_items && Array.isArray(r.invoice_items) && r.invoice_items.length > 0) {
-        const roomItems = r.invoice_items.filter((item: any) => {
-          const type = (item.type || '').toLowerCase();
-          const desc = (item.description || '').toLowerCase();
-          return type === 'charge' && !desc.includes('iva') && !desc.includes('impuesto') && !desc.includes('tax') && !desc.includes('cancel') && item.metaType !== 'beds24_commission_info';
-        });
-        if (roomItems.length > 0) {
-          roomBase = roomItems.reduce((acc: number, it: any) => acc + (Number(it.lineTotal !== undefined ? it.lineTotal : (it.amount || 0))), 0);
-        }
-        const taxItems = r.invoice_items.filter((item: any) => {
-          const type = (item.type || '').toLowerCase();
-          const desc = (item.description || '').toLowerCase();
-          return type === 'charge' && (desc.includes('iva') || desc.includes('impuesto') || desc.includes('tax'));
-        });
-        if (taxItems.length > 0) {
-          totalTaxes = taxItems.reduce((acc: number, it: any) => acc + (Number(it.lineTotal !== undefined ? it.lineTotal : (it.amount || 0))), 0);
-        }
-      }
-      // En México/Oaxaca, la tarifa base antes de IVA (16%) e ISH (5%) es Total Bruto / 1.21
-      if (roomBase <= 0 && totalBruto > 0) {
-        roomBase = Number((totalBruto / 1.21).toFixed(2));
-      }
-      if (totalTaxes <= 0 && totalBruto > 0) {
-        totalTaxes = Number((totalBruto - roomBase).toFixed(2));
-      }
-
-      // Comisión Expedia: 15% sobre la tarifa base sin impuestos
-      const rawComm = Number(r.commission || r.rawCommission || 0);
-      const commission = rawComm > 0 ? Number(rawComm.toFixed(2)) : Number((roomBase * 0.15).toFixed(2));
-      // NETO HOTEL REAL = Tarifa Base Sin Impuestos - Comisión 15%
-      const netRevenue = Number((roomBase - commission).toFixed(2));
-      const commissionPct = '15.00';
-
-      return {
-        totalBruto: Math.max(0, totalBruto),
-        roomBase: Math.max(0, roomBase),
-        totalTaxes: Math.max(0, totalTaxes),
-        commission: Math.max(0, commission),
-        netRevenue: Math.max(0, netRevenue),
-        commissionPct,
-        breakdown: {
-          bookingBaseCommission: commission,
-          cardProcessing: 0,
-          roomBase,
-          totalTaxes,
-          totalPct: 15.0
-        }
-      };
     }
+
+    // Expedia: comisión base de Beds24 + 16% IVA (México)
+    const expediaVatComm = effectiveOtaCommission('expedia', totalBruto, rawComm, rateDesc);
+    const commission = expediaVatComm > 0
+      ? expediaVatComm
+      : Number((roomBase * 0.15 * 1.16).toFixed(2));
+    const netRevenue = Number((roomBase - commission).toFixed(2));
+    const commissionPct = roomBase > 0 ? ((commission / roomBase) * 100).toFixed(2) : '17.40';
+
+    return {
+      totalBruto: Math.max(0, totalBruto),
+      roomBase: Math.max(0, roomBase),
+      totalTaxes: Math.max(0, totalTaxes),
+      commission: Math.max(0, commission),
+      netRevenue: Math.max(0, netRevenue),
+      commissionPct,
+      breakdown: {
+        bookingBaseCommission: commission,
+        cardProcessing: 0,
+        roomBase,
+        totalTaxes,
+        totalPct: Number(commissionPct)
+      }
+    };
   };
 
   const otaAnalytics = useMemo(() => {
@@ -1423,19 +1384,21 @@ export default function FinanzasPage() {
         const outDate = r.check_out || '';
         const isCancelled = r.status === 'cancelled';
 
+        const refDate = outDate || inDate;
+
         // 1. Filtro de estado
         if (otaStatusFilter === 'activos' && isCancelled) return false;
         if (otaStatusFilter === 'finalizadas' && (isCancelled || outDate > todayStr)) return false;
         if (otaStatusFilter === 'canceladas' && !isCancelled) return false;
 
-        // 2. Filtro de periodo
-        if (otaPeriodFilter === 'futuras' && inDate < todayStr) return false;
-        if (otaPeriodFilter === 'mes_actual' && (inDate < firstDayCurrentMonth || inDate > lastDayCurrentMonth)) return false;
-        if (otaPeriodFilter === 'mes_anterior' && (inDate < firstDayPrevMonth || inDate > lastDayPrevMonth)) return false;
-        if (otaPeriodFilter === 'este_ano' && (inDate < firstDayCurrentYear || inDate > lastDayCurrentYear)) return false;
+        // 2. Filtro de periodo (las facturas mensuales de OTAs se cortan por fecha de check-out)
+        if (otaPeriodFilter === 'futuras' && refDate < todayStr) return false;
+        if (otaPeriodFilter === 'mes_actual' && (refDate < firstDayCurrentMonth || refDate > lastDayCurrentMonth)) return false;
+        if (otaPeriodFilter === 'mes_anterior' && (refDate < firstDayPrevMonth || refDate > lastDayPrevMonth)) return false;
+        if (otaPeriodFilter === 'este_ano' && (refDate < firstDayCurrentYear || refDate > lastDayCurrentYear)) return false;
         if (otaPeriodFilter === 'custom') {
-          if (otaStartDate && inDate < otaStartDate) return false;
-          if (otaEndDate && inDate > otaEndDate) return false;
+          if (otaStartDate && refDate < otaStartDate) return false;
+          if (otaEndDate && refDate > otaEndDate) return false;
         }
 
         // 3. Filtro de búsqueda (nombre, id, habitacion)
@@ -1485,8 +1448,8 @@ export default function FinanzasPage() {
       });
 
       const avgCommissionPct = otaKey === 'expedia' 
-        ? (totalRoomBase > 0 ? ((totalComision / totalRoomBase) * 100).toFixed(1) : '15.0')
-        : (totalBruto > 0 ? ((totalComision / totalBruto) * 100).toFixed(1) : '18.2');
+        ? (totalRoomBase > 0 ? ((totalComision / totalRoomBase) * 100).toFixed(1) : '17.4')
+        : (totalBruto > 0 ? ((totalComision / totalBruto) * 100).toFixed(1) : '21.1');
 
       return {
         allCount: allForOta.length,
@@ -1525,12 +1488,12 @@ export default function FinanzasPage() {
           "ID Reserva", "Huesped", "Canal", "Habitacion", "Check-in", "Check-out", "Noches", 
           "Total Bruto (MXN)", "Tarifa Base Habitación (MXN)", "Impuestos 19% IVA+ISH (MXN)", 
           "Comisión Booking 18% Base (MXN)", "Procesamiento Tarjeta 3.1% (MXN)", 
-          "Total Comisión Factura Booking (MXN)", "% Comisión Efectivo", "Neto Hotel Real (MXN)", "Estado", "Telefono"
+          "Total Comisión Factura Booking c/IVA (MXN)", "% Comisión Efectivo", "Neto Hotel Real (MXN)", "Estado", "Telefono"
         ]
       : [
           "ID Reserva", "Huesped", "Canal", "Habitacion", "Check-in", "Check-out", "Noches", 
           "Total Bruto (MXN)", "Tarifa Base Habitación (MXN)", "Impuestos (MXN)", 
-          "Comisión OTA 15% (MXN)", "% Comisión", "Neto Hotel Real (MXN)", "Estado", "Telefono"
+          "Comisión OTA c/IVA 16% (MXN)", "% Comisión c/IVA", "Neto Hotel Real (MXN)", "Estado", "Telefono"
         ];
     
     const rows = items.map(item => {
@@ -1839,7 +1802,7 @@ export default function FinanzasPage() {
                     ))
                   )}
 
-                  {/* Card Integrada: LIQUIDACIÓN EXPEDIA (Comisiones 15%) */}
+                  {/* Card Integrada: LIQUIDACIÓN EXPEDIA (Comisiones + 16% IVA) */}
                   {group.type === 'COMISIONES' && (
                     <div 
                       onClick={() => setShowExpediaModal(true)}
@@ -1850,21 +1813,21 @@ export default function FinanzasPage() {
                           Comisión Expedia
                         </span>
                         <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 uppercase shrink-0">
-                          15% Base
+                          {otaPeriodShort[otaPeriodFilter] || 'Mes'}
                         </span>
                       </div>
                       <div className="flex flex-col">
                         <div className="flex items-baseline gap-0.5 min-w-0">
                           <span className="text-[10px] text-rose-600 font-bold">-$</span>
                           <span className="text-[15px] font-black text-rose-600 tracking-tight leading-none">
-                            {Math.round(otaAnalytics.expedia.totalComision || 0).toLocaleString('es-MX')}
+                            {(otaAnalytics.expedia.totalComision || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                           <span className="text-[8px] text-zinc-455 font-extrabold uppercase ml-0.5">MXN</span>
                         </div>
                         <span className="text-[8.5px] font-bold text-amber-700/80 leading-none mt-1.5 flex items-center gap-1">
-                          <span>{otaAnalytics.expedia.filteredCount} res.</span>
+                          <span>{otaAnalytics.expedia.filteredCount} res. • c/IVA</span>
                           <span>•</span>
-                          <span className="underline decoration-amber-300">Ver liquidación →</span>
+                          <span className="underline decoration-amber-300">Ver →</span>
                         </span>
                       </div>
                     </div>
@@ -1873,26 +1836,47 @@ export default function FinanzasPage() {
 
                 {/* Banner Simplificado de Liquidación Expedia dentro de Comisiones */}
                 {group.type === 'COMISIONES' && (
-                  <div className="mt-3.5 p-3 sm:p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 flex items-center justify-between gap-3">
+                  <div className="mt-3.5 p-3 sm:p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-8 h-8 rounded-xl bg-amber-400/20 text-amber-900 flex items-center justify-center font-black shrink-0 text-xs">
                         %
                       </div>
                       <div className="min-w-0">
                         <p className="font-extrabold text-zinc-900 text-xs truncate">
-                          Liquidación Mensual Expedia (Partner Central)
+                          Liquidación Expedia • {otaPeriodLabels[otaPeriodFilter] || 'Este Mes'}
                         </p>
                         <p className="text-[10px] text-zinc-500 font-medium truncate">
-                          15.0% comisión sobre tarifa base • Factura calculada: -${Math.round(otaAnalytics.expedia.totalComision || 0).toLocaleString('es-MX')} MXN
+                          Comisión + 16% IVA • Factura: -${(otaAnalytics.expedia.totalComision || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN ({otaAnalytics.expedia.filteredCount} res.)
                         </p>
                       </div>
                     </div>
-                    <button
-                      onClick={() => setShowExpediaModal(true)}
-                      className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-xl text-[11px] shadow-sm transition-all shrink-0 cursor-pointer"
-                    >
-                      Ver Desglose
-                    </button>
+                    <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
+                      <div className="flex bg-white/80 border border-amber-200/90 p-0.5 rounded-lg gap-0.5">
+                        {[
+                          { id: 'mes_actual', label: 'Este Mes' },
+                          { id: 'mes_anterior', label: 'Mes Ant.' },
+                          { id: 'historico', label: 'Todo' },
+                        ].map(p => (
+                          <button
+                            key={p.id}
+                            onClick={() => setOtaPeriodFilter(p.id as any)}
+                            className={`px-2 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
+                              otaPeriodFilter === p.id
+                                ? 'bg-amber-900 text-white shadow-xs'
+                                : 'text-amber-900/70 hover:text-amber-950'
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        onClick={() => setShowExpediaModal(true)}
+                        className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-xl text-[11px] shadow-sm transition-all shrink-0 cursor-pointer"
+                      >
+                        Ver Desglose
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -2126,7 +2110,7 @@ export default function FinanzasPage() {
                     Liquidación de Comisiones Expedia
                   </h3>
                   <p className="text-[11px] text-zinc-500 font-medium">
-                    Expedia Partner Central • 15.0% sobre Tarifa Base de Habitación
+                    Expedia Partner Central • Comisión + 16% IVA • {otaPeriodLabels[otaPeriodFilter] || 'Este Mes'}
                   </p>
                 </div>
               </div>
@@ -2155,7 +2139,7 @@ export default function FinanzasPage() {
                           -${fmtOtaMoney(currentOtaData.totalComision)}
                           <span className="text-[10px] text-rose-400 ml-1 font-bold">MXN</span>
                         </p>
-                        <p className="text-[10px] text-zinc-500 font-medium">15.0% Base (Factura Expedia)</p>
+                        <p className="text-[10px] text-zinc-500 font-medium">Comisión + 16% IVA (Factura Expedia)</p>
                       </div>
 
                       <div className="bg-zinc-50 border border-zinc-200/80 rounded-2xl p-3.5 space-y-0.5">
@@ -2275,7 +2259,7 @@ export default function FinanzasPage() {
                                     </p>
                                   </div>
                                   <div className="text-right bg-rose-50/80 border border-rose-100 px-2.5 py-1 rounded-lg">
-                                    <p className="text-[9px] text-rose-700 font-extrabold uppercase">Comisión 15%</p>
+                                    <p className="text-[9px] text-rose-700 font-extrabold uppercase">Comisión c/IVA</p>
                                     <p className="font-black text-rose-600">
                                       -${fmtOtaMoney(r.metrics.commission)}
                                     </p>
