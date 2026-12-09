@@ -8,7 +8,7 @@ import {
   sendTemplate4_DisponibilidadLiberada, 
   detectLanguageFromPhone 
 } from '@/lib/whatsapp';
-import { getBeds24Token, clearBeds24Cache, syncBeds24BookingLocal, isInvoicePayment, extractPhoneFromBookingData, isDummyOrInvalidPhone, updateBeds24BookingPhone } from '@/lib/beds24';
+import { getBeds24Token, clearBeds24Cache, syncBeds24BookingLocal, isInvoicePayment, extractPhoneFromBookingData, isDummyOrInvalidPhone, cleanGuestEmail, updateBeds24BookingPhone } from '@/lib/beds24';
 import { deleteCancelledReservationFinances } from '@/lib/finances';
 import { isOtaChannel, sendOtaWelcomeMessage, sendOfficialOtaTemplate } from '@/lib/beds24-messages';
 import { maskPhone } from '@/lib/log-mask';
@@ -75,7 +75,7 @@ export async function POST(req: Request) {
               lastName: nameParts.slice(1).join(' ') || '',
               guestName: dbBooking.guest_name,
               phone: dbBooking.guest_phone,
-              email: dbBooking.guest_email,
+              email: cleanGuestEmail(dbBooking.guest_email),
               status: dbBooking.status || '0',
               arrival: dbBooking.check_in,
               departure: dbBooking.check_out,

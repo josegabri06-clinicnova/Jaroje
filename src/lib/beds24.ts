@@ -8,9 +8,9 @@ import { mapBeds24Status } from '@/lib/beds24-status';
 import { toReservationRow, MIRROR_SYNC_KEY } from '@/lib/beds24-row';
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 import { hasPhoneExtension, isVirtualPhone } from '@/lib/virtual-phone';
-import { getSeason, JAROJE_PRICES, getParentMapping, areBookingsInSameGroup, detectAndAdjustGroupGuests, getDirectTotalForStay, getBeds24RoomIdAndUnit, getRoomMetadata, getUnitName, getCapacityRules, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
+import { getSeason, JAROJE_PRICES, getParentMapping, areBookingsInSameGroup, detectAndAdjustGroupGuests, getDirectTotalForStay, getBeds24RoomIdAndUnit, getRoomMetadata, getUnitName, getCapacityRules, isDummyOrInvalidPhone, isDummyOrInvalidEmail, cleanGuestEmail } from '@/lib/beds24-pure';
 // Las pantallas importan estas funciones de beds24-pure.ts; se reexportan aquí para no tocar a quienes ya las usan desde el servidor.
-export { JAROJE_PRICES, JAROJE_CATALOG, getUnitName, getBeds24RoomIdAndUnit, getParentMapping, getSeason, getRoomMetadata, getGroupExtraGuestFee, getCapacityRules, getDirectStayBreakdown, getDirectTotalForStay, computeOtaSplit, isDummyOrInvalidPhone, extractGroupRoomsFromNotes, areBookingsInSameGroup, detectAndAdjustGroupGuests } from '@/lib/beds24-pure';
+export { JAROJE_PRICES, JAROJE_CATALOG, getUnitName, getBeds24RoomIdAndUnit, getParentMapping, getSeason, getRoomMetadata, getGroupExtraGuestFee, getCapacityRules, getDirectStayBreakdown, getDirectTotalForStay, computeOtaSplit, isDummyOrInvalidPhone, isDummyOrInvalidEmail, cleanGuestEmail, extractGroupRoomsFromNotes, areBookingsInSameGroup, detectAndAdjustGroupGuests } from '@/lib/beds24-pure';
 export type { DirectStayBreakdown } from '@/lib/beds24-pure';
 
 // Resolver el ID de habitación hijo específico de Beds24 a partir del ID padre y el unitId
@@ -1307,7 +1307,7 @@ async function doFetchAndMapBeds24Bookings(fast: boolean = false, includeCancell
         check_out: b.departure,
         guest_name: `${b.firstName || ''}${b.lastName ? ' ' + b.lastName : ''}`.trim() || 'Huésped',
         guest_phone: extractPhoneFromBookingData(b) || null,
-        guest_email: b.email || null,
+        guest_email: cleanGuestEmail(b.email),
         // Una reserva de Airbnb/Booking/Expedia con pago registrado en Payments se guarda confirmada (ver lib/beds24-status.ts)
         status: mapBeds24Status(b.status, { channel, actualPaid }),
         source: 'beds24',
@@ -2294,18 +2294,25 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
     : Math.max(0, calculatedCharges - depositVal);
 
   let phone = extractPhoneFromBookingData(b);
+  let email = cleanGuestEmail(b.email);
 
-  // Si Beds24 no devuelve teléfono, consultar si ya teníamos un teléfono real guardado en la base de datos
-  if (!phone && b.id) {
+  // Si Beds24 no devuelve teléfono o correo real (p. ej. envía un proxy de OTA), conservar lo real que ya tuviéramos en Supabase
+  if ((!phone || !email) && b.id) {
     try {
       const { data: prevDb } = await supabase
         .from('beds24_reservations')
-        .select('guest_phone')
+        .select('guest_phone, guest_email')
         .eq('id', String(b.id))
         .maybeSingle();
-      const candidateDb = prevDb?.guest_phone;
-      if (candidateDb && !isDummyOrInvalidPhone(candidateDb, b.notes || b.comments || b.apiMessage, channel)) {
-        phone = candidateDb;
+      if (!phone) {
+        const candidateDb = prevDb?.guest_phone;
+        if (candidateDb && !isDummyOrInvalidPhone(candidateDb, b.notes || b.comments || b.apiMessage, channel)) {
+          phone = candidateDb;
+        }
+      }
+      if (!email) {
+        const candidateEmail = cleanGuestEmail(prevDb?.guest_email);
+        if (candidateEmail) email = candidateEmail;
       }
     } catch (_) {}
   }
@@ -2313,7 +2320,6 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
   if (overrides?.phone !== undefined) {
     phone = overrides.phone;
   }
-  const email = b.email || null;
 
   // Una reserva de Airbnb/Booking/Expedia con pago registrado en Payments se guarda confirmada (ver lib/beds24-status.ts)
   const dbStatus = mapBeds24Status(b.status, { channel, actualPaid });
@@ -2381,27 +2387,34 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
 }
 
 /**
- * Si Beds24 no trae un teléfono válido (vacío o intermediario de una OTA), se conserva el que ya teníamos guardado, p. ej. el
- * que el huésped escribió en el portal o en el chat de la OTA. Un número intermediario guardado no se recupera.
+ * Si Beds24 no trae un teléfono o correo válido (vacío o intermediario de una OTA), se conserva el real que ya teníamos guardado,
+ * p. ej. el que el huésped o recepción registraron. Nunca se recuperan teléfonos ni correos intermediarios/falsos de OTAs.
  */
-export async function keepStoredPhones(rows: { id: string; guest_phone: string | null; channel?: string | null }[]): Promise<void> {
-  const missing = rows.filter(r => !r.guest_phone);
+export async function keepStoredPhones(rows: { id: string; guest_phone: string | null; guest_email?: string | null; channel?: string | null }[]): Promise<void> {
+  const missing = rows.filter(r => !r.guest_phone || !r.guest_email);
   try {
     for (let i = 0; i < missing.length; i += 100) {
       const chunk = missing.slice(i, i + 100);
-      const { data, error } = await supabase.from('beds24_reservations').select('id, guest_phone').in('id', chunk.map(r => r.id));
+      const { data, error } = await supabase.from('beds24_reservations').select('id, guest_phone, guest_email').in('id', chunk.map(r => r.id));
       if (error) {
-        console.error('[Beds24 Sync] No se pudieron leer los teléfonos guardados:', error.message);
+        console.error('[Beds24 Sync] No se pudieron leer los contactos guardados:', error.message);
         continue;
       }
-      const stored = new Map((data || []).map(p => [String(p.id), p.guest_phone]));
+      const stored = new Map((data || []).map((p: { id: string | number; guest_phone?: string | null; guest_email?: string | null }) => [String(p.id), p]));
       for (const row of chunk) {
-        const phone = stored.get(row.id);
-        if (phone && !isDummyOrInvalidPhone(phone, null, row.channel)) row.guest_phone = phone;
+        const prev = stored.get(row.id);
+        if (!prev) continue;
+        if (!row.guest_phone && prev.guest_phone && !isDummyOrInvalidPhone(prev.guest_phone, null, row.channel)) {
+          row.guest_phone = prev.guest_phone;
+        }
+        if (!row.guest_email) {
+          const validEmail = cleanGuestEmail(prev.guest_email);
+          if (validEmail) row.guest_email = validEmail;
+        }
       }
     }
   } catch (err) {
-    console.error('[Beds24 Sync] Error conservando teléfonos guardados:', err);
+    console.error('[Beds24 Sync] Error conservando contactos guardados:', err);
   }
 }
 
@@ -2603,7 +2616,7 @@ export async function syncBeds24ReservationsRange(
         check_out: b.departure,
         guest_name: `${b.firstName || ''}${b.lastName ? ' ' + b.lastName : ''}`.trim() || 'Huésped',
         guest_phone: extractPhoneFromBookingData(b) || null,
-        guest_email: b.email || null,
+        guest_email: cleanGuestEmail(b.email),
         status: dbStatus,
         source: 'beds24',
         channel: channel,

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { fetchAllRawBeds24Bookings, getUnitName, getRealPrice, getRoomMetadata } from '@/lib/beds24';
+import { fetchAllRawBeds24Bookings, getUnitName, getRealPrice, getRoomMetadata, cleanGuestEmail } from '@/lib/beds24';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { authorizeExportRequest } from '@/lib/session';
 import { hotelToday } from '@/lib/hotel-date';
@@ -60,7 +60,7 @@ function mapBooking(b: any, dynamicSettings?: any) {
   return {
     ID_Reserva:          b.id            ?? '',
     Nombre_Huesped:      `${b.firstName || ''}${b.lastName ? ' ' + b.lastName : ''}`.trim() || 'Huésped',
-    Email:               b.email         ?? '',
+    Email:               cleanGuestEmail(b.email) ?? '',
     Telefono:            b.phone || b.mobile || b.guestPhone || b.guestMobile || '',
     Fecha_CheckIn:       b.arrival       ?? '',
     Fecha_CheckOut:      b.departure     ?? '',

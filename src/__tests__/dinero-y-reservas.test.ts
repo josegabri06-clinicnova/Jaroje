@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { areBookingsInSameGroup, computeOtaSplit, extractGroupRoomsFromNotes, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
+import { areBookingsInSameGroup, computeOtaSplit, extractGroupRoomsFromNotes, isDummyOrInvalidPhone, isDummyOrInvalidEmail, cleanGuestEmail } from '@/lib/beds24-pure';
+import { isValidGuestEmail } from '@/lib/guest-email';
 import { effectiveOtaCommission } from '@/lib/analytics-metrics';
 
 const split = (total: number, channel: string, deposit = 0) => computeOtaSplit(total, channel, 'Habitación 101', '2026-12-10', '2026-12-12', [], 2, 0, deposit);
@@ -137,6 +138,49 @@ describe('teléfonos falsos de las plataformas (isDummyOrInvalidPhone)', () => {
   it('un número mexicano normal es válido', () => {
     expect(isDummyOrInvalidPhone('+52 951 123 4567')).toBe(false);
     expect(isDummyOrInvalidPhone('529581168698')).toBe(false);
+  });
+});
+
+describe('correos falsos e intermediarios de OTAs (isDummyOrInvalidEmail / cleanGuestEmail)', () => {
+  it('detecta y descarta buzones proxy de Booking, Expedia, Airbnb y placeholders', () => {
+    const fakes = [
+      undefined,
+      null,
+      '',
+      'sin-arroba.com',
+      'fnieve.440364@guest.booking.com',
+      'AJIMEN.556270@GUEST.BOOKING.COM',
+      'fb4kpv503d@m.expediapartnercentral.com',
+      'host-123@guest.airbnb.com',
+      'abc@reply.airbnb.com',
+      'user@messages.homeaway.com',
+      'proxy@gc.agoda.com',
+      'noemail@gmail.com',
+      'noreply@cliente.com',
+      'sincorreo@hotmail.com',
+      'cliente@example.com',
+      'test@noemail.com',
+    ];
+    for (const e of fakes) {
+      expect(isDummyOrInvalidEmail(e as string)).toBe(true);
+      expect(cleanGuestEmail(e as string)).toBeNull();
+      if (typeof e === 'string') expect(isValidGuestEmail(e)).toBe(false);
+    }
+  });
+
+  it('conserva correos reales de huéspedes', () => {
+    const reals = [
+      'efalrago6@gmail.com',
+      'margaritocb101@hotmail.com',
+      'mariale.ramirez@yahoo.com.mx',
+      'sonia.gs1@icloud.com',
+      'rolando@hotelhuatulco.com.mx',
+    ];
+    for (const e of reals) {
+      expect(isDummyOrInvalidEmail(e)).toBe(false);
+      expect(cleanGuestEmail(`  ${e}  `)).toBe(e);
+      expect(isValidGuestEmail(e)).toBe(true);
+    }
   });
 });
 

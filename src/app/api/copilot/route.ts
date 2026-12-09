@@ -1,6 +1,6 @@
 import { supabaseAdmin as supabase } from "@/lib/supabase-admin";
 import OpenAI from "openai";
-import { getBeds24Bookings } from "@/lib/beds24";
+import { getBeds24Bookings, cleanGuestEmail } from "@/lib/beds24";
 import { getSessionFromRequest } from "@/lib/session";
 import { hotelToday } from '@/lib/hotel-date';
 
@@ -119,7 +119,7 @@ export async function POST(req: Request) {
 
       contextData += `\n[LISTADO GENERAL Y COMPLETO DE TODAS LAS RESERVAS REGISTRADAS (FUENTE DE VERDAD COGNITIVA)]:\n`;
       contextData += sortedReservas.map((r: any) => 
-        `ID: ${r.id} | Huesped: ${r.guest_name} | Habitación: ${r.room_name} | Check-in: ${r.check_in} | Check-out: ${r.check_out} | Canal: ${r.channel} | Noches: ${r.nights} | Tarifa Est: MX$${r.price_estimate} | Tel: ${r.guest_phone || 'No disp.'} | Email: ${r.guest_email || 'No disp.'} | Status: ${r.status}`
+        `ID: ${r.id} | Huesped: ${r.guest_name} | Habitación: ${r.room_name} | Check-in: ${r.check_in} | Check-out: ${r.check_out} | Canal: ${r.channel} | Noches: ${r.nights} | Tarifa Est: MX$${r.price_estimate} | Tel: ${r.guest_phone || 'No disp.'} | Email: ${cleanGuestEmail(r.guest_email) || 'No disp.'} | Status: ${r.status}`
       ).join('\n') + '\n';
       
     } catch (bedsErr) {

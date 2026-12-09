@@ -5,6 +5,8 @@
  * Si cada uno la arma a su manera, la misma reserva cambia de precio o de habitación según quién la guardó la última vez.
  */
 
+import { cleanGuestEmail } from '@/lib/guest-email';
+
 /** Ajuste (`settings`) con la hora del último listado completo guardado: dice que la copia está al día aunque nada haya cambiado */
 export const MIRROR_SYNC_KEY = 'beds24_mirror_synced_at';
 
@@ -69,7 +71,7 @@ export function toReservationRow(mb: MappedBeds24Booking) {
     check_out: mb.check_out,
     guest_name: mb.guest_name,
     guest_phone: mb.guest_phone || null,
-    guest_email: mb.guest_email || null,
+    guest_email: cleanGuestEmail(mb.guest_email),
     status: mb.status,
     channel: mb.channel,
     room_name: mb.room_name,

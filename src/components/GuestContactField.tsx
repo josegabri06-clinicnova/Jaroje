@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { ExternalLink, Loader2, Mail, Save } from 'lucide-react';
 import { getRole } from '@/lib/auth';
-import { gmailComposeUrl, isValidGuestEmail } from '@/lib/guest-email';
+import { gmailComposeUrl, cleanGuestEmail, isDummyOrInvalidEmail } from '@/lib/guest-email';
 
 interface GuestContactFieldProps {
   /** Reserva (la primera es la principal; en grupos, todas las habitaciones) */
@@ -23,7 +23,7 @@ interface GuestContactFieldProps {
 export function GuestContactField({ bookingIds, email, startOnEmail = false, onSaved, renderPhone }: GuestContactFieldProps) {
   const role = getRole();
   const allowed = (role === 'admin' || role === 'recepcion') && /^\d+$/.test(String(bookingIds[0] ?? ''));
-  const current = String(email || '').trim();
+  const current = cleanGuestEmail(email) || '';
 
   const [showEmail, setShowEmail] = useState(() => startOnEmail && !!current);
   const [editing, setEditing] = useState(false);
@@ -38,8 +38,14 @@ export function GuestContactField({ bookingIds, email, startOnEmail = false, onS
 
   const save = async () => {
     const next = value.trim().toLowerCase();
-    if (!isValidGuestEmail(next)) { setError('Escribe un correo válido.'); return; }
-    // Las OTA dejan un correo de reenvío: reemplazarlo es posible, pero se pide confirmación
+    if (next.length > 254 || !/^[^\s@<>,;"'()]+@[^\s@<>,;"'()]+\.[^\s@<>,;"'()]{2,}$/.test(next)) {
+      setError('Escribe un correo válido.');
+      return;
+    }
+    if (isDummyOrInvalidEmail(next)) {
+      setError('Ese es un correo temporal/falso de la OTA. Escribe el correo real del huésped.');
+      return;
+    }
     if (current && next !== current.toLowerCase() && !window.confirm(`¿Reemplazar el correo ${current} por ${next}?`)) return;
     setSaving(true);
     setError('');

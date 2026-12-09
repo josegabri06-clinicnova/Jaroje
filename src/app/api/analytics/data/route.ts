@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { airbnbRetainedTaxes, effectiveOtaCommission } from '@/lib/analytics-metrics';
-import { getUnitName } from '@/lib/beds24';
+import { getUnitName, cleanGuestEmail } from '@/lib/beds24';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -82,7 +82,7 @@ export async function GET(req: Request) {
         departure: b.check_out,
         guest_name: b.guest_name || 'Huésped',
         guest_phone: b.guest_phone || null,
-        guest_email: b.guest_email || null,
+        guest_email: cleanGuestEmail(b.guest_email),
         status: b.status, // 'confirmed', 'cancelled', 'black', 'pending'
         source: 'beds24',
         channel: channel,
@@ -129,7 +129,7 @@ export async function GET(req: Request) {
         departure: l.check_out,
         guest_name: l.guest_name || 'Huésped Local',
         guest_phone: l.phone || l.guest_phone || null,
-        guest_email: l.email || l.guest_email || null,
+        guest_email: cleanGuestEmail(l.email || l.guest_email),
         status: l.status || 'confirmed',
         source: 'local',
         channel: l.channel || 'Directo',

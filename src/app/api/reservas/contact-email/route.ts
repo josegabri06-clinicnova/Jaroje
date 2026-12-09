@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getSessionFromRequest } from '@/lib/session';
 import { updateBeds24BookingEmail, clearBeds24Cache } from '@/lib/beds24';
-import { isValidGuestEmail } from '@/lib/guest-email';
+import { isValidGuestEmail, isDummyOrInvalidEmail } from '@/lib/guest-email';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,8 +25,11 @@ export async function POST(req: Request) {
     const email = String(body?.email ?? '').trim().toLowerCase();
     const ids = Array.isArray(body?.bookingIds) ? [...new Set<string>(body.bookingIds.map((i: unknown) => String(i)))] : [];
 
-    if (!isValidGuestEmail(email)) {
+    if (!email || email.length > 254 || !/^[^\s@<>,;"'()]+@[^\s@<>,;"'()]+\.[^\s@<>,;"'()]{2,}$/.test(email)) {
       return NextResponse.json({ success: false, error: 'Escribe un correo válido.' }, { status: 400 });
+    }
+    if (!isValidGuestEmail(email) || isDummyOrInvalidEmail(email)) {
+      return NextResponse.json({ success: false, error: 'Ese es un correo temporal/falso de la OTA. Escribe el correo real del huésped.' }, { status: 400 });
     }
     if (ids.length === 0 || ids.length > MAX_BOOKINGS || !ids.every(id => /^\d{1,15}$/.test(id))) {
       return NextResponse.json({ success: false, error: 'Reserva no válida.' }, { status: 400 });

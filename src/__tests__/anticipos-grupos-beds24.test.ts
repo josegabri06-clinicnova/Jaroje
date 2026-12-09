@@ -222,6 +222,12 @@ describe('sincronización con Beds24: fila que se guarda en la copia (toReservat
     vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
     expect(toReservationRow({ ...base, status: 'cancelled' }).updated_at).toBe('2026-12-12T00:00:00.000Z');
   });
+
+  it('descarta correos proxy de OTAs en guest_email pero conserva correos reales', () => {
+    expect(toReservationRow({ ...base, guest_email: 'fnieve.440364@guest.booking.com' }).guest_email).toBeNull();
+    expect(toReservationRow({ ...base, guest_email: 'fb4kpv503d@m.expediapartnercentral.com' }).guest_email).toBeNull();
+    expect(toReservationRow({ ...base, guest_email: 'ana.real@gmail.com' }).guest_email).toBe('ana.real@gmail.com');
+  });
 });
 
 describe('reintentos de mensajes automáticos (retryBlockReason)', () => {

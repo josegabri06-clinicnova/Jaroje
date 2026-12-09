@@ -8,6 +8,7 @@
  */
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
+import { cleanGuestEmail } from '@/lib/guest-email';
 
 // Solo lo que el cron necesita (sin invoice_items, que es lo más pesado)
 const COLUMNS = 'id, master_id, actual_paid, check_in, check_out, guest_name, guest_phone, guest_email, status, channel, room_name, room, room_id, price, deposit, balance, notes, num_adult, num_child, created_at';
@@ -40,7 +41,7 @@ export function mirrorRowToBooking(b: MirrorRow) {
     check_out: b.check_out,
     guest_name: b.guest_name || 'Huésped',
     guest_phone: b.guest_phone || null,
-    guest_email: b.guest_email || null,
+    guest_email: cleanGuestEmail(b.guest_email),
     status: b.status,
     source: 'beds24',
     channel: b.channel || 'Directo',

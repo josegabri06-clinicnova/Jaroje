@@ -6,6 +6,9 @@
  */
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 import { isVirtualPhone } from '@/lib/virtual-phone';
+import { isDummyOrInvalidEmail, cleanGuestEmail } from '@/lib/guest-email';
+
+export { isDummyOrInvalidEmail, cleanGuestEmail };
 
 
 // ─── SERVICIO CENTRALIZADO DE BEDS24 JAROJE ─────────────────────────────────────

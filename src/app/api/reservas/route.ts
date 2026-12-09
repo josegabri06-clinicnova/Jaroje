@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { newReservationsFloorErrors, editedReservationsFloorError } from '@/lib/reservation-floor-guard';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice } from '@/lib/channels';
 import { getSessionFromRequest } from '@/lib/session';
-import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment } from '@/lib/beds24';
+import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment, cleanGuestEmail } from '@/lib/beds24';
 import { parseGroupDeposit, registerGroupDeposit } from '@/lib/group-deposit';
 import { beds24FetchTracked } from '@/lib/beds24-credits';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
@@ -154,8 +154,8 @@ export async function GET(req: Request) {
         guest_phone: b.guest_phone || null,
         phone: b.guest_phone || '',
         mobile: b.guest_phone || '',
-        guest_email: b.guest_email || null,
-        email: b.guest_email || null,
+        guest_email: cleanGuestEmail(b.guest_email),
+        email: cleanGuestEmail(b.guest_email),
         status: b.status,
         source: 'beds24',
         channel: b.channel || 'Directo',
