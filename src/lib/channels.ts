@@ -45,15 +45,15 @@ export function channelKey(channel: string | null | undefined): ChannelKey {
  * `pill` = insignia suave (fondo claro y texto del color), `solid` = relleno (barras del calendario), `dot` = punto de leyenda.
  * El texto de las insignias usa un tono más oscuro que el color de marca cuando hace falta para que se lea bien.
  */
-export const CHANNEL_STYLES: Record<ChannelKey, { label: string; emoji: string; pill: string; text: string; dot: string }> = {
-  booking:  { label: 'Booking',        emoji: '🔵', pill: 'bg-booking/10 text-booking',     text: 'text-booking',     dot: 'bg-booking' },
-  airbnb:   { label: 'Airbnb',         emoji: '🏠', pill: 'bg-airbnb/10 text-rose-700',      text: 'text-rose-800',      dot: 'bg-airbnb' },
-  expedia:  { label: 'Expedia',        emoji: '✈️', pill: 'bg-expedia/10 text-orange-700',   text: 'text-orange-800',     dot: 'bg-expedia' },
-  google:   { label: 'Google Ads',     emoji: '🎯', pill: 'bg-green-50 text-green-700',      text: 'text-green-800',   dot: 'bg-green-600' },
-  whatsapp: { label: 'WhatsApp',       emoji: '💬', pill: 'bg-emerald-50 text-emerald-700',  text: 'text-emerald-800', dot: 'bg-emerald-600' },
-  jaroje:   { label: 'Jaroje Oficial', emoji: '🏨', pill: 'bg-indigo-50 text-indigo-700',    text: 'text-indigo-800',  dot: 'bg-indigo-600' },
-  directo:  { label: 'Directo',        emoji: '📞', pill: 'bg-directo/10 text-teal-700',     text: 'text-teal-800',     dot: 'bg-directo' },
-  otro:     { label: 'Otro',           emoji: '📞', pill: 'bg-zinc-100 text-zinc-600',       text: 'text-zinc-700',    dot: 'bg-zinc-400' },
+export const CHANNEL_STYLES: Record<ChannelKey, { label: string; emoji: string; pill: string; solid: string; dot: string }> = {
+  booking:  { label: 'Booking',        emoji: '🔵', pill: 'bg-booking/10 text-booking',     solid: 'bg-booking text-white',     dot: 'bg-booking' },
+  airbnb:   { label: 'Airbnb',         emoji: '🏠', pill: 'bg-airbnb/10 text-rose-700',      solid: 'bg-airbnb text-white',      dot: 'bg-airbnb' },
+  expedia:  { label: 'Expedia',        emoji: '✈️', pill: 'bg-expedia/10 text-orange-700',   solid: 'bg-expedia text-white',     dot: 'bg-expedia' },
+  google:   { label: 'Google Ads',     emoji: '🎯', pill: 'bg-green-50 text-green-700',      solid: 'bg-green-600 text-white',   dot: 'bg-green-600' },
+  whatsapp: { label: 'WhatsApp',       emoji: '💬', pill: 'bg-emerald-50 text-emerald-700',  solid: 'bg-emerald-600 text-white', dot: 'bg-emerald-600' },
+  jaroje:   { label: 'Jaroje Oficial', emoji: '🏨', pill: 'bg-indigo-50 text-indigo-700',    solid: 'bg-indigo-600 text-white',  dot: 'bg-indigo-600' },
+  directo:  { label: 'Directo',        emoji: '📞', pill: 'bg-directo/10 text-teal-700',     solid: 'bg-directo text-white',     dot: 'bg-directo' },
+  otro:     { label: 'Otro',           emoji: '📞', pill: 'bg-zinc-100 text-zinc-600',       solid: 'bg-zinc-500 text-white',    dot: 'bg-zinc-400' },
 };
 
 /** Mismos colores en hexadecimal, para estilos en línea (gráficos). Deben coincidir con globals.css (@theme). */

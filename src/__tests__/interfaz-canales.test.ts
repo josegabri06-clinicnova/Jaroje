@@ -22,8 +22,8 @@ describe('canales: nombre y colores en un solo sitio', () => {
     expect(channelLabel('Agencia López')).toBe('Agencia López');
   });
 
-  it('cada canal tiene colores de marca (insignia, texto y punto) y getChannelBadge sigue funcionando', () => {
-    expect(CHANNEL_STYLES.booking.text).toContain('text-booking');
+  it('cada canal tiene colores de marca (insignia, relleno y punto) y getChannelBadge sigue funcionando', () => {
+    expect(CHANNEL_STYLES.booking.solid).toContain('bg-booking');
     expect(CHANNEL_STYLES.airbnb.pill).toContain('bg-airbnb/10');
     expect(getChannelBadge('Expedia')).toEqual({ label: 'Expedia', className: CHANNEL_STYLES.expedia.pill, emoji: '✈️' });
   });
