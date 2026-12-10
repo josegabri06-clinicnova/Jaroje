@@ -8,6 +8,13 @@ import { beds24FetchTracked } from '@/lib/beds24-credits';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { deleteCancelledReservationFinances } from '@/lib/finances';
 import { OTA_MULTIPLIERS } from '@/lib/ota-multipliers';
+import {
+  MAX_REACTIVATE_BATCH,
+  isSafeReservationId,
+  isSafeBeds24Id,
+  findReactivationRoomConflicts,
+  type ReactivationRoomSlot,
+} from '@/lib/reactivation-guard';
 import { 
   sendTemplate1_SolicitudRecibida, 
   sendTemplate3_ReservacionConfirmada,
@@ -476,6 +483,10 @@ export async function GET(req: Request) {
 // POST: Crear reserva manual desde la App y enviarla a Beds24
 export async function POST(req: Request) {
   try {
+    const session = await getSessionFromRequest(req);
+    if (session?.role !== 'admin' && session?.role !== 'recepcion') {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 403 });
+    }
     const body = await req.json();
     const { 
       roomId, 
@@ -935,6 +946,10 @@ export async function POST(req: Request) {
 // DELETE: Cancelar reserva en Beds24 y liberar checkins en Supabase
 export async function DELETE(req: Request) {
   try {
+    const session = await getSessionFromRequest(req);
+    if (session?.role !== 'admin' && session?.role !== 'recepcion') {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 403 });
+    }
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     const force = searchParams.get('force') === 'true';
@@ -1264,6 +1279,10 @@ async function rejectInvalidPayments(req: Request, payments: Parameters<typeof a
 // PUT: Modificar datos de una reserva en Beds24 y en Supabase (habitación, nombre, teléfono, pax, tarifa)
 export async function PUT(req: Request) {
   try {
+    const session = await getSessionFromRequest(req);
+    if (session?.role !== 'admin' && session?.role !== 'recepcion') {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 403 });
+    }
     const body = await req.json();
     const { id, roomName, guestName, phone, numAdult, numChild, notes, deposit, checkIn, checkOut, portalSettings, preview } = body;
     let { price } = body;
@@ -1306,14 +1325,27 @@ export async function PUT(req: Request) {
     }
 
     if (body.action === 'reactivate') {
+      // Ciberseguridad / RBAC estricto en servidor: solo administradores pueden reactivar reservas canceladas
+      if (session.role !== 'admin') {
+        return NextResponse.json({ error: 'No autorizado. Solo los administradores pueden reactivar reservas.' }, { status: 403 });
+      }
+
       let targetIds: string[] = [];
       if (Array.isArray(body.ids) && body.ids.length > 0) {
-        targetIds = body.ids.map((i: any) => String(i));
+        if (body.ids.length > MAX_REACTIVATE_BATCH) {
+          return NextResponse.json({ error: `Lote excesivo: máximo ${MAX_REACTIVATE_BATCH} habitaciones por reactivación.` }, { status: 400 });
+        }
+        targetIds = body.ids.map((i: unknown) => String(i).trim());
       } else if (id) {
-        targetIds = [String(id)];
+        targetIds = [String(id).trim()];
+      }
+
+      if (targetIds.length === 0 || !targetIds.every(isSafeReservationId)) {
+        return NextResponse.json({ error: 'Identificador de reserva no válido.' }, { status: 400 });
       }
 
       // Buscar exhaustivamente todas las reservas hermanas del grupo en Supabase/Beds24 para cualquier ID recibido
+      const targetSlotsMap = new Map<string, ReactivationRoomSlot>();
       try {
         const expandedIds = new Set<string>(targetIds);
         for (const mainId of targetIds) {
@@ -1325,28 +1357,65 @@ export async function PUT(req: Request) {
             .maybeSingle();
 
           if (mainB24) {
-            const cleanPhone = normalizePhone(mainB24.guest_phone || '');
-            const cleanName = (mainB24.guest_name || '').toLowerCase().trim();
-            const masterIdStr = mainB24.master_id ? String(mainB24.master_id) : null;
+            targetSlotsMap.set(String(mainB24.id), {
+              id: String(mainB24.id),
+              room: mainB24.room || mainB24.unit_id || '',
+              room_name: mainB24.room_name,
+              check_in: mainB24.check_in,
+              check_out: mainB24.check_out,
+              guest_name: mainB24.guest_name,
+              status: mainB24.status,
+            });
+            const masterIdStr = mainB24.master_id ? String(mainB24.master_id).trim() : null;
 
-            // a) Buscar por master_id si existe
-            if (masterIdStr) {
+            // a) Buscar por master_id validado estrictamente numérico (evita inyección en filtro PostgREST)
+            if (masterIdStr && isSafeBeds24Id(masterIdStr)) {
               const { data: masterSiblings } = await supabase
                 .from('beds24_reservations')
-                .select('id')
+                .select('id, room, unit_id, room_name, check_in, check_out, guest_name, status')
                 .or(`master_id.eq.${masterIdStr},id.eq.${masterIdStr}`);
               if (masterSiblings) {
-                masterSiblings.forEach((s: any) => expandedIds.add(String(s.id)));
+                masterSiblings.forEach((s: any) => {
+                  const sId = String(s.id).trim();
+                  if (isSafeReservationId(sId)) {
+                    expandedIds.add(sId);
+                    targetSlotsMap.set(sId, {
+                      id: sId,
+                      room: s.room || s.unit_id || '',
+                      room_name: s.room_name,
+                      check_in: s.check_in,
+                      check_out: s.check_out,
+                      guest_name: s.guest_name,
+                      status: s.status,
+                    });
+                  }
+                });
               }
             }
 
             // b) Buscar donde esta reserva sea el master_id
-            const { data: subSiblings } = await supabase
-              .from('beds24_reservations')
-              .select('id')
-              .eq('master_id', mainId);
-            if (subSiblings) {
-              subSiblings.forEach((s: any) => expandedIds.add(String(s.id)));
+            if (isSafeBeds24Id(mainId)) {
+              const { data: subSiblings } = await supabase
+                .from('beds24_reservations')
+                .select('id, room, unit_id, room_name, check_in, check_out, guest_name, status')
+                .eq('master_id', mainId);
+              if (subSiblings) {
+                subSiblings.forEach((s: any) => {
+                  const sId = String(s.id).trim();
+                  if (isSafeReservationId(sId)) {
+                    expandedIds.add(sId);
+                    targetSlotsMap.set(sId, {
+                      id: sId,
+                      room: s.room || s.unit_id || '',
+                      room_name: s.room_name,
+                      check_in: s.check_in,
+                      check_out: s.check_out,
+                      guest_name: s.guest_name,
+                      status: s.status,
+                    });
+                  }
+                });
+              }
             }
 
             // c) Buscar por fechas idénticas y pertenencia al mismo grupo
@@ -1361,7 +1430,19 @@ export async function PUT(req: Request) {
               if (siblings && siblings.length > 0) {
                 siblings.forEach((s: any) => {
                   if (areBookingsInSameGroup(mainB24, s)) {
-                    expandedIds.add(String(s.id));
+                    const sId = String(s.id).trim();
+                    if (isSafeReservationId(sId)) {
+                      expandedIds.add(sId);
+                      targetSlotsMap.set(sId, {
+                        id: sId,
+                        room: s.room || s.unit_id || '',
+                        room_name: s.room_name,
+                        check_in: s.check_in,
+                        check_out: s.check_out,
+                        guest_name: s.guest_name,
+                        status: s.status,
+                      });
+                    }
                   }
                 });
               }
@@ -1376,6 +1457,18 @@ export async function PUT(req: Request) {
             .maybeSingle();
 
           if (mainLocal) {
+            const locPhysical = String(mainLocal.room_id) === '685543'
+              ? (UNIT_TO_ROOM_600[String(mainLocal.unit_id)] || String(mainLocal.unit_id || ''))
+              : (UNIT_TO_ROOM[String(mainLocal.unit_id)] || String(mainLocal.unit_id || ''));
+            targetSlotsMap.set(String(mainLocal.id), {
+              id: String(mainLocal.id),
+              room: locPhysical,
+              room_name: `Habitación ${locPhysical}`,
+              check_in: mainLocal.check_in,
+              check_out: mainLocal.check_out,
+              guest_name: mainLocal.guest_name,
+              status: mainLocal.status,
+            });
             if (mainLocal.check_in && mainLocal.check_out) {
               const { data: localSiblings } = await supabase
                 .from('local_reservas')
@@ -1387,16 +1480,93 @@ export async function PUT(req: Request) {
               if (localSiblings && localSiblings.length > 0) {
                 localSiblings.forEach((s: any) => {
                   if (areBookingsInSameGroup(mainLocal, s)) {
-                    expandedIds.add(String(s.id));
+                    const sId = String(s.id).trim();
+                    if (isSafeReservationId(sId)) {
+                      const sPhys = String(s.room_id) === '685543'
+                        ? (UNIT_TO_ROOM_600[String(s.unit_id)] || String(s.unit_id || ''))
+                        : (UNIT_TO_ROOM[String(s.unit_id)] || String(s.unit_id || ''));
+                      expandedIds.add(sId);
+                      targetSlotsMap.set(sId, {
+                        id: sId,
+                        room: sPhys,
+                        room_name: `Habitación ${sPhys}`,
+                        check_in: s.check_in,
+                        check_out: s.check_out,
+                        guest_name: s.guest_name,
+                        status: s.status,
+                      });
+                    }
                   }
                 });
               }
             }
           }
         }
-        targetIds = Array.from(expandedIds);
+        targetIds = Array.from(expandedIds).slice(0, MAX_REACTIVATE_BATCH);
       } catch (groupSearchErr) {
         console.error("[Reservas PUT Reactivate] Error buscando hermanos de grupo:", groupSearchErr);
+      }
+
+      // 0. Protección anti-sobreventa: comprobar si alguna habitación del grupo ya fue ocupada mientras estaba cancelada
+      if (!body.forceOverbook && targetSlotsMap.size > 0) {
+        const slots = Array.from(targetSlotsMap.values()).filter(s => s.check_in && s.check_out);
+        if (slots.length > 0) {
+          const minIn = slots.map(s => s.check_in).sort()[0];
+          const maxOut = slots.map(s => s.check_out).sort().slice(-1)[0];
+          const [{ data: activeB24 }, { data: activeLoc }] = await Promise.all([
+            supabase
+              .from('beds24_reservations')
+              .select('id, room, unit_id, room_name, check_in, check_out, guest_name, status')
+              .neq('status', 'cancelled')
+              .lt('check_in', maxOut)
+              .gt('check_out', minIn),
+            supabase
+              .from('local_reservas')
+              .select('id, room_id, unit_id, check_in, check_out, guest_name, status')
+              .neq('status', 'cancelled')
+              .lt('check_in', maxOut)
+              .gt('check_out', minIn),
+          ]);
+          const activeSlots: ReactivationRoomSlot[] = [
+            ...(activeB24 || []).map((r: any) => ({
+              id: String(r.id),
+              room: r.room || r.unit_id || '',
+              room_name: r.room_name,
+              check_in: r.check_in,
+              check_out: r.check_out,
+              guest_name: r.guest_name,
+              status: r.status,
+            })),
+            ...(activeLoc || []).map((r: any) => {
+              const phys = String(r.room_id) === '685543'
+                ? (UNIT_TO_ROOM_600[String(r.unit_id)] || String(r.unit_id || ''))
+                : (UNIT_TO_ROOM[String(r.unit_id)] || String(r.unit_id || ''));
+              return {
+                id: String(r.id),
+                room: phys,
+                room_name: `Habitación ${phys}`,
+                check_in: r.check_in,
+                check_out: r.check_out,
+                guest_name: r.guest_name,
+                status: r.status,
+              };
+            }),
+          ];
+          const conflicts = findReactivationRoomConflicts(slots, activeSlots);
+          if (conflicts.length > 0) {
+            const summary = conflicts
+              .map(c => `Habitación ${c.room} ya ocupada por ${c.conflictingGuest} (ID: ${c.conflictingId}, ${c.conflictingCheckIn} → ${c.conflictingCheckOut})`)
+              .join('; ');
+            return NextResponse.json(
+              {
+                error: `Conflicto de disponibilidad: ${summary}.`,
+                code: 'ROOM_CONFLICT',
+                conflicts,
+              },
+              { status: 409 }
+            );
+          }
+        }
       }
 
       // Separar entre locales y Beds24
@@ -1409,9 +1579,11 @@ export async function PUT(req: Request) {
                         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tId) || 
                         tId.length < 7;
         if (isLocal) {
-          localIds.push(Number(tId));
+          const num = Number(tId);
+          if (Number.isFinite(num) && num > 0) localIds.push(num);
         } else {
-          beds24Ids.push(Number(tId));
+          const num = Number(tId);
+          if (Number.isFinite(num) && num > 0) beds24Ids.push(num);
         }
       }
 
@@ -1471,6 +1643,9 @@ export async function PUT(req: Request) {
               const b24JsonFull = await b24ResFull.json();
               const rawBooking = b24JsonFull.data?.[0];
               if (rawBooking) {
+                // Forzar el nuevo estado ya aceptado por Beds24 (evita que un retraso de propagación read-after-write la vuelva a tratar como cancelada)
+                rawBooking.status = 'request';
+                delete rawBooking.cancelTime;
                 await syncBeds24BookingLocal(rawBooking);
               }
             }
@@ -1489,6 +1664,45 @@ export async function PUT(req: Request) {
         } catch (syncErr) {
           console.error("[Reservas PUT Reactivate] Error al sincronizar tras reactivación:", syncErr);
         }
+      }
+
+      // 3. CRÍTICO: Archivar los logs previos de 'ultimo_aviso' y 'disponibilidad_liberada' del ciclo anterior
+      // (sin borrar auditoría) para que el cron de 3 horas NO vuelva a autocancelar la reserva recién reactivada.
+      try {
+        await Promise.all([
+          supabase
+            .from('whatsapp_logs')
+            .update({ template_name: 'ultimo_aviso_archivado_reactivacion' })
+            .in('reservation_id', targetIds)
+            .eq('template_name', 'ultimo_aviso'),
+          supabase
+            .from('whatsapp_logs')
+            .update({ template_name: 'disponibilidad_liberada_archivada_reactivacion' })
+            .in('reservation_id', targetIds)
+            .eq('template_name', 'disponibilidad_liberada'),
+          supabase
+            .from('ota_messages_log')
+            .update({ template_type: 'disponibilidad_liberada_archivada_reactivacion' })
+            .in('booking_id', targetIds)
+            .eq('template_type', 'disponibilidad_liberada'),
+          supabase
+            .from('employee_logs')
+            .insert([{
+              employee_num: 'ADM',
+              employee_name: 'Servidor (Reactivación)',
+              department: 'admin',
+              module: 'recepcion',
+              action: 'reserva_reactivada_server',
+              room: Array.from(targetSlotsMap.values()).map(s => s.room_name || s.room).filter(Boolean).join(', ') || 'General',
+              details: JSON.stringify({
+                bookingId: String(id),
+                memberIds: targetIds,
+                forceOverbook: Boolean(body.forceOverbook),
+              }),
+            }]),
+        ]);
+      } catch (archiveErr) {
+        console.error("[Reservas PUT Reactivate] Error archivando logs de ciclo previo:", archiveErr);
       }
 
       return NextResponse.json({ 

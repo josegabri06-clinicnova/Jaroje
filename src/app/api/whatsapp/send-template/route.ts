@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
+import { getSessionFromRequest } from '@/lib/session';
 import {
   sendTemplate1_SolicitudRecibida,
   sendTemplate2_UltimoAviso,
@@ -28,6 +29,10 @@ import {
 
 export async function POST(req: Request) {
   try {
+    const session = await getSessionFromRequest(req);
+    if (session?.role !== 'admin' && session?.role !== 'recepcion') {
+      return NextResponse.json({ success: false, error: 'No autorizado.' }, { status: 403 });
+    }
     const { template, booking, lang } = await req.json();
 
     if (!template || !booking) {
@@ -285,7 +290,7 @@ export async function POST(req: Request) {
           if (mIsLocal) {
             await supabase.from('local_reservas').update({ is_acknowledged: true }).eq('id', mId);
           } else {
-            await supabase.from('beds24_reservations').upsert({ id: mId, is_acknowledged: true });
+            await supabase.from('beds24_reservations').update({ is_acknowledged: true }).eq('id', mId);
           }
         } else if (template === 'bienvenida_checkin' && !res.data?.deduplicated) {
           if (mId !== String(activeBooking.id)) {
@@ -301,7 +306,7 @@ export async function POST(req: Request) {
           if (mIsLocal) {
             await supabase.from('local_reservas').update({ last_notice_sent: true, is_acknowledged: true }).eq('id', mId);
           } else {
-            await supabase.from('beds24_reservations').upsert({ id: mId, last_notice_sent: true, is_acknowledged: true });
+            await supabase.from('beds24_reservations').update({ last_notice_sent: true, is_acknowledged: true }).eq('id', mId);
           }
           // Insertar en whatsapp_logs solo para miembros adicionales del grupo (el principal ya fue registrado en sendWhatsAppTemplate)
           if (mId !== String(activeBooking.id)) {

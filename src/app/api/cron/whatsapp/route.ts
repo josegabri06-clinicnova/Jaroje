@@ -23,6 +23,7 @@ import {
 import { isOtaChannel, sendOfficialOtaTemplate, isDummyOrInvalidPhone } from '@/lib/beds24-messages';
 import { expediaNeedsArrivalReminder } from '@/lib/expedia-payable';
 import { RETRY_WAIT_MS } from '@/lib/send-retry-policy';
+import { isNoticeActiveForAutoCancel } from '@/lib/reactivation-guard';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // Hasta 5 minutos de ejecución continua en Vercel Pro
@@ -167,17 +168,22 @@ export async function GET(req: Request) {
         booking_time: b.created_at || null,
         nights,
         status: b.status || 'confirmed',
+        last_notice_sent: Boolean(b.last_notice_sent),
         masterId: null
       };
     });
 
     const allBookings = [...beds24Reservas, ...mappedLocal];
+    const lastNoticeMap = new Map<string, boolean>();
+    for (const loc of mappedLocal) {
+      lastNoticeMap.set(String(loc.id).trim(), Boolean(loc.last_notice_sent));
+    }
 
-    // Enriquecer allBookings con teléfonos y estado real de la tabla 'checkins' y 'beds24_reservations' de Supabase
+    // Enriquecer allBookings con teléfonos, banderas de aviso y estado real de 'checkins' y 'beds24_reservations'
     try {
       const [checkinRes, b24DbRes] = await Promise.all([
         supabase.from('checkins').select('reservation_id, status'),
-        supabase.from('beds24_reservations').select('id, guest_phone, status')
+        supabase.from('beds24_reservations').select('id, guest_phone, status, last_notice_sent')
       ]);
 
       const checkinMap = new Map<string, string>();
@@ -192,8 +198,12 @@ export async function GET(req: Request) {
 
       const b24PhoneMap = new Map<string, string>();
       (b24DbRes.data || []).forEach((r: any) => {
-        if (r.id && r.guest_phone) {
-          b24PhoneMap.set(String(r.id).toLowerCase().trim(), r.guest_phone);
+        if (r.id) {
+          const cleanKey = String(r.id).trim();
+          lastNoticeMap.set(cleanKey, Boolean(r.last_notice_sent));
+          if (r.guest_phone) {
+            b24PhoneMap.set(cleanKey.toLowerCase(), r.guest_phone);
+          }
         }
       });
 
@@ -240,18 +250,37 @@ export async function GET(req: Request) {
       return siblings.some(b => paidOrPendingSet.has(String(b.id)));
     };
 
-    // Helper para obtener la fecha de último aviso de la reserva o de cualquier miembro del grupo
+    // Helper para obtener la fecha de último aviso VIGENTE de la reserva o de cualquier miembro del grupo.
+    // Ignora avisos de ciclos anteriores si la reserva fue reactivada después del aviso o si last_notice_sent fue reseteado a false.
     const getGroupNoticeSentAt = (booking: any): string | undefined => {
-      const bIdStr = String(booking.id);
-      if (ultimoAvisoMap.has(bIdStr)) {
-        return ultimoAvisoMap.get(bIdStr);
-      }
+      const bIdStr = String(booking.id).trim();
       const siblings = allBookings.filter(b => areBookingsInSameGroup(booking, b));
-      for (const member of siblings) {
-        const memberIdStr = String(member.id);
-        if (ultimoAvisoMap.has(memberIdStr)) {
-          return ultimoAvisoMap.get(memberIdStr);
+      const members = [booking, ...siblings];
+
+      let latestReactivatedAt: string | null = null;
+      for (const m of members) {
+        const mReact = reactivatedAtMap.get(String(m.id).trim());
+        if (mReact && (!latestReactivatedAt || mReact > latestReactivatedAt)) {
+          latestReactivatedAt = mReact;
         }
+      }
+
+      const checkMember = (idStr: string): string | undefined => {
+        const sentAt = ultimoAvisoMap.get(idStr);
+        if (!sentAt) return undefined;
+        const flag = lastNoticeMap.has(idStr) ? lastNoticeMap.get(idStr) : null;
+        return isNoticeActiveForAutoCancel({
+          sentAt,
+          reactivatedAt: latestReactivatedAt,
+          lastNoticeSentFlag: flag,
+        }) ? sentAt : undefined;
+      };
+
+      const own = checkMember(bIdStr);
+      if (own) return own;
+      for (const member of siblings) {
+        const sibSent = checkMember(String(member.id).trim());
+        if (sibSent) return sibSent;
       }
       return undefined;
     };
@@ -353,22 +382,51 @@ export async function GET(req: Request) {
     const WHATSAPP_ONLY_TEMPLATES = new Set(['recibimiento_nuevamente_5m', 'recibimiento_nuevamente_10m']);
 
     // --- PRECARGA PARA CANCELACIÓN DE 3 HORAS ---
-    // Obtener logs de 'ultimo_aviso' enviados en los últimos 7 días ordenados por fecha descendente
+    // Obtener logs de 'ultimo_aviso' y reactivaciones en los últimos 7 días
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const { data: ultimoAvisoLogs } = await supabase
-      .from('whatsapp_logs')
-      .select('reservation_id, sent_at')
-      .eq('template_name', 'ultimo_aviso')
-      .gte('sent_at', sevenDaysAgo)
-      .order('sent_at', { ascending: false });
+    const [{ data: ultimoAvisoLogs }, { data: reactivatedLogs }] = await Promise.all([
+      supabase
+        .from('whatsapp_logs')
+        .select('reservation_id, sent_at')
+        .eq('template_name', 'ultimo_aviso')
+        .gte('sent_at', sevenDaysAgo)
+        .order('sent_at', { ascending: false }),
+      supabase
+        .from('employee_logs')
+        .select('details, created_at')
+        .in('action', ['reserva_reactivada', 'reserva_reactivada_server'])
+        .gte('created_at', sevenDaysAgo)
+        .order('created_at', { ascending: false })
+    ]);
 
     const ultimoAvisoMap = new Map<string, string>();
     if (ultimoAvisoLogs) {
       for (const log of ultimoAvisoLogs) {
-        const rId = String(log.reservation_id);
+        const rId = String(log.reservation_id).trim();
         if (!ultimoAvisoMap.has(rId)) {
           ultimoAvisoMap.set(rId, log.sent_at);
         }
+      }
+    }
+
+    const reactivatedAtMap = new Map<string, string>();
+    if (reactivatedLogs) {
+      for (const rLog of reactivatedLogs) {
+        const ts = rLog.created_at;
+        if (!ts) continue;
+        try {
+          const parsed = typeof rLog.details === 'string' ? JSON.parse(rLog.details) : rLog.details;
+          const ids: string[] = [
+            ...(parsed?.bookingId ? [String(parsed.bookingId)] : []),
+            ...(Array.isArray(parsed?.memberIds) ? parsed.memberIds.map((x: unknown) => String(x)) : []),
+          ];
+          for (const rawId of ids) {
+            const cleanId = rawId.trim();
+            if (cleanId && !reactivatedAtMap.has(cleanId)) {
+              reactivatedAtMap.set(cleanId, ts);
+            }
+          }
+        } catch (_) {}
       }
     }
 
@@ -573,7 +631,7 @@ export async function GET(req: Request) {
                 const localIds = localMembers.map(m => Number(m.id));
                 await supabase
                   .from('local_reservas')
-                  .update({ status: 'cancelled', deposit: 0 })
+                  .update({ status: 'cancelled', deposit: 0, last_notice_sent: false })
                   .in('id', localIds);
               }
 
@@ -623,10 +681,16 @@ export async function GET(req: Request) {
               try {
                 await supabase
                   .from('beds24_reservations')
-                  .update({ status: 'cancelled', deposit: 0, updated_at: new Date().toISOString() })
+                  .update({ status: 'cancelled', deposit: 0, last_notice_sent: false, updated_at: new Date().toISOString() })
                   .in('id', groupMemberIds);
               } catch (b24DbErr) {
                 console.error("Error updating beds24_reservations on cancel:", b24DbErr);
+              }
+
+              // Marcar en memoria como canceladas a TODAS las habitaciones del grupo para que las siguientes iteraciones del for no repitan la cancelación
+              for (const m of groupMembers) {
+                m.status = 'cancelled';
+                lastNoticeMap.set(String(m.id).trim(), false);
               }
 
               // 5. Registrar éxito de la cancelación grupal en los logs de auditoría

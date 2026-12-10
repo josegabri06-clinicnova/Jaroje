@@ -3639,17 +3639,29 @@ function ReservasListInner() {
 
     setReactivateLoading(true);
     try {
-      const res = await fetch(`/api/reservas`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: selectedRes.id,
-          ids: memberIds,
-          action: 'reactivate'
-        })
-      });
+      const sendReactivate = async (forceOverbook = false) => {
+        const res = await fetch(`/api/reservas`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: selectedRes.id,
+            ids: memberIds,
+            action: 'reactivate',
+            ...(forceOverbook ? { forceOverbook: true } : {})
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        return { res, data };
+      };
 
-      const data = await res.json();
+      let { res, data } = await sendReactivate(false);
+      if (res.status === 409 && data?.code === 'ROOM_CONFLICT') {
+        const forceOk = window.confirm(
+          `⚠️ ${data.error}\n\n¿Deseas forzar la reactivación de todos modos (para reasignar o cancelar la habitación en conflicto enseguida)?`
+        );
+        if (!forceOk) return;
+        ({ res, data } = await sendReactivate(true));
+      }
       if (!res.ok) throw new Error(data.error || 'Error reactivando la reserva.');
 
       // Registrar log de empleado
