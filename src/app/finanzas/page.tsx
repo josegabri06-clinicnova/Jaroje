@@ -15,7 +15,7 @@ import Link from 'next/link';
 import EmployeeModal from '@/components/EmployeeModal';
 import { Employee, validatePinAsync, getActiveEmployee } from '@/lib/auth';
 import { computeOtaSplit } from '@/lib/beds24-pure';
-import { effectiveOtaCommission, sumDailyRatesMxn } from '@/lib/analytics-metrics';
+import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
  
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
@@ -1308,10 +1308,11 @@ export default function FinanzasPage() {
     if (isBooking) {
       const commission = effectiveOtaCommission('booking', totalBruto, rawComm, rateDesc);
       const preVat = rawComm > 0 ? rawComm : Number((commission / 1.16).toFixed(2));
-      const cardProcessing = Number((totalBruto * 0.031).toFixed(2));
-      const bookingBaseCommission = (cardProcessing > 0 && preVat > cardProcessing)
-        ? Number((preVat - cardProcessing).toFixed(2))
-        : Number((roomBase * 0.18).toFixed(2));
+      // Desglose (antes de IVA): el que anota Booking en la reserva; si no lo trae, 18% de la tarifa y el resto es servicio de pagos.
+      // Así una reserva sin "Payment Charge" no muestra un cargo por pagos que Booking no cobró.
+      const lines = bookingCommissionLines(rateDesc);
+      const bookingBaseCommission = lines ? lines.room : Math.min(preVat, Number((roomBase * 0.18).toFixed(2)));
+      const cardProcessing = lines ? lines.payment : Number(Math.max(0, preVat - bookingBaseCommission).toFixed(2));
       const netRevenue = Number((roomBase - commission).toFixed(2));
       const commissionPct = totalBruto > 0 ? ((commission / totalBruto) * 100).toFixed(2) : '21.15';
 

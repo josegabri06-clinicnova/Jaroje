@@ -69,6 +69,18 @@ export interface RoomConflictInfo {
   conflictingStatus: string;
 }
 
+/**
+ * Habitación física de una fila de `beds24_reservations`: `room` (p. ej. "305"); si falta, el número entre paréntesis del
+ * nombre ("Habitación Doble (305)"); y solo como último recurso `unit_id` si parece un número de habitación. `unit_id` a veces es
+ * el índice de la unidad dentro de su tipo ("1"), que se repetiría entre tipos distintos y daría choques falsos.
+ */
+export function physicalRoomOfRow(row: { room?: string | null; room_name?: string | null; unit_id?: string | number | null }): string {
+  const fromRoomOrName = normalizePhysicalRoom(row.room, row.room_name);
+  if (fromRoomOrName) return fromRoomOrName;
+  const unit = String(row.unit_id ?? '').trim();
+  return /^[1-6]\d{2}$/.test(unit) ? unit : '';
+}
+
 function normalizePhysicalRoom(room?: string | null, roomName?: string | null): string {
   const direct = String(room || '').trim();
   if (direct) return direct;

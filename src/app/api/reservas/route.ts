@@ -13,6 +13,7 @@ import {
   isSafeReservationId,
   isSafeBeds24Id,
   findReactivationRoomConflicts,
+  physicalRoomOfRow,
   type ReactivationRoomSlot,
 } from '@/lib/reactivation-guard';
 import { 
@@ -1359,7 +1360,7 @@ export async function PUT(req: Request) {
           if (mainB24) {
             targetSlotsMap.set(String(mainB24.id), {
               id: String(mainB24.id),
-              room: mainB24.room || mainB24.unit_id || '',
+              room: physicalRoomOfRow(mainB24),
               room_name: mainB24.room_name,
               check_in: mainB24.check_in,
               check_out: mainB24.check_out,
@@ -1381,7 +1382,7 @@ export async function PUT(req: Request) {
                     expandedIds.add(sId);
                     targetSlotsMap.set(sId, {
                       id: sId,
-                      room: s.room || s.unit_id || '',
+                      room: physicalRoomOfRow(s),
                       room_name: s.room_name,
                       check_in: s.check_in,
                       check_out: s.check_out,
@@ -1406,7 +1407,7 @@ export async function PUT(req: Request) {
                     expandedIds.add(sId);
                     targetSlotsMap.set(sId, {
                       id: sId,
-                      room: s.room || s.unit_id || '',
+                      room: physicalRoomOfRow(s),
                       room_name: s.room_name,
                       check_in: s.check_in,
                       check_out: s.check_out,
@@ -1435,7 +1436,7 @@ export async function PUT(req: Request) {
                       expandedIds.add(sId);
                       targetSlotsMap.set(sId, {
                         id: sId,
-                        room: s.room || s.unit_id || '',
+                        room: physicalRoomOfRow(s),
                         room_name: s.room_name,
                         check_in: s.check_in,
                         check_out: s.check_out,
@@ -1502,7 +1503,11 @@ export async function PUT(req: Request) {
             }
           }
         }
-        targetIds = Array.from(expandedIds).slice(0, MAX_REACTIVATE_BATCH);
+        // Un grupo más grande no se reactiva a medias en silencio: se avisa y no se toca nada
+        if (expandedIds.size > MAX_REACTIVATE_BATCH) {
+          return NextResponse.json({ error: `El grupo tiene ${expandedIds.size} habitaciones: el máximo para reactivar de una vez es ${MAX_REACTIVATE_BATCH}.` }, { status: 400 });
+        }
+        targetIds = Array.from(expandedIds);
       } catch (groupSearchErr) {
         console.error("[Reservas PUT Reactivate] Error buscando hermanos de grupo:", groupSearchErr);
       }
@@ -1530,7 +1535,7 @@ export async function PUT(req: Request) {
           const activeSlots: ReactivationRoomSlot[] = [
             ...(activeB24 || []).map((r: any) => ({
               id: String(r.id),
-              room: r.room || r.unit_id || '',
+              room: physicalRoomOfRow(r),
               room_name: r.room_name,
               check_in: r.check_in,
               check_out: r.check_out,

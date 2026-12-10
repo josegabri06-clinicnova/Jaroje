@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { ExternalLink, Loader2, Mail, Save } from 'lucide-react';
 import { getRole } from '@/lib/auth';
-import { gmailComposeUrl, cleanGuestEmail, isDummyOrInvalidEmail } from '@/lib/guest-email';
+import { gmailComposeUrl, cleanGuestEmail, isDummyOrInvalidEmail, isWellFormedEmail } from '@/lib/guest-email';
 
 interface GuestContactFieldProps {
   /** Reserva (la primera es la principal; en grupos, todas las habitaciones) */
@@ -38,7 +38,7 @@ export function GuestContactField({ bookingIds, email, startOnEmail = false, onS
 
   const save = async () => {
     const next = value.trim().toLowerCase();
-    if (next.length > 254 || !/^[^\s@<>,;"'()]+@[^\s@<>,;"'()]+\.[^\s@<>,;"'()]{2,}$/.test(next)) {
+    if (!isWellFormedEmail(next)) {
       setError('Escribe un correo válido.');
       return;
     }
