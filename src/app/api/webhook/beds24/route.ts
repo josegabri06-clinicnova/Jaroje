@@ -10,6 +10,7 @@ import {
 } from '@/lib/whatsapp';
 import { getBeds24Token, clearBeds24Cache, syncBeds24BookingLocal, isInvoicePayment, extractPhoneFromBookingData, isDummyOrInvalidPhone, cleanGuestEmail, updateBeds24BookingPhone } from '@/lib/beds24';
 import { deleteCancelledReservationFinances } from '@/lib/finances';
+import { isFreeConfirmedStay } from '@/lib/price-floors';
 import { isOtaChannel, sendOtaWelcomeMessage, sendOfficialOtaTemplate } from '@/lib/beds24-messages';
 import { maskPhone } from '@/lib/log-mask';
 import { beds24FetchTracked } from '@/lib/beds24-credits';
@@ -349,7 +350,8 @@ export async function POST(req: Request) {
             ? (effectivePaid >= (bookingPrice * 0.5 - 0.01)) 
             : (effectivePaid > 0);
 
-          const isConfirmedBooking = !isRequest && (isPrepaidOTA || (hasMin50Deposit && bStatus === 'confirmed'));
+          const isConfirmedBooking = !isRequest && (isPrepaidOTA || isFreeConfirmedStay(b.price, bStatus, rawSource)
+            || (hasMin50Deposit && bStatus === 'confirmed'));
 
           if (isConfirmedBooking) {
             // RESERVACIÓN CONFIRMADA (Booking.com, Airbnb, con anticipo pagado, etc.):

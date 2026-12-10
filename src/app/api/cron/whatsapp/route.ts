@@ -24,6 +24,7 @@ import { isOtaChannel, sendOfficialOtaTemplate, isDummyOrInvalidPhone } from '@/
 import { expediaNeedsArrivalReminder } from '@/lib/expedia-payable';
 import { RETRY_WAIT_MS } from '@/lib/send-retry-policy';
 import { isNoticeActiveForAutoCancel } from '@/lib/reactivation-guard';
+import { isFreeConfirmedStay } from '@/lib/price-floors';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // Hasta 5 minutos de ejecución continua en Vercel Pro
@@ -776,7 +777,8 @@ export async function GET(req: Request) {
         const effectiveDeposit = Math.max(actualPaid, depositVal);
         const hasMin50 = bPrice > 0 ? (effectiveDeposit >= (bPrice * 0.5 - 0.01)) : (effectiveDeposit > 0);
         const isRequestStatus = String(booking.status || '').toLowerCase() === 'request';
-        const isConfirmed = !isRequestStatus && (isPrepaidOtaBooking || (hasMin50 && String(booking.status || '').toLowerCase() === 'confirmed'));
+        const isConfirmed = !isRequestStatus && (isPrepaidOtaBooking || isFreeConfirmedStay(booking.price, booking.status, booking.channel)
+          || (hasMin50 && String(booking.status || '').toLowerCase() === 'confirmed'));
         const isExpediaUnpaid = !isConfirmed && channelLower.includes('expedia');
 
         // Reservas confirmadas (OTAs prepagadas Airbnb/Booking o directas con anticipo): Solo se evalúan si fueron creadas en las últimas 48h.

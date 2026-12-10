@@ -14,7 +14,9 @@ export async function checkNewStayPrices(
     const data = await res.json().catch(() => ({}));
     const errors: string[] = Array.isArray(data?.errors) ? data.errors : [];
     if (res.ok && data?.ok) return null;
-    if (!res.ok || errors.length === 0) return errors[0] || 'No se pudo comprobar el precio mínimo. Inténtalo de nuevo.';
+    // El servidor responde con error y este código cuando falta o falla el PIN de administrador
+    const belowFloor = data?.code === 'PRICE_BELOW_FLOOR' && errors.length > 0;
+    if (!belowFloor && (!res.ok || errors.length === 0)) return errors[0] || 'No se pudo comprobar el precio mínimo. Inténtalo de nuevo.';
     return ['⛔ No se puede reservar por debajo del precio mínimo.', ...errors].join('\n\n');
   } catch {
     return 'No se pudo comprobar el precio mínimo (sin conexión). Inténtalo de nuevo.';

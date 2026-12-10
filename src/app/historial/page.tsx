@@ -279,6 +279,8 @@ const resolveDeepLink = (log: any) => {
 const AUDIT_ALLOWED_ACTIONS = new Set([
   // Reservaciones
   'reserva_creada', 'reserva_creada_webhook', 'reserva_cancelada',
+  // Precio por debajo del mínimo autorizado con PIN
+  'precio_bajo_minimo_autorizado',
   // Check In / Walk In / Check Out
   'check_in', 'check_in_procesado', 'walk_in', 'check_out',
   // Reasignación y extensión

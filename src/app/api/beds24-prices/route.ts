@@ -5,6 +5,7 @@ import { getBeds24Token, getSeason, getAllChildRoomIds } from '@/lib/beds24';
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 import { hotelToday } from '@/lib/hotel-date';
 import { loadPriceFloorContext } from '@/lib/price-floors-server';
+import { floorOverrideOrReject } from '@/lib/price-pin-server';
 import {
   PRICE_FLOORS_KEY, datesInclusive, findRateViolations, describeViolations, validatePriceFloorsInput,
   changedSeasonPriceViolations, changedDiscountViolations,
@@ -373,8 +374,10 @@ export async function PUT(req: Request) {
     const floorCtx = await loadPriceFloorContext();
     const nights = calendarEntries.flatMap((e: { from: string; to: string }) => datesInclusive(e.from < today ? today : e.from, e.to));
     const violations = findRateViolations(floorCtx.floors, String(roomId), priceRaw, nights, floorCtx.ranges);
+    // Por debajo del mínimo solo con el PIN de administrador
     if (violations.length > 0) {
-      return NextResponse.json({ success: false, error: describeViolations(String(roomId), violations) }, { status: 400 });
+      const rejected = await floorOverrideOrReject(req, describeViolations(String(roomId), violations));
+      if (rejected) return rejected;
     }
 
     const roomIdsToUpdate = getAllChildRoomIds(roomId);
@@ -453,7 +456,8 @@ export async function POST(req: Request) {
         ...(temp_discounts ? changedDiscountViolations(temp_discounts, prev('temp_discounts'), floorCtx.floors, floorCtx.ranges, hotelToday()) : []),
       ];
       if (problems.length > 0) {
-        return NextResponse.json({ success: false, error: problems.join('\n') }, { status: 400 });
+        const rejected = await floorOverrideOrReject(req, problems.join('\n'));
+        if (rejected) return rejected;
       }
     }
 

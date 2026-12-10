@@ -40,7 +40,7 @@ export default function PriceFloorsEditor() {
   };
 
   const save = async () => {
-    if (!window.confirm('¿Guardar los precios mínimos?\n\nA partir de ahora no se podrá guardar ninguna tarifa por debajo de estos importes (con impuestos).')) return;
+    if (!window.confirm('¿Guardar los precios mínimos?\n\nA partir de ahora, guardar una tarifa o reserva por debajo de estos importes (con impuestos) pedirá el PIN de administrador.')) return;
     setSaving(true);
     setMessage(null);
     try {
@@ -74,7 +74,7 @@ export default function PriceFloorsEditor() {
           <div>
             <h3 className="text-[14px] font-black text-zinc-900 tracking-tight">Precios Mínimos de Seguridad</h3>
             <p className="text-[11.5px] text-zinc-500 font-medium mt-0.5">
-              Lo menos que puede costar una noche en venta directa, con impuestos. Ninguna tarifa puede guardarse por debajo.
+              Lo menos que puede costar una noche en venta directa, con impuestos. Por debajo solo se guarda con el PIN de administrador.
             </p>
           </div>
         </div>
