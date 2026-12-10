@@ -25,18 +25,33 @@ export function keepsOtaPrice(source?: string | null): boolean {
   return ['airbnb', 'booking', 'expedia'].some(ota => s.includes(ota));
 }
 
-export type ChannelKey = 'airbnb' | 'booking' | 'expedia' | 'google' | 'whatsapp' | 'jaroje' | 'directo' | 'otro';
+export type ChannelKey = 'airbnb' | 'booking' | 'expedia' | 'google' | 'whatsapp' | 'walkin' | 'directo' | 'otro';
+
+/** Canal de quien llega sin reserva y hace check-in en recepción */
+export const WALK_IN_CHANNEL = 'Walk-in';
+
+/**
+ * Nombre actual de un canal guardado. "Recepción" pasó a llamarse "Walk-in", y "Jaroje Oficial" (reservas escritas a mano
+ * en Beds24 con la cuenta del hotel) cuenta como Directo.
+ */
+export function normalizeChannel(channel: string | null | undefined): string {
+  const raw = String(channel || '').trim();
+  const ch = raw.toLowerCase();
+  if (!raw || ch.includes('jaroje')) return 'Directo';
+  if (ch === 'recepción' || ch === 'recepcion' || ch.includes('walk-in') || ch.includes('walkin')) return WALK_IN_CHANNEL;
+  return raw;
+}
 
 /** Canal normalizado a partir del texto de Beds24 o de la app ('Booking.com', 'airbnb', 'Directo', vacío…) */
 export function channelKey(channel: string | null | undefined): ChannelKey {
-  const ch = String(channel || '').trim().toLowerCase();
-  if (!ch || ch === 'directo' || ch === 'directa') return 'directo';
+  const ch = normalizeChannel(channel).toLowerCase();
+  if (ch === 'directo' || ch === 'directa') return 'directo';
+  if (ch === 'walk-in') return 'walkin';
   if (ch.includes('airbnb')) return 'airbnb';
   if (ch.includes('booking')) return 'booking';
   if (ch.includes('expedia')) return 'expedia';
   if (ch.includes('google')) return 'google';
   if (ch.includes('whatsapp') || ch.includes('whatssap')) return 'whatsapp';
-  if (ch.includes('jaroje')) return 'jaroje';
   return 'otro';
 }
 
@@ -51,7 +66,7 @@ export const CHANNEL_STYLES: Record<ChannelKey, { label: string; emoji: string; 
   expedia:  { label: 'Expedia',        emoji: '✈️', pill: 'bg-expedia/10 text-orange-700',   solid: 'bg-expedia text-white',     dot: 'bg-expedia' },
   google:   { label: 'Google Ads',     emoji: '🎯', pill: 'bg-green-50 text-green-700',      solid: 'bg-green-600 text-white',   dot: 'bg-green-600' },
   whatsapp: { label: 'WhatsApp',       emoji: '💬', pill: 'bg-emerald-50 text-emerald-700',  solid: 'bg-emerald-600 text-white', dot: 'bg-emerald-600' },
-  jaroje:   { label: 'Jaroje Oficial', emoji: '🏨', pill: 'bg-indigo-50 text-indigo-700',    solid: 'bg-indigo-600 text-white',  dot: 'bg-indigo-600' },
+  walkin:   { label: 'Walk-in',        emoji: '🚶', pill: 'bg-violet-50 text-violet-700',    solid: 'bg-violet-600 text-white',  dot: 'bg-violet-600' },
   directo:  { label: 'Directo',        emoji: '📞', pill: 'bg-directo/10 text-teal-700',     solid: 'bg-directo text-white',     dot: 'bg-directo' },
   otro:     { label: 'Otro',           emoji: '📞', pill: 'bg-zinc-100 text-zinc-600',       solid: 'bg-zinc-500 text-white',    dot: 'bg-zinc-400' },
 };
@@ -59,7 +74,7 @@ export const CHANNEL_STYLES: Record<ChannelKey, { label: string; emoji: string; 
 /** Mismos colores en hexadecimal, para estilos en línea (gráficos). Deben coincidir con globals.css (@theme). */
 export const CHANNEL_HEX: Record<ChannelKey, string> = {
   booking: '#1e3a8a', airbnb: '#e11d48', expedia: '#ea7c0c', google: '#16a34a',
-  whatsapp: '#059669', jaroje: '#4f46e5', directo: '#0d9488', otro: '#71717a',
+  whatsapp: '#059669', walkin: '#7c3aed', directo: '#0d9488', otro: '#71717a',
 };
 
 /** Nombre a mostrar de un canal: el de la tabla, o el texto original si es un canal desconocido */

@@ -129,7 +129,7 @@ function parseLogDetails(detailsStr: string | null | undefined): { text: string;
           isCheckIn,
           isCheckOut,
           isWalkIn,
-          channel: isWalkIn ? 'Recepción' : 'Directo'
+          channel: isWalkIn ? 'Walk-in' : 'Directo'
         }
       }
     };

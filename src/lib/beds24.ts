@@ -1106,9 +1106,10 @@ async function doFetchAndMapBeds24Bookings(fast: boolean = false, includeCancell
     if (rawSource.includes('airbnb') || guestNameUpper.includes('PAGADO A')) channel = 'Airbnb';
     else if (rawSource.includes('booking') || guestNameUpper.includes('PAGADO B')) channel = 'Booking.com';
     else if (rawSource.includes('expedia')) channel = 'Expedia';
+    else if (rawSource.includes('walk-in')) channel = 'Walk-in';
     else if (rawSource.includes('whatsapp') || rawSource.includes('n8n')) channel = 'WhatsApp';
     else if (rawSource.includes('google') || rawSource.includes('gpa') || rawSource.includes('hpa')) channel = 'Google';
-    else if (rawSource.includes('jaroje') || rawSource.includes('condominiosjaroje')) channel = 'Jaroje Oficial';
+    else if (rawSource.includes('jaroje') || rawSource.includes('condominiosjaroje')) channel = 'Directo'; // escritas a mano en Beds24 con la cuenta del hotel
     else if (rawSource.includes('beds24')) channel = 'Google'; // Booking Page de Beds24
 
     const arrivalDate = b.arrival ? new Date(b.arrival) : null;
@@ -1214,9 +1215,10 @@ async function doFetchAndMapBeds24Bookings(fast: boolean = false, includeCancell
       if (rawSource.includes('airbnb') || guestNameUpper.includes('PAGADO A')) channel = 'Airbnb';
       else if (rawSource.includes('booking') || guestNameUpper.includes('PAGADO B')) channel = 'Booking.com';
       else if (rawSource.includes('expedia')) channel = 'Expedia';
+      else if (rawSource.includes('walk-in')) channel = 'Walk-in';
       else if (rawSource.includes('whatsapp') || rawSource.includes('n8n') || rawSource.includes('wapp')) channel = 'WhatsApp';
       else if (rawSource.includes('google') || rawSource.includes('gpa') || rawSource.includes('hpa')) channel = 'Google';
-      else if (rawSource.includes('jaroje') || rawSource.includes('condominiosjaroje')) channel = 'Jaroje Oficial';
+      else if (rawSource.includes('jaroje') || rawSource.includes('condominiosjaroje')) channel = 'Directo'; // escritas a mano en Beds24 con la cuenta del hotel
       else if (rawSource.includes('beds24')) channel = 'Google'; // Booking Page de Beds24
 
       const isOTA = ['Airbnb', 'Booking.com', 'Expedia'].includes(channel);
@@ -2176,9 +2178,10 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
   if (rawSource.includes('airbnb') || guestNameUpper.includes('PAGADO A')) channel = 'Airbnb';
   else if (rawSource.includes('booking') || guestNameUpper.includes('PAGADO B')) channel = 'Booking.com';
   else if (rawSource.includes('expedia')) channel = 'Expedia';
+  else if (rawSource.includes('walk-in')) channel = 'Walk-in';
   else if (rawSource.includes('whatsapp') || rawSource.includes('n8n') || rawSource.includes('wapp')) channel = 'WhatsApp';
   else if (rawSource.includes('google') || rawSource.includes('gpa') || rawSource.includes('hpa')) channel = 'Google';
-  else if (rawSource.includes('jaroje') || rawSource.includes('condominiosjaroje')) channel = 'Jaroje Oficial';
+  else if (rawSource.includes('jaroje') || rawSource.includes('condominiosjaroje')) channel = 'Directo'; // escritas a mano en Beds24 con la cuenta del hotel
   else if (rawSource.includes('beds24')) channel = 'Google';
 
   const roomData = getRoomMetadata(b.roomId, b.roomName);
@@ -2523,9 +2526,10 @@ export async function syncBeds24ReservationsRange(
       if (rawSource.includes('airbnb') || guestNameUpper.includes('PAGADO A')) channel = 'Airbnb';
       else if (rawSource.includes('booking') || guestNameUpper.includes('PAGADO B')) channel = 'Booking.com';
       else if (rawSource.includes('expedia')) channel = 'Expedia';
+      else if (rawSource.includes('walk-in')) channel = 'Walk-in';
       else if (rawSource.includes('whatsapp') || rawSource.includes('n8n') || rawSource.includes('wapp')) channel = 'WhatsApp';
       else if (rawSource.includes('google') || rawSource.includes('gpa') || rawSource.includes('hpa')) channel = 'Google';
-      else if (rawSource.includes('jaroje') || rawSource.includes('condominiosjaroje')) channel = 'Jaroje Oficial';
+      else if (rawSource.includes('jaroje') || rawSource.includes('condominiosjaroje')) channel = 'Directo'; // escritas a mano en Beds24 con la cuenta del hotel
       else if (rawSource.includes('beds24')) channel = 'Google';
 
       const isOTA = ['Airbnb', 'Booking.com', 'Expedia'].includes(channel);

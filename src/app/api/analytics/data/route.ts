@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { airbnbRetainedTaxes, effectiveOtaCommission } from '@/lib/analytics-metrics';
+import { normalizeChannel } from '@/lib/channels';
 import { getUnitName, cleanGuestEmail } from '@/lib/beds24';
 
 export const dynamic = 'force-dynamic';
@@ -66,7 +67,7 @@ export async function GET(req: Request) {
       // Airbnb/Booking solo para los cobros. Aquí se muestra el canal real de Beds24 para que las noches por canal coincidan con sus informes.
       const guestNameUpper = String(b.guest_name || '').toUpperCase();
       const isManualOtaEntry = guestNameUpper.includes('PAGADO A') || guestNameUpper.includes('PAGADO B');
-      const channel = isManualOtaEntry ? 'Directo' : (b.channel || 'Directo');
+      const channel = isManualOtaEntry ? 'Directo' : normalizeChannel(b.channel);
       const price = Number(b.price || b.price_estimate || 0);
       const rateDesc = beds24Info?.rateDescription || b.rate_description || '';
       const commissionVal = effectiveOtaCommission(channel, price, rawCommission, rateDesc);
@@ -132,7 +133,7 @@ export async function GET(req: Request) {
         guest_email: cleanGuestEmail(l.email || l.guest_email),
         status: l.status || 'confirmed',
         source: 'local',
-        channel: l.channel || 'Directo',
+        channel: normalizeChannel(l.channel),
         room_name: roomNumber ? `Habitación ${roomNumber}` : 'Habitación Local',
         room: roomNumber,
         room_id: 0,

@@ -9,7 +9,12 @@ describe('canales: nombre y colores en un solo sitio', () => {
     expect(channelKey('Expedia')).toBe('expedia');
     expect(channelKey('Google Ads')).toBe('google');
     expect(channelKey('WhatsApp')).toBe('whatsapp');
-    expect(channelKey('Jaroje Oficial')).toBe('jaroje');
+    // "Jaroje Oficial" cuenta como Directo y "Recepción" ahora se llama Walk-in
+    expect(channelKey('Jaroje Oficial')).toBe('directo');
+    expect(channelKey('Recepción')).toBe('walkin');
+    expect(channelKey('Directo (Walk-In)')).toBe('walkin');
+    expect(channelLabel('Recepción')).toBe('Walk-in');
+    expect(channelLabel('Jaroje Oficial')).toBe('Directo');
     expect(channelKey('Directo')).toBe('directo');
     expect(channelKey('')).toBe('directo');
     expect(channelKey(null)).toBe('directo');

@@ -3723,6 +3723,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               checkOut: selectedReserva.check_out || todayStr,
               guestName: selectedReserva.guest_name || 'Walk-In',
               isBlock: false,
+              ...(selectedReserva.id === 'walkin' ? { origin: 'Walk-in' } : {}),
               price: room.roomTotal,
               deposit: 0,
               phone: selectedReserva.guest_phone || '',

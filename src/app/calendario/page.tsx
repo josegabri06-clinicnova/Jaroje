@@ -291,7 +291,7 @@ const getReservaStatusColor = (booking: any, todayStr: string) => {
 // Se recuerda en el dispositivo.
 type ColorMode = 'canal' | 'estado';
 const COLOR_MODE_KEY = 'jaroje_calendar_color_mode';
-const LEGEND_CHANNELS: ChannelKey[] = ['booking', 'airbnb', 'expedia', 'directo'];
+const LEGEND_CHANNELS: ChannelKey[] = ['booking', 'airbnb', 'expedia', 'directo', 'walkin'];
 
 /** Línea vertical del día de hoy (atraviesa la columna de arriba abajo) */
 function TodayLine() {
