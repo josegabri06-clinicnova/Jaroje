@@ -17,7 +17,7 @@ import { sendGroupDeposit, groupDepositWarning } from '@/lib/group-deposit-clien
 import { AnticipoComprobante, EMPTY_PROOF, isProofComplete, splitDepositIncrease, registerDepositIncome } from '@/components/AnticipoComprobante';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 import { getBeds24RoomIdAndUnit, getDirectTotalForStay, computeOtaSplit, getCapacityRules, areBookingsInSameGroup } from '@/lib/beds24-pure';
-import { CHANNEL_COLLECT_OTAS, CHANNEL_STYLES, channelKey, getCalendarFirstName, keepsOtaPrice, type ChannelKey } from '@/lib/channels';
+import { CHANNEL_COLLECT_OTAS, CHANNEL_HEX, CHANNEL_STYLES, channelKey, getCalendarFirstName, keepsOtaPrice, type ChannelKey } from '@/lib/channels';
 import { ChannelPill } from '@/components/ui/ChannelPill';
 import { StatTile } from '@/components/ui/StatTile';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -2531,8 +2531,11 @@ export default function CalendarPage() {
                     const firstName = booking ? getCalendarFirstName(booking.guest_name) : '';
 
                     if (booking && colorMode === 'canal') {
-                      // Barra continua del color del canal: esquinas redondeadas al llegar y en la última noche; el primer nombre abarca toda la estancia visible
-                      const style = CHANNEL_STYLES[channelKey(booking.channel)];
+                      // Barra continua en el color suave del canal. Como en el diseño anterior: línea gruesa e intensa el día de entrada
+                      // y la misma línea apagada en la última noche. El primer nombre abarca toda la estancia visible.
+                      const key = channelKey(booking.channel);
+                      const style = CHANNEL_STYLES[key];
+                      const hex = CHANNEL_HEX[key];
                       const done = booking.checked_out || booking.is_checked_out;
                       return (
                         <div
@@ -2542,14 +2545,21 @@ export default function CalendarPage() {
                           className={`relative h-9 py-1 cursor-pointer ${isArrival ? 'pl-0.5' : ''} ${isLastNight ? 'pr-0.5 border-r border-zinc-100 last:border-r-0' : ''}`}
                         >
                           {todayCol && <TodayLine />}
-                          <div className={`h-full w-full ${style.solid} ${isArrival ? 'rounded-l-md' : ''} ${isLastNight ? 'rounded-r-md' : ''} ${done ? 'opacity-45' : ''}`} />
+                          <div
+                            className={`h-full w-full ${isArrival ? 'rounded-l-md' : ''} ${isLastNight ? 'rounded-r-md' : ''} ${done ? 'opacity-45' : ''}`}
+                            style={{
+                              backgroundColor: `${hex}2e`,
+                              borderLeft: isArrival ? `4px solid ${hex}` : undefined,
+                              borderRight: isLastNight ? `4px solid ${hex}66` : undefined,
+                            }}
+                          />
                           {showName && firstName && (
                             <span
                               style={{
-                                left: isArrival ? '7px' : '5px',
-                                width: `calc(${span * 100}% - ${isArrival ? 10 : 8}px)`,
+                                left: isArrival ? '9px' : '5px',
+                                width: `calc(${span * 100}% - ${isArrival ? 14 : 8}px)`,
                               }}
-                              className={`pointer-events-none absolute inset-y-1 z-[4] flex items-center text-[10px] font-bold text-white${done ? ' opacity-70' : ''}`}
+                              className={`pointer-events-none absolute inset-y-1 z-[4] flex items-center text-[10px] font-extrabold ${style.text}${done ? ' opacity-60' : ''}`}
                             >
                               <span className="block w-full truncate">{firstName}</span>
                             </span>
@@ -2627,6 +2637,14 @@ export default function CalendarPage() {
                 <span className="text-[11px] font-semibold text-zinc-500">{CHANNEL_STYLES[key].label}</span>
               </div>
             ))}
+            <div className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded bg-booking/20 border-l-4 border-booking" />
+              <span className="text-[11px] font-semibold text-zinc-500">Entrada</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded bg-booking/20 border-r-4 border-booking/40" />
+              <span className="text-[11px] font-semibold text-zinc-500">Última noche (sale al día siguiente)</span>
+            </div>
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-booking opacity-45" />
               <span className="text-[11px] font-semibold text-zinc-500">Salida completada</span>
