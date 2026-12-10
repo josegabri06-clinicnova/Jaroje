@@ -2531,7 +2531,8 @@ export default function CalendarPage() {
                     const firstName = booking ? getCalendarFirstName(booking.guest_name) : '';
 
                     if (booking && colorMode === 'canal') {
-                      // Barra continua del color del canal: esquinas redondeadas al llegar y en la última noche; el primer nombre abarca toda la estancia visible
+                      // Barra continua del color del canal: línea oscura el día de entrada (check-in) y final apagado en la última noche
+                      // (check-out); el primer nombre abarca toda la estancia visible
                       const style = CHANNEL_STYLES[channelKey(booking.channel)];
                       const done = booking.checked_out || booking.is_checked_out;
                       return (
@@ -2542,12 +2543,15 @@ export default function CalendarPage() {
                           className={`relative h-9 py-1 cursor-pointer ${isArrival ? 'pl-0.5' : ''} ${isLastNight ? 'pr-0.5 border-r border-zinc-100 last:border-r-0' : ''}`}
                         >
                           {todayCol && <TodayLine />}
-                          <div className={`h-full w-full ${style.solid} ${isArrival ? 'rounded-l-md' : ''} ${isLastNight ? 'rounded-r-md' : ''} ${done ? 'opacity-45' : ''}`} />
+                          <div className={`relative h-full w-full overflow-hidden ${style.solid} ${isArrival ? 'rounded-l-md' : ''} ${isLastNight ? 'rounded-r-md' : ''} ${done ? 'opacity-45' : ''}`}>
+                            {isArrival && <span className="absolute inset-y-0 left-0 w-[5px] bg-black/50" />}
+                            {isLastNight && <span className="absolute inset-y-0 right-0 w-[35%] bg-white/45" />}
+                          </div>
                           {showName && firstName && (
                             <span
                               style={{
-                                left: isArrival ? '7px' : '5px',
-                                width: `calc(${span * 100}% - ${isArrival ? 10 : 8}px)`,
+                                left: isArrival ? '10px' : '5px',
+                                width: `calc(${span * 100}% - ${isArrival ? 13 : 8}px)`,
                               }}
                               className={`pointer-events-none absolute inset-y-1 z-[4] flex items-center text-[10px] font-bold text-white${done ? ' opacity-70' : ''}`}
                             >
@@ -2627,6 +2631,14 @@ export default function CalendarPage() {
                 <span className="text-[11px] font-semibold text-zinc-500">{CHANNEL_STYLES[key].label}</span>
               </div>
             ))}
+            <div className="flex items-center gap-1.5">
+              <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 left-0 w-[5px] bg-black/50" /></span>
+              <span className="text-[11px] font-semibold text-zinc-500">Check-in</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 right-0 w-1/2 bg-white/45" /></span>
+              <span className="text-[11px] font-semibold text-zinc-500">Check-out (última noche)</span>
+            </div>
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-booking opacity-45" />
               <span className="text-[11px] font-semibold text-zinc-500">Salida completada</span>
