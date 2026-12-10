@@ -11,7 +11,7 @@ vi.mock('@/lib/supabase-admin', () => ({
 }));
 
 import { floorOverrideOrReject } from '@/lib/price-pin-server';
-import { isBelowFloorError } from '@/lib/price-floors';
+import { isBelowFloorError, isFreeConfirmedStay } from '@/lib/price-floors';
 import { createPricePinFetch } from '@/lib/price-pin-fetch';
 
 const MESSAGE = 'Habitación Doble: el precio está por debajo del mínimo permitido.';
@@ -55,7 +55,7 @@ describe('Bajar del precio mínimo con PIN', () => {
   it('tras demasiados fallos se bloquea', async () => {
     state.locked = true;
     const res = await floorOverrideOrReject(request('4321'), MESSAGE);
-    expect(res?.status).toBe(429);
+    expect(res?.status).toBe(403);
     expect((await res?.json()).pinRequired).toBeUndefined();
   });
 
@@ -94,6 +94,19 @@ describe('Pantalla: pedir el PIN y repetir el guardado', () => {
     expect(askPin.mock.calls.map(c => c[1])).toEqual([false, true]);
   });
 
+  it('el PIN recordado caduca aunque se siga usando', async () => {
+    vi.useFakeTimers();
+    const askPin = vi.fn(async () => '4321');
+    const f = createPricePinFetch(server() as unknown as typeof fetch, askPin, 'https://app.local');
+    await save(f);
+    vi.advanceTimersByTime(60_000);
+    await save(f);
+    vi.advanceTimersByTime(40_000);
+    await save(f);
+    expect(askPin).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it('no toca las lecturas ni otras rutas', async () => {
     const base = server();
     const askPin = vi.fn(async () => '4321');
@@ -101,5 +114,20 @@ describe('Pantalla: pedir el PIN y repetir el guardado', () => {
     await f('/api/reservas?t=1');
     await save(f, '/api/tasks');
     expect(askPin).not.toHaveBeenCalled();
+  });
+});
+
+describe('Habitación gratis', () => {
+  it('confirmada con precio 0 no espera anticipo', () => {
+    expect(isFreeConfirmedStay(0, 'confirmed', 'Directo')).toBe(true);
+    expect(isFreeConfirmedStay('0', 'confirmed', 'Recepción')).toBe(true);
+  });
+
+  it('no cuenta si no hay precio, si no está confirmada o si es Expedia', () => {
+    expect(isFreeConfirmedStay(undefined, 'confirmed', 'Directo')).toBe(false);
+    expect(isFreeConfirmedStay('', 'confirmed', 'Directo')).toBe(false);
+    expect(isFreeConfirmedStay(0, 'request', 'Directo')).toBe(false);
+    expect(isFreeConfirmedStay(0, 'confirmed', 'Expedia')).toBe(false);
+    expect(isFreeConfirmedStay(1500, 'confirmed', 'Directo')).toBe(false);
   });
 });

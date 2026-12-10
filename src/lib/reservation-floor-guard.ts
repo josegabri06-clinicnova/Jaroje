@@ -64,8 +64,9 @@ async function findCurrent(ids: string[]): Promise<Map<string, Current>> {
  * Si la base no responde no se frena nada: los cambios del día a día (check-in, notas) no pueden quedar bloqueados por esto.
  */
 export async function editedReservationsFloorError(edits: Edit[]): Promise<string | null> {
-  const candidates = edits.filter(e => hasPrice(e.price) && e.id !== undefined && e.id !== null).slice(0, MAX_ROOMS);
+  const candidates = edits.filter(e => hasPrice(e.price) && e.id !== undefined && e.id !== null);
   if (candidates.length === 0) return null;
+  if (candidates.length > MAX_ROOMS) return 'Demasiadas habitaciones.';
   let ctx: Awaited<ReturnType<typeof loadPriceFloorContext>>;
   let current: Map<string, Current>;
   try {

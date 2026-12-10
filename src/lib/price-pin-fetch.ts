@@ -6,8 +6,8 @@
 import { PRICE_PIN_HEADER } from '@/lib/price-floors';
 
 const GATED_PATHS = new Set(['/api/reservas', '/api/reservas/price-check', '/api/beds24-prices']);
-/** Un grupo guarda habitación por habitación: el PIN recién validado se reutiliza durante este margen */
-const REUSE_MS = 60_000;
+/** Un grupo guarda habitación por habitación: el PIN escrito se reutiliza hasta este plazo (fijo, no se alarga al usarlo) */
+const REUSE_MS = 90_000;
 
 export function createPricePinFetch(
   baseFetch: typeof fetch,
@@ -37,18 +37,19 @@ export function createPricePinFetch(
       return baseFetch(input, { ...init, headers, ...(afterPrompt ? { signal: undefined } : {}) });
     };
 
-    let used = known && Date.now() - known.at < REUSE_MS ? known.pin : '';
-    let response = await send(used);
-    for (let attempt = 0; attempt < 5; attempt++) {
+    if (known && Date.now() - known.at >= REUSE_MS) known = null;
+    let response = await send(known?.pin || '');
+    let typed = '';
+    for (let attempt = 0; attempt < 5 && !response.ok; attempt++) {
       const data = await response.clone().json().catch(() => null);
       if (!data?.pinRequired) break;
       if (data.pinWrong) known = null;
       const entered = await ask(String(data.floorMessage || data.error || ''), Boolean(data.pinWrong));
       if (!entered) return response; // cancelado: la pantalla muestra el error de siempre
-      used = entered;
-      response = await send(used, true);
+      typed = entered;
+      response = await send(typed, true);
     }
-    if (used && response.ok) known = { pin: used, at: Date.now() };
+    if (typed && response.ok) known = { pin: typed, at: Date.now() };
     return response;
   };
 }

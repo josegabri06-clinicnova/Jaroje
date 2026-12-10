@@ -498,7 +498,6 @@ export async function POST(req: Request) {
       checkOut, 
       guestName, 
       isBlock = false, 
-      price,
       deposit,
       phone,
       numAdult,
@@ -507,6 +506,8 @@ export async function POST(req: Request) {
       sendWhatsApp = true,
       portalSettings
     } = body;
+    // Vacío o nulo = "sin precio". Sin esto se saltaba el mínimo y la reserva se guardaba en 0
+    const price = body.price === null || body.price === '' ? undefined : body.price;
 
     if (!roomId || !unitId || !checkIn || !checkOut) {
       return NextResponse.json({ error: 'Faltan parámetros: roomId, unitId, checkIn, checkOut' }, { status: 400 });
@@ -607,7 +608,7 @@ export async function POST(req: Request) {
             };
 
             const isPrepaidOTA = ['airbnb', 'booking', 'vrbo'].some(ota => String(data.channel || '').toLowerCase().includes(ota));
-            const isConfirmed = isPrepaidOTA || Number(bookingForWA.deposit || 0) > 0 || Number((bookingForWA as any).actualPaid || 0) > 0;
+            const isConfirmed = isCourtesy || isPrepaidOTA || Number(bookingForWA.deposit || 0) > 0 || Number((bookingForWA as any).actualPaid || 0) > 0;
             const templateName = isConfirmed ? 'reservacion_confirmada' : 'solicitud_recibida';
 
             const { data: existingLog } = await supabase
@@ -834,7 +835,7 @@ export async function POST(req: Request) {
           };
 
           const isPrepaidOTA = ['airbnb', 'booking', 'vrbo'].some(ota => String(body.channel || '').toLowerCase().includes(ota));
-          const isConfirmed = isPrepaidOTA || Number(bookingForWA.deposit || 0) > 0 || Number((bookingForWA as any).actualPaid || 0) > 0;
+          const isConfirmed = isCourtesy || isPrepaidOTA || Number(bookingForWA.deposit || 0) > 0 || Number((bookingForWA as any).actualPaid || 0) > 0;
           const templateName = isConfirmed ? 'reservacion_confirmada' : 'solicitud_recibida';
 
           const { data: existingLog } = await supabase
@@ -1299,6 +1300,13 @@ export async function PUT(req: Request) {
     const body = await req.json();
     const { id, roomName, guestName, phone, numAdult, numChild, notes, deposit, checkIn, checkOut, portalSettings, preview } = body;
     let { price } = body;
+    // Vacío o nulo = "no cambiar el precio" (un número no válido llega como nulo). Sin esto se saltaba el mínimo y quedaba en 0
+    if (price === null || price === '') price = undefined;
+    if (Array.isArray(body.groupBookings)) {
+      for (const m of body.groupBookings) {
+        if (m && (m.price === null || m.price === '')) delete m.price;
+      }
+    }
     const cleanPhoneInput = phone !== undefined ? (phone ? normalizePhone(phone) : '') : undefined;
 
     if (!id) {
@@ -1329,7 +1337,8 @@ export async function PUT(req: Request) {
 
     // Precio mínimo de seguridad: un precio nuevo (de una reserva o de las habitaciones de un grupo) no puede quedar por debajo
     // del mínimo de la estancia. La vista previa no guarda nada, así que no se frena.
-    if (!preview) {
+    // La edición de grupo guarda aunque venga `preview`, así que esa sí se comprueba
+    if (!preview || (Array.isArray(body.groupBookings) && body.groupBookings.length > 0)) {
       const edits = Array.isArray(body.groupBookings) && body.groupBookings.length > 0
         ? body.groupBookings.map((m: { id?: unknown; price?: unknown }) => ({ id: m.id, price: m.price, checkIn, checkOut }))
         : [{ id, price, checkIn, checkOut, roomName }];

@@ -5,6 +5,7 @@
  * para que sirva a todas las pantallas que guardan precios o reservas sin tocar cada una.
  */
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Lock } from 'lucide-react';
 import { createPricePinFetch } from '@/lib/price-pin-fetch';
 
@@ -26,7 +27,8 @@ export default function PricePinGate() {
 
   if (!ask) return null;
 
-  return (
+  // En el <body>: dentro de la cabecera quedaría por debajo de las ventanas de reserva y check-in
+  return createPortal(
     <div className="fixed inset-0 z-[20000] bg-zinc-900/60 flex items-center justify-center p-4">
       <form
         onSubmit={e => { e.preventDefault(); if (pin.length >= 4) ask.resolve(pin); }}
@@ -60,6 +62,7 @@ export default function PricePinGate() {
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -33,7 +33,8 @@ export async function floorOverrideOrReject(req: Request, message: string, optio
 
   const ip = clientIp(req);
   if (!(await tryPinAttempt('admin', ip))) {
-    return reject(429, 'Demasiados intentos de PIN fallidos. Intenta de nuevo en 15 minutos.');
+    // 403 y no 429: un 429 haría saltar en pantalla el aviso de límite de Beds24
+    return reject(403, 'Demasiados intentos de PIN fallidos. Intenta de nuevo en 15 minutos.');
   }
   const expected = await getExpectedPin('admin');
   if (!expected || !safeEqual(pin, expected)) {

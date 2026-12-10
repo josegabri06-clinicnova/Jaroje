@@ -21,6 +21,15 @@ export const PRICE_FLOORS_KEY = 'price_floors';
 export const PRICE_PIN_HEADER = 'x-price-pin';
 /** Acción con la que queda anotado en el Historial */
 export const PRICE_OVERRIDE_ACTION = 'precio_bajo_minimo_autorizado';
+/**
+ * Habitación gratis ya confirmada: precio 0 explícito en una reserva directa. No hay anticipo que pedirle al huésped.
+ * Sin precio (vacío) no cuenta, y Expedia sigue su propio cobro.
+ */
+export function isFreeConfirmedStay(price: unknown, status: unknown, channel: unknown): boolean {
+  return price !== null && price !== undefined && price !== '' && Number(price) === 0
+    && String(status || '').toLowerCase() === 'confirmed'
+    && !String(channel || '').toLowerCase().includes('expedia');
+}
 /** Los errores de mínimo se pueden autorizar con PIN; los de datos no válidos (fechas, precio) nunca */
 export const isBelowFloorError = (message: string) => /mínimo/i.test(message);
 export const SEASONS: Season[] = ['baja', 'media', 'media_alta', 'alta'];
