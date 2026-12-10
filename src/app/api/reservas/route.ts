@@ -16,6 +16,8 @@ import {
   isSafeBeds24Id,
   findReactivationRoomConflicts,
   physicalRoomOfRow,
+  isPlatformBooking,
+  OTA_REACTIVATION_MESSAGE,
   type ReactivationRoomSlot,
 } from '@/lib/reactivation-guard';
 import { 
@@ -1541,6 +1543,21 @@ export async function PUT(req: Request) {
         targetIds = Array.from(expandedIds);
       } catch (groupSearchErr) {
         console.error("[Reservas PUT Reactivate] Error buscando hermanos de grupo:", groupSearchErr);
+      }
+
+      // Las reservas de una plataforma no se reactivan. Si no se puede comprobar el canal, no se reactiva nada.
+      const localNumericIds = targetIds.filter(t => /^\d+$/.test(t) && t.length < 7).map(Number);
+      const [b24Channels, localChannels] = await Promise.all([
+        supabase.from('beds24_reservations').select('channel, guest_name').in('id', targetIds),
+        localNumericIds.length
+          ? supabase.from('local_reservas').select('channel, guest_name').in('id', localNumericIds)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (b24Channels.error || localChannels.error) {
+        return NextResponse.json({ error: 'No se pudo comprobar el canal de la reserva. Inténtalo de nuevo.' }, { status: 503 });
+      }
+      if ([...(b24Channels.data || []), ...(localChannels.data || [])].some(r => isPlatformBooking(r.channel, r.guest_name))) {
+        return NextResponse.json({ error: OTA_REACTIVATION_MESSAGE, code: 'OTA_CANCELLED' }, { status: 409 });
       }
 
       // 0. Protección anti-sobreventa: comprobar si alguna habitación del grupo ya fue ocupada mientras estaba cancelada

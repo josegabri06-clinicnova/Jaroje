@@ -4,6 +4,7 @@ import {
   isSafeBeds24Id,
   isNoticeActiveForAutoCancel,
   findReactivationRoomConflicts,
+  isPlatformBooking,
 } from '@/lib/reactivation-guard';
 
 describe('seguridad de identificadores en reactivación (anti-inyección PostgREST)', () => {
@@ -107,5 +108,17 @@ describe('detección de conflictos de habitación al reactivar (findReactivation
       { id: '88888888', room: '305', check_in: '2026-12-18', check_out: '2026-12-21', guest_name: 'Cancelada', status: 'cancelled' },
     ];
     expect(findReactivationRoomConflicts(gloriaGroup, active)).toHaveLength(0);
+  });
+});
+
+describe('Reservas de plataforma: no se reactivan', () => {
+  it('Airbnb, Booking y Expedia no se pueden reactivar', () => {
+    for (const channel of ['Airbnb', 'Booking.com', 'Expedia']) expect(isPlatformBooking(channel, 'Angeles Lizbeth')).toBe(true);
+  });
+
+  it('las directas, walk-in y las escritas a mano con PAGADO A/B sí', () => {
+    for (const channel of ['Directo', 'Walk-in', 'WhatsApp', 'Google', '']) expect(isPlatformBooking(channel, 'Ana')).toBe(false);
+    expect(isPlatformBooking('Booking.com', 'Juan PAGADO B')).toBe(false);
+    expect(isPlatformBooking('Airbnb', 'Juan pagado a')).toBe(false);
   });
 });
