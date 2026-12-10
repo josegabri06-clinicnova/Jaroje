@@ -764,6 +764,7 @@ export default function VercelActionForm() {
           guestName: form.guestName,
           isBlock,
           price: isBlock ? 0 : roomTotal,
+          origin: form.channel,
           deposit: depositPerRoom,
           ...(!isBlock && depositPerRoom > 0 ? { newPayment: { amount: depositPerRoom, method: formPaymentMethod } } : {}),
           phone: isBlock ? '' : form.phone,
@@ -850,7 +851,7 @@ export default function VercelActionForm() {
 
             const roomPart = `Hab ${room.name}`;
             const guestPart = `${form.guestName || 'Huésped'}${b24Id ? ` (ID: ${b24Id})` : ''}`;
-            const typePart = form.channel === 'Recepción' ? 'Pago Walk-in' : 'Anticipo';
+            const typePart = form.channel === 'Walk-in' ? 'Pago Walk-in' : 'Anticipo';
 
             const baseDesc = [sobrePart, roomPart, guestPart, typePart].filter(Boolean).join(' - ');
             
@@ -858,7 +859,7 @@ export default function VercelActionForm() {
             // Si el check-in es retroactivo, registrar en esa fecha de check-in, si no, registrar hoy
             const financeDate = form.checkIn && form.checkIn < currentDayStr ? form.checkIn : currentDayStr;
 
-            const financeCategory = form.channel === 'Recepción' ? 'Walk In' : 'Reserva Directa';
+            const financeCategory = form.channel === 'Walk-in' ? 'Walk In' : 'Reserva Directa';
 
             const { error: financeErr } = await supabase.from('finances').insert({
               type: 'ingreso',
@@ -1380,14 +1381,14 @@ export default function VercelActionForm() {
                             ...prev,
                             channel: channelVal,
                           }));
-                          if (channelVal === 'Recepción') {
+                          if (channelVal === 'Walk-in') {
                             setIsPriceUnlocked(false);
                           }
                         }}
                       >
                         <option value="Directo">Directo Web</option>
                         <option value="WhatsApp">WhatsApp</option>
-                        <option value="Recepción">Walk-in Recepción</option>
+                        <option value="Walk-in">Walk-in</option>
                       </select>
                     </div>
                   </div>
@@ -1419,7 +1420,7 @@ export default function VercelActionForm() {
                             </span>
                           )}
                         </div>
-                        {form.channel === 'Recepción' && (
+                        {form.channel === 'Walk-in' && (
                           <button 
                             type="button" 
                             onClick={() => isPriceUnlocked ? setIsPriceUnlocked(false) : setShowPinModal(true)}
@@ -1435,9 +1436,9 @@ export default function VercelActionForm() {
                         <input 
                           type="number" 
                           placeholder="0.00"
-                          readOnly={form.channel === 'Recepción' && !isPriceUnlocked}
+                          readOnly={form.channel === 'Walk-in' && !isPriceUnlocked}
                           className={`w-full border rounded-xl p-3.5 pl-8 text-[16px] font-semibold transition-all outline-none ${
-                            (form.channel !== 'Recepción' || isPriceUnlocked)
+                            (form.channel !== 'Walk-in' || isPriceUnlocked)
                               ? 'bg-white border-blue-400 focus:ring-4 focus:ring-blue-900/10 text-zinc-900 shadow-sm' 
                               : 'bg-zinc-100 border-zinc-200/80 text-zinc-650 cursor-not-allowed'
                           }`}
@@ -1585,7 +1586,7 @@ export default function VercelActionForm() {
                   <div className="grid grid-cols-2 gap-3.5 p-4 bg-zinc-50 border border-zinc-200/80 rounded-2xl animate-in fade-in duration-200">
                     <div className="space-y-1.5 col-span-2 md:col-span-1">
                       <label className="text-[11px] font-bold text-zinc-500 uppercase tracking-widest pl-0.5 block">
-                        {form.channel === 'Recepción' ? 'Método de Pago (Total)' : 'Método de Pago del Anticipo'}
+                        {form.channel === 'Walk-in' ? 'Método de Pago (Total)' : 'Método de Pago del Anticipo'}
                       </label>
                       <div className="flex gap-2 h-14 items-center">
                         {[

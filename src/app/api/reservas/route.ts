@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { newReservationsFloorErrors, editedReservationsFloorError } from '@/lib/reservation-floor-guard';
 import { floorOverrideOrReject } from '@/lib/price-pin-server';
 import { isBelowFloorError } from '@/lib/price-floors';
-import { CHANNEL_COLLECT_OTAS, keepsOtaPrice } from '@/lib/channels';
+import { CHANNEL_COLLECT_OTAS, keepsOtaPrice, normalizeChannel, WALK_IN_CHANNEL } from '@/lib/channels';
 import { getSessionFromRequest } from '@/lib/session';
 import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment, cleanGuestEmail } from '@/lib/beds24';
 import { parseGroupDeposit, registerGroupDeposit } from '@/lib/group-deposit';
@@ -168,7 +168,7 @@ export async function GET(req: Request) {
         email: cleanGuestEmail(b.guest_email),
         status: b.status,
         source: 'beds24',
-        channel: b.channel || 'Directo',
+        channel: normalizeChannel(b.channel),
         room_name: b.room_name,
         room: b.room || '',
         room_id: Number(b.room_id || 0),
@@ -266,7 +266,7 @@ export async function GET(req: Request) {
             num_child: Number(b.num_child || 0),
             notes: b.notes || '',
             comments: b.notes || '',
-            channel: b.channel || 'Recepción',
+            channel: normalizeChannel(b.channel || 'Walk-in'),
             isLocal: true,
             is_acknowledged: Boolean(b.is_acknowledged),
             last_notice_sent: Boolean(b.last_notice_sent),
@@ -508,6 +508,9 @@ export async function POST(req: Request) {
     } = body;
     // Vacío o nulo = "sin precio". Sin esto se saltaba el mínimo y la reserva se guardaba en 0
     const price = body.price === null || body.price === '' ? undefined : body.price;
+    // Origen elegido en pantalla. Solo se aceptan estos; sin indicar es Directo
+    const origin: string = ['Directo', 'WhatsApp', WALK_IN_CHANNEL].includes(body.origin) ? body.origin : 'Directo';
+    const isWalkIn = !isBlock && origin === WALK_IN_CHANNEL;
 
     if (!roomId || !unitId || !checkIn || !checkOut) {
       return NextResponse.json({ error: 'Faltan parámetros: roomId, unitId, checkIn, checkOut' }, { status: 400 });
@@ -558,7 +561,7 @@ export async function POST(req: Request) {
           num_adult: numAdult ? Number(numAdult) : 1,
           num_child: numChild ? Number(numChild) : 0,
           notes: notes || '',
-          channel: isBlock ? 'Bloqueo' : 'Recepción',
+          channel: isBlock ? 'Bloqueo' : origin,
           status: isBlock ? 'black' : ((isCourtesy || (Number(price || 0) > 0 ? Number(deposit || 0) >= (Number(price) * 0.5 - 0.01) : Number(deposit || 0) > 0)) ? 'confirmed' : 'request')
         }])
         .select()
@@ -737,6 +740,8 @@ export async function POST(req: Request) {
         notes: notes || '',
         comments: notes || ''
       } : {}),
+      // Beds24 guarda el origen: así el walk-in sigue siéndolo en cada sincronización
+      ...(isWalkIn ? { referer: WALK_IN_CHANNEL } : {}),
       actions: {
         checkAvailability: false,
         assignBooking: true
@@ -928,6 +933,7 @@ export async function POST(req: Request) {
             deposit: isBlock ? 0 : (deposit ? Number(deposit) : 0),
             status: isBlock ? 'black' : ((isCourtesy || (Number(price || 0) > 0 ? Number(deposit || 0) >= (Number(price) * 0.5 - 0.01) : Number(deposit || 0) > 0)) ? 'confirmed' : 'request'),
             channel: 'direct',
+            ...(isWalkIn ? { referer: WALK_IN_CHANNEL } : {}),
             numAdult: isBlock ? 1 : (numAdult ? Number(numAdult) : 1),
             numChild: isBlock ? 0 : (numChild ? Number(numChild) : 0),
             notes: notes || '',

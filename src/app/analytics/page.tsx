@@ -290,7 +290,7 @@ export default function AnalyticsPage() {
       const ch = (r.channel || 'Directo').trim();
       if (ch) set.add(ch);
     });
-    const priority = ['Booking.com', 'Airbnb', 'Expedia', 'WhatsApp', 'Directo', 'Google'];
+    const priority = ['Booking.com', 'Airbnb', 'Expedia', 'WhatsApp', 'Directo', 'Walk-in', 'Google'];
     const sorted = Array.from(set).sort((a, b) => {
       const idxA = priority.indexOf(a);
       const idxB = priority.indexOf(b);
