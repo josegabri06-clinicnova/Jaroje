@@ -97,6 +97,11 @@ export function cleanGuestEmail(email?: string | null): string | null {
   return isDummyOrInvalidEmail(trimmed) ? null : trimmed;
 }
 
+/** Formato de correo (sin mirar si es de una OTA): lo usan la pantalla y el servidor para dar el mismo mensaje */
+export function isWellFormedEmail(email: string): boolean {
+  return email.length <= 254 && BASIC_EMAIL_RE.test(email);
+}
+
 /** Valida que un correo escrito manualmente tenga formato válido y NO sea un correo temporal/falso de OTA. */
 export function isValidGuestEmail(email: string): boolean {
   return !isDummyOrInvalidEmail(email);

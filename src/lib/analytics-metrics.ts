@@ -97,6 +97,21 @@ const OTA_COMMISSION_IVA = 1.16;
  * - Si una reserva histórica de Booking.com llegó de Beds24 sin comisión (0), la reconstruye según su
  *   tarifa base (18% comisión + 3.1% servicio de pagos sobre el total con 19% impuestos) y añade el 16% de IVA.
  */
+/**
+ * Comisión de Booking.com desglosada tal como la propia Booking la anota en la reserva (antes de IVA):
+ * "Total Commission: 588.1" (18% de la tarifa) y "Payment Charge: 120.53" (servicio de pagos, puede faltar).
+ * En un grupo, Booking puede cargar el servicio de pagos de todas las habitaciones en una sola.
+ * null si la reserva no trae esas líneas.
+ */
+export function bookingCommissionLines(rateDescription: unknown): { room: number; payment: number } | null {
+  const desc = String(rateDescription || '');
+  const room = desc.match(/Total Commission:\s*([\d,]+(?:\.\d+)?)/i);
+  if (!room) return null;
+  const payment = desc.match(/Payment Charge:\s*([\d,]+(?:\.\d+)?)/i);
+  const num = (m: RegExpMatchArray | null) => (m ? Number(m[1].replace(/,/g, '')) || 0 : 0);
+  return { room: num(room), payment: num(payment) };
+}
+
 export function effectiveOtaCommission(
   channel: unknown,
   price: number,
