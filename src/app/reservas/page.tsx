@@ -12,7 +12,8 @@ import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
 import { computeOtaSplit, getCapacityRules, getGroupExtraGuestFee, detectAndAdjustGroupGuests, areBookingsInSameGroup, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
-import { CHANNEL_COLLECT_OTAS } from '@/lib/channels';
+import { CHANNEL_COLLECT_OTAS, channelLabel } from '@/lib/channels';
+import { isPlatformBooking } from '@/lib/reactivation-guard';
 import { ChannelPill } from '@/components/ui/ChannelPill';
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
@@ -7389,7 +7390,12 @@ function ReservasListInner() {
                   )}
 
                   {/* Reactivar Reserva Button (Solo Admin) */}
-                  {selectedRes.status === 'cancelled' && userRole === 'admin' && (
+                  {selectedRes.status === 'cancelled' && userRole === 'admin' && isPlatformBooking(selectedRes.channel, selectedRes.guest_name) && (
+                    <p className="bg-amber-50 border border-amber-200 text-amber-900 font-semibold text-[10.5px] leading-snug px-2.5 py-2 rounded-xl">
+                      Cancelada por {channelLabel(selectedRes.channel)}: no se puede reactivar. Si el huésped va a venir, crea una reserva nueva.
+                    </p>
+                  )}
+                  {selectedRes.status === 'cancelled' && userRole === 'admin' && !isPlatformBooking(selectedRes.channel, selectedRes.guest_name) && (
                     <button 
                       onClick={handleReactivateReserva}
                       disabled={reactivateLoading}

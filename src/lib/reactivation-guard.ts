@@ -3,10 +3,24 @@
  * y detección de conflictos de habitación (anti-sobreventa) al reactivar reservas canceladas.
  */
 
+import { keepsOtaPrice } from '@/lib/channels';
+
 const SAFE_RESERVATION_ID_RE = /^(?:loc_|walkin_)?[0-9a-zA-Z-]{1,36}$/;
 const SAFE_BEDS24_NUMERIC_ID_RE = /^\d{1,15}$/;
 
 export const MAX_REACTIVATE_BATCH = 30;
+
+export const OTA_REACTIVATION_MESSAGE = 'Esta reserva la canceló la plataforma (Airbnb, Booking o Expedia) y no se puede reactivar. Si el huésped va a venir, crea una reserva nueva.';
+
+/**
+ * Reserva que pertenece a una plataforma: reactivarla bloquearía la habitación sin que la plataforma la considere viva.
+ * Las que el personal escribió a mano con "PAGADO A…/PAGADO B…" en el nombre son reservas propias y sí se reactivan.
+ */
+export function isPlatformBooking(channel: unknown, guestName?: unknown): boolean {
+  const name = String(guestName || '').toUpperCase();
+  if (name.includes('PAGADO A') || name.includes('PAGADO B')) return false;
+  return keepsOtaPrice(String(channel || ''));
+}
 
 /** Valida que un ID de reserva (Beds24 numérico, local o UUID) sea seguro y sin caracteres de inyección PostgREST. */
 export function isSafeReservationId(id: unknown): boolean {
