@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHANNEL_STYLES, channelKey, channelLabel, getChannelBadge } from '@/lib/channels';
+import { CHANNEL_STYLES, channelKey, channelLabel, getCalendarFirstName, getChannelBadge } from '@/lib/channels';
 import { initialsOf } from '@/components/ui/tones';
 
 describe('canales: nombre y colores en un solo sitio', () => {
@@ -41,5 +41,18 @@ describe('iniciales del avatar', () => {
     expect(initialsOf('  - Mark  Thompson ')).toBe('MT');
     expect(initialsOf('')).toBe('?');
     expect(initialsOf(null)).toBe('?');
+  });
+});
+
+describe('primer nombre en barras del Calendario (getCalendarFirstName)', () => {
+  it('extrae únicamente el primer nombre limpio sin recortar letras', () => {
+    expect(getCalendarFirstName('Michelle & Dennis Rivard')).toBe('Michelle');
+    expect(getCalendarFirstName('Willie Jones (US DOLLARS)')).toBe('Willie');
+    expect(getCalendarFirstName('DONNA NEWALL (US DOLLARS) 2/3')).toBe('DONNA');
+    expect(getCalendarFirstName('  Gloria del Rosario Velazquez Giron ')).toBe('Gloria');
+    expect(getCalendarFirstName('Sr. Roberto Gómez')).toBe('Roberto');
+    expect(getCalendarFirstName('BLOQUEO: Mantenimiento')).toBe('Bloqueo');
+    expect(getCalendarFirstName('')).toBe('');
+    expect(getCalendarFirstName(null)).toBe('');
   });
 });

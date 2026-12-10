@@ -17,7 +17,7 @@ import { sendGroupDeposit, groupDepositWarning } from '@/lib/group-deposit-clien
 import { AnticipoComprobante, EMPTY_PROOF, isProofComplete, splitDepositIncrease, registerDepositIncome } from '@/components/AnticipoComprobante';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 import { getBeds24RoomIdAndUnit, getDirectTotalForStay, computeOtaSplit, getCapacityRules, areBookingsInSameGroup } from '@/lib/beds24-pure';
-import { CHANNEL_COLLECT_OTAS, CHANNEL_STYLES, channelKey, keepsOtaPrice, type ChannelKey } from '@/lib/channels';
+import { CHANNEL_COLLECT_OTAS, CHANNEL_STYLES, channelKey, getCalendarFirstName, keepsOtaPrice, type ChannelKey } from '@/lib/channels';
 import { ChannelPill } from '@/components/ui/ChannelPill';
 import { StatTile } from '@/components/ui/StatTile';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -2519,33 +2519,41 @@ export default function CalendarPage() {
                   {dayStrings.map((ds, i) => {
                     const booking = getBookingForRoomDay(reservas, room, ds);
                     const isArrival = booking?.check_in === ds;
-                    const isDeparture = booking?.check_out === ds;
+                    const isLastNight = Boolean(booking && getNextDayStr(ds) === booking.check_out);
                     const todayCol = isToday(days[i]);
+                    const showName = Boolean(booking && (isArrival || i === 0));
+                    let span = 1;
+                    if (booking && showName) {
+                      while (i + span < COLS && getBookingForRoomDay(reservas, room, dayStrings[i + span])?.id === booking.id) {
+                        span++;
+                      }
+                    }
+                    const firstName = booking ? getCalendarFirstName(booking.guest_name) : '';
 
                     if (booking && colorMode === 'canal') {
-                      // Barra continua del color del canal: esquinas redondeadas al llegar y al salir; el nombre ocupa toda la estancia
+                      // Barra continua del color del canal: esquinas redondeadas al llegar y en la última noche; el primer nombre abarca toda la estancia visible
                       const style = CHANNEL_STYLES[channelKey(booking.channel)];
                       const done = booking.checked_out || booking.is_checked_out;
-                      const showName = isArrival || i === 0;
-                      let span = 1;
-                      if (showName) {
-                        while (i + span < COLS && getBookingForRoomDay(reservas, room, dayStrings[i + span])?.id === booking.id) span++;
-                      }
                       return (
                         <div
                           key={ds}
                           onClick={() => { router.push(`/reservas?id=${booking.id}`); }}
                           title={`${booking.guest_name || ''} · ${booking.check_in} → ${booking.check_out}`}
-                          className={`relative h-9 py-1 cursor-pointer ${isArrival ? 'pl-0.5' : ''} ${isDeparture ? 'pr-0.5 border-r border-zinc-100 last:border-r-0' : ''}`}
+                          className={`relative h-9 py-1 cursor-pointer ${isArrival ? 'pl-0.5' : ''} ${isLastNight ? 'pr-0.5 border-r border-zinc-100 last:border-r-0' : ''}`}
                         >
                           {todayCol && <TodayLine />}
-                          <div className={`h-full flex items-center ${style.solid} ${isArrival ? 'rounded-l-md' : ''} ${isDeparture ? 'rounded-r-md' : ''} ${done ? 'opacity-45' : ''}`}>
-                            {showName && (
-                              <span className="relative z-[3] pl-1.5 text-[10px] font-bold whitespace-nowrap overflow-hidden text-ellipsis" style={{ maxWidth: `calc(${span * 100}% - 4px)` }}>
-                                {booking.guest_name?.split(' ')[0]}
-                              </span>
-                            )}
-                          </div>
+                          <div className={`h-full w-full ${style.solid} ${isArrival ? 'rounded-l-md' : ''} ${isLastNight ? 'rounded-r-md' : ''} ${done ? 'opacity-45' : ''}`} />
+                          {showName && firstName && (
+                            <span
+                              style={{
+                                left: isArrival ? '7px' : '5px',
+                                width: `calc(${span * 100}% - ${isArrival ? 10 : 8}px)`,
+                              }}
+                              className={`pointer-events-none absolute inset-y-1 z-[4] flex items-center text-[10px] font-bold text-white${done ? ' opacity-70' : ''}`}
+                            >
+                              <span className="block w-full truncate">{firstName}</span>
+                            </span>
+                          )}
                         </div>
                       );
                     }
@@ -2556,23 +2564,30 @@ export default function CalendarPage() {
                         <div
                           key={ds}
                           onClick={() => { router.push(`/reservas?id=${booking.id}`); }}
+                          title={`${booking.guest_name || ''} · ${booking.check_in} → ${booking.check_out}`}
                           className="border-r border-zinc-100 last:border-r-0 h-9 px-0.5 py-1 cursor-pointer relative"
                         >
                           {todayCol && <TodayLine />}
                           <div
-                            className="h-full rounded flex items-center px-1 overflow-hidden"
+                            className="h-full rounded"
                             style={{
                               backgroundColor: colors.bg,
                               borderLeft: isArrival ? `3px solid ${colors.border}` : undefined,
-                              borderRight: isDeparture ? `3px solid ${colors.border}88` : undefined,
+                              borderRight: isLastNight ? `3px solid ${colors.border}88` : undefined,
                             }}
-                          >
-                            {isArrival && (
-                              <span className="text-[8px] font-black truncate" style={{ color: colors.text }}>
-                                {booking.guest_name?.split(' ')[0]}
-                              </span>
-                            )}
-                          </div>
+                          />
+                          {showName && firstName && (
+                            <span
+                              style={{
+                                left: isArrival ? '7px' : '5px',
+                                width: `calc(${span * 100}% - ${isArrival ? 11 : 8}px)`,
+                                color: colors.text,
+                              }}
+                              className="pointer-events-none absolute inset-y-1 z-[4] flex items-center text-[9.5px] font-extrabold leading-none"
+                            >
+                              <span className="block w-full truncate">{firstName}</span>
+                            </span>
+                          )}
                         </div>
                       );
                     }

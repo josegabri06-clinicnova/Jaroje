@@ -73,3 +73,25 @@ export function getChannelBadge(channel: string | null | undefined): { label: st
   const style = CHANNEL_STYLES[channelKey(channel)];
   return { label: channelLabel(channel), className: style.pill, emoji: style.emoji };
 }
+
+const COURTESY_PREFIXES = new Set(['sr', 'sr.', 'sra', 'sra.', 'srta', 'srta.', 'dr', 'dr.', 'dra', 'dra.', 'lic', 'lic.', 'ing', 'ing.']);
+
+/**
+ * Extrae únicamente el primer nombre del huésped para las barras del Calendario.
+ * Nunca recorta caracteres en JS: el texto completo del primer nombre se conserva en el DOM y se ajusta por CSS al ancho de la estancia.
+ */
+export function getCalendarFirstName(guestName?: string | null): string {
+  const raw = String(guestName || '').trim();
+  if (!raw) return '';
+  if (/^bloqueo\b/i.test(raw)) return 'Bloqueo';
+
+  const cleaned = raw.replace(/^(?:\([^)]*\)|\[[^\]]*\])\s*/, '').trim();
+  if (!cleaned) return raw.split(/\s+/)[0] || '';
+
+  const tokens = cleaned.split(/[\s,;&/]+/).filter(Boolean);
+  if (tokens.length === 0) return '';
+  if (tokens.length > 1 && COURTESY_PREFIXES.has(tokens[0].toLowerCase())) {
+    return tokens[1];
+  }
+  return tokens[0];
+}
