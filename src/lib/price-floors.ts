@@ -17,6 +17,12 @@ export type SeasonRange = { season: string; from: string; to: string };
 export type FloorViolation = { date: string; season: Season; floor: number; price: number };
 
 export const PRICE_FLOORS_KEY = 'price_floors';
+/** Cabecera con el PIN de administrador que autoriza un precio por debajo del mínimo */
+export const PRICE_PIN_HEADER = 'x-price-pin';
+/** Acción con la que queda anotado en el Historial */
+export const PRICE_OVERRIDE_ACTION = 'precio_bajo_minimo_autorizado';
+/** Los errores de mínimo se pueden autorizar con PIN; los de datos no válidos (fechas, precio) nunca */
+export const isBelowFloorError = (message: string) => /mínimo/i.test(message);
 export const SEASONS: Season[] = ['baja', 'media', 'media_alta', 'alta'];
 export const SEASON_LABELS: Record<Season, string> = { baja: 'Baja', media: 'Media', media_alta: 'Media-alta', alta: 'Alta' };
 /** IVA 16% + ISH 3%: lo mismo que suma la app al precio directo */

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { newReservationsFloorErrors, editedReservationsFloorError } from '@/lib/reservation-floor-guard';
+import { floorOverrideOrReject } from '@/lib/price-pin-server';
+import { isBelowFloorError } from '@/lib/price-floors';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice } from '@/lib/channels';
 import { getSessionFromRequest } from '@/lib/session';
 import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment, cleanGuestEmail } from '@/lib/beds24';
@@ -517,11 +519,21 @@ export async function POST(req: Request) {
     const paymentDenied = await rejectInvalidPayments(req, body.newPayment !== undefined ? [body.newPayment] : []);
     if (paymentDenied) return paymentDenied;
 
-    // Precio mínimo de seguridad: no se puede crear una reserva por debajo del mínimo de su estancia (los bloqueos no llevan precio)
+    // Precio mínimo de seguridad: por debajo del mínimo de su estancia solo con el PIN de administrador (los bloqueos no llevan precio)
+    let belowFloorAuthorized = false;
     if (!isBlock) {
       const floorErrors = await newReservationsFloorErrors(checkIn, checkOut, [{ roomId, price }]);
-      if (floorErrors.length) return NextResponse.json({ error: floorErrors.join(' '), code: 'PRICE_BELOW_FLOOR' }, { status: 400 });
+      if (floorErrors.length) {
+        if (!floorErrors.every(isBelowFloorError)) {
+          return NextResponse.json({ error: floorErrors.join(' '), code: 'PRICE_BELOW_FLOOR' }, { status: 400 });
+        }
+        const rejected = await floorOverrideOrReject(req, `${guestName || 'Reserva nueva'}: ${floorErrors.join(' ')}`);
+        if (rejected) return rejected;
+        belowFloorAuthorized = true;
+      }
     }
+    // Habitación gratis autorizada: no hay nada que cobrar, así que nace confirmada y no se le pide anticipo al huésped
+    const isCourtesy = belowFloorAuthorized && Number(price) === 0;
 
     // Normalizar teléfono a formato canónico de dígitos puros para que no se atore ninguna plantilla
     const cleanPhone = phone ? normalizePhone(phone) : '';
@@ -546,7 +558,7 @@ export async function POST(req: Request) {
           num_child: numChild ? Number(numChild) : 0,
           notes: notes || '',
           channel: isBlock ? 'Bloqueo' : 'Recepción',
-          status: isBlock ? 'black' : ((Number(price || 0) > 0 ? Number(deposit || 0) >= (Number(price) * 0.5 - 0.01) : Number(deposit || 0) > 0) ? 'confirmed' : 'request')
+          status: isBlock ? 'black' : ((isCourtesy || (Number(price || 0) > 0 ? Number(deposit || 0) >= (Number(price) * 0.5 - 0.01) : Number(deposit || 0) > 0)) ? 'confirmed' : 'request')
         }])
         .select()
         .single();
@@ -688,7 +700,7 @@ export async function POST(req: Request) {
           ? { firstName: parts[0], lastName: parts.slice(1).join(' ') }
           : { firstName: fullName.trim(), lastName: '' };
       })(),
-      status: isBlock ? "black" : ((Number(price || 0) > 0 ? Number(deposit || 0) >= (Number(price) * 0.5 - 0.01) : Number(deposit || 0) > 0) ? "confirmed" : "request"),
+      status: isBlock ? "black" : ((isCourtesy || (Number(price || 0) > 0 ? Number(deposit || 0) >= (Number(price) * 0.5 - 0.01) : Number(deposit || 0) > 0)) ? "confirmed" : "request"),
       ...(!isBlock && price !== undefined && price !== null ? { 
         price: Number(price),
         invoiceItems: [
@@ -913,7 +925,7 @@ export async function POST(req: Request) {
             mobile: phone || '',
             price: isBlock ? 0 : (price ? Number(price) : 0),
             deposit: isBlock ? 0 : (deposit ? Number(deposit) : 0),
-            status: isBlock ? 'black' : ((Number(price || 0) > 0 ? Number(deposit || 0) >= (Number(price) * 0.5 - 0.01) : Number(deposit || 0) > 0) ? 'confirmed' : 'request'),
+            status: isBlock ? 'black' : ((isCourtesy || (Number(price || 0) > 0 ? Number(deposit || 0) >= (Number(price) * 0.5 - 0.01) : Number(deposit || 0) > 0)) ? 'confirmed' : 'request'),
             channel: 'direct',
             numAdult: isBlock ? 1 : (numAdult ? Number(numAdult) : 1),
             numChild: isBlock ? 0 : (numChild ? Number(numChild) : 0),
@@ -1322,7 +1334,11 @@ export async function PUT(req: Request) {
         ? body.groupBookings.map((m: { id?: unknown; price?: unknown }) => ({ id: m.id, price: m.price, checkIn, checkOut }))
         : [{ id, price, checkIn, checkOut, roomName }];
       const floorError = await editedReservationsFloorError(edits);
-      if (floorError) return NextResponse.json({ error: floorError, code: 'PRICE_BELOW_FLOOR' }, { status: 400 });
+      if (floorError) {
+        if (!isBelowFloorError(floorError)) return NextResponse.json({ error: floorError, code: 'PRICE_BELOW_FLOOR' }, { status: 400 });
+        const rejected = await floorOverrideOrReject(req, `${guestName || `Reserva ${id}`}: ${floorError}`);
+        if (rejected) return rejected;
+      }
     }
 
     if (body.action === 'reactivate') {

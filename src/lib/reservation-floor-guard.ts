@@ -26,7 +26,7 @@ export async function newReservationsFloorErrors(checkIn: unknown, checkOut: unk
   const errors: string[] = [];
   for (const r of priced) {
     const price = Number(r.price);
-    const error = Number.isFinite(price) ? stayPriceError(floors, r.roomId, checkIn, checkOut, ranges, price) : 'Precio no válido.';
+    const error = Number.isFinite(price) && price >= 0 ? stayPriceError(floors, r.roomId, checkIn, checkOut, ranges, price) : 'Precio no válido.';
     if (error) errors.push(error);
   }
   return errors;
@@ -79,7 +79,7 @@ export async function editedReservationsFloorError(edits: Edit[]): Promise<strin
 
   for (const e of candidates) {
     const price = Number(e.price);
-    if (!Number.isFinite(price)) return 'Precio no válido.';
+    if (!Number.isFinite(price) || price < 0) return 'Precio no válido.';
     const cur = current.get(String(e.id));
     if (!cur || keepsOtaPrice(cur.channel)) continue;
     const checkIn = isDate(e.checkIn) ? e.checkIn : cur.check_in;

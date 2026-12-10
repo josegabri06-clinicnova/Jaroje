@@ -8,6 +8,9 @@ import dynamic from 'next/dynamic';
 
 // La campana (historial y avisos, ~1.300 líneas) solo la usa el administrador: se descarga aparte, después de pintar la página,
 // y los demás perfiles nunca la descargan. Mientras llega se reserva su hueco para que la cabecera no salte.
+// Pide el PIN cuando un precio queda por debajo del mínimo (solo lo necesita el administrador)
+const PricePinGate = dynamic(() => import('@/components/PricePinGate'), { ssr: false });
+
 const NotificationBell = dynamic(() => import('@/components/NotificationBell').then(m => m.NotificationBell), {
   ssr: false,
   loading: () => <div className="w-9 h-9" aria-hidden />,
@@ -179,6 +182,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
             {/* Campana — solo admin */}
             {role === 'admin' && <NotificationBell />}
+            {role === 'admin' && <PricePinGate />}
 
             {/* Ajustes — solo admin */}
             {role === 'admin' && (

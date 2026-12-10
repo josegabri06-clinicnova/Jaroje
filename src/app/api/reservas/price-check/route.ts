@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { newReservationsFloorErrors, type StayPriceCheck } from '@/lib/reservation-floor-guard';
+import { floorOverrideOrReject } from '@/lib/price-pin-server';
+import { isBelowFloorError } from '@/lib/price-floors';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +21,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, errors: ['Habitaciones no válidas.'] }, { status: 400 });
     }
     const errors = await newReservationsFloorErrors(body?.checkIn, body?.checkOut, rooms);
+    if (errors.length && errors.every(isBelowFloorError)) {
+      // El administrador puede autorizarlo con su PIN. Aquí no se anota: se anota al guardar la reserva.
+      const rejected = await floorOverrideOrReject(req, errors.join('\n\n'), { log: false, body: { ok: false, errors } });
+      return rejected ?? NextResponse.json({ ok: true, errors: [] });
+    }
     return NextResponse.json({ ok: errors.length === 0, errors });
   } catch (err) {
     console.error('[price-check] Error:', err);
