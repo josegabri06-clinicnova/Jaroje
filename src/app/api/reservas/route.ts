@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { newReservationsFloorErrors, editedReservationsFloorError } from '@/lib/reservation-floor-guard';
 import { floorOverrideOrReject } from '@/lib/price-pin-server';
+import { roomConflicts, createRoomConflicts, editRoomConflicts } from '@/lib/room-availability-server';
 import { withPhoneChangeResend } from '@/lib/resend-last-template';
 import { isBelowFloorError } from '@/lib/price-floors';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice, normalizeChannel, WALK_IN_CHANNEL } from '@/lib/channels';
@@ -15,10 +16,11 @@ import {
   MAX_REACTIVATE_BATCH,
   isSafeReservationId,
   isSafeBeds24Id,
-  findReactivationRoomConflicts,
   physicalRoomOfRow,
   isPlatformBooking,
   OTA_REACTIVATION_MESSAGE,
+  reactivationBlockedMessage,
+  roomOccupiedMessage,
   type ReactivationRoomSlot,
 } from '@/lib/reactivation-guard';
 import { 
@@ -525,6 +527,21 @@ export async function POST(req: Request) {
 
     const paymentDenied = await rejectInvalidPayments(req, body.newPayment !== undefined ? [body.newPayment] : []);
     if (paymentDenied) return paymentDenied;
+
+    // Candado anti-sobreventa: la habitación no puede tener otra reserva activa (ni un bloqueo) esas noches. Si no se puede comprobar, no se crea.
+    try {
+      const taken = await createRoomConflicts({ roomId, unitId, checkIn, checkOut, guestName });
+      if (taken.length > 0) {
+        return NextResponse.json({
+          error: roomOccupiedMessage(taken, isBlock ? 'bloquear' : 'crear la reserva', 'Elige otra habitación disponible o cambia las fechas.'),
+          code: 'ROOM_CONFLICT',
+          conflicts: taken,
+        }, { status: 409 });
+      }
+    } catch (availabilityErr) {
+      console.error('[Reservas POST] No se pudo comprobar la disponibilidad:', availabilityErr);
+      return NextResponse.json({ error: 'No se pudo comprobar si la habitación está libre. Inténtalo de nuevo.', code: 'AVAILABILITY_UNKNOWN' }, { status: 503 });
+    }
 
     // Precio mínimo de seguridad: por debajo del mínimo de su estancia solo con el PIN de administrador (los bloqueos no llevan precio)
     let belowFloorAuthorized = false;
@@ -1344,6 +1361,29 @@ async function updateReservation(req: Request) {
       return NextResponse.json(result.body, { status: result.status });
     }
 
+    // Candado anti-sobreventa al reasignar habitación o cambiar/alargar fechas: lo que cambia no puede chocar con otra reserva activa.
+    // Solo se comprueba lo que cambia, así que editar notas, huéspedes o teléfono nunca se bloquea.
+    if (!preview && body.action !== 'reactivate') {
+      const memberIds: string[] = Array.isArray(body.groupBookings) && body.groupBookings.length > 0
+        ? body.groupBookings.map((m: { id?: unknown }) => String(m?.id ?? '').trim()).filter(Boolean)
+        : [String(id ?? '').trim()].filter(Boolean);
+      if (memberIds.length > 0 && (roomName || checkIn || checkOut)) {
+        try {
+          const taken = await editRoomConflicts({ ids: memberIds, roomName, checkIn, checkOut });
+          if (taken.length > 0) {
+            return NextResponse.json({
+              error: roomOccupiedMessage(taken, roomName ? 'reasignar a esa habitación' : 'cambiar esas fechas', 'Elige otra habitación disponible o libera primero la otra reserva.'),
+              code: 'ROOM_CONFLICT',
+              conflicts: taken,
+            }, { status: 409 });
+          }
+        } catch (availabilityErr) {
+          console.error('[Reservas PUT] No se pudo comprobar la disponibilidad:', availabilityErr);
+          return NextResponse.json({ error: 'No se pudo comprobar si la habitación está libre. Inténtalo de nuevo.', code: 'AVAILABILITY_UNKNOWN' }, { status: 503 });
+        }
+      }
+    }
+
     // Precio mínimo de seguridad: un precio nuevo (de una reserva o de las habitaciones de un grupo) no puede quedar por debajo
     // del mínimo de la estancia. La vista previa no guarda nada, así que no se frena.
     // La edición de grupo guarda aunque venga `preview`, así que esa sí se comprueba
@@ -1561,65 +1601,21 @@ async function updateReservation(req: Request) {
         return NextResponse.json({ error: OTA_REACTIVATION_MESSAGE, code: 'OTA_CANCELLED' }, { status: 409 });
       }
 
-      // 0. Protección anti-sobreventa: comprobar si alguna habitación del grupo ya fue ocupada mientras estaba cancelada
-      if (!body.forceOverbook && targetSlotsMap.size > 0) {
+      // 0. Candado anti-sobreventa: NO se reactiva si alguna habitación del grupo ya la ocupa otra reserva mientras estaba cancelada.
+      // No hay forma de forzarlo, y si no se puede comprobar tampoco se reactiva (nunca se deja pasar "por si acaso").
+      {
         const slots = Array.from(targetSlotsMap.values()).filter(s => s.check_in && s.check_out);
-        if (slots.length > 0) {
-          const minIn = slots.map(s => s.check_in).sort()[0];
-          const maxOut = slots.map(s => s.check_out).sort().slice(-1)[0];
-          const [{ data: activeB24 }, { data: activeLoc }] = await Promise.all([
-            supabase
-              .from('beds24_reservations')
-              .select('id, room, unit_id, room_name, check_in, check_out, guest_name, status')
-              .neq('status', 'cancelled')
-              .lt('check_in', maxOut)
-              .gt('check_out', minIn),
-            supabase
-              .from('local_reservas')
-              .select('id, room_id, unit_id, check_in, check_out, guest_name, status')
-              .neq('status', 'cancelled')
-              .lt('check_in', maxOut)
-              .gt('check_out', minIn),
-          ]);
-          const activeSlots: ReactivationRoomSlot[] = [
-            ...(activeB24 || []).map((r: any) => ({
-              id: String(r.id),
-              room: physicalRoomOfRow(r),
-              room_name: r.room_name,
-              check_in: r.check_in,
-              check_out: r.check_out,
-              guest_name: r.guest_name,
-              status: r.status,
-            })),
-            ...(activeLoc || []).map((r: any) => {
-              const phys = String(r.room_id) === '685543'
-                ? (UNIT_TO_ROOM_600[String(r.unit_id)] || String(r.unit_id || ''))
-                : (UNIT_TO_ROOM[String(r.unit_id)] || String(r.unit_id || ''));
-              return {
-                id: String(r.id),
-                room: phys,
-                room_name: `Habitación ${phys}`,
-                check_in: r.check_in,
-                check_out: r.check_out,
-                guest_name: r.guest_name,
-                status: r.status,
-              };
-            }),
-          ];
-          const conflicts = findReactivationRoomConflicts(slots, activeSlots);
-          if (conflicts.length > 0) {
-            const summary = conflicts
-              .map(c => `Habitación ${c.room} ya ocupada por ${c.conflictingGuest} (ID: ${c.conflictingId}, ${c.conflictingCheckIn} → ${c.conflictingCheckOut})`)
-              .join('; ');
-            return NextResponse.json(
-              {
-                error: `Conflicto de disponibilidad: ${summary}.`,
-                code: 'ROOM_CONFLICT',
-                conflicts,
-              },
-              { status: 409 }
-            );
-          }
+        const unknown = () => NextResponse.json({ error: 'No se pudo comprobar si las habitaciones siguen libres. Inténtalo de nuevo.', code: 'AVAILABILITY_UNKNOWN' }, { status: 503 });
+        if (slots.length === 0) return unknown();
+        let conflicts;
+        try {
+          conflicts = await roomConflicts(slots);
+        } catch (err) {
+          console.error('[Reservas PUT Reactivate] No se pudo comprobar la disponibilidad:', err);
+          return unknown();
+        }
+        if (conflicts.length > 0) {
+          return NextResponse.json({ error: reactivationBlockedMessage(conflicts), code: 'ROOM_CONFLICT', conflicts }, { status: 409 });
         }
       }
 
@@ -1751,7 +1747,6 @@ async function updateReservation(req: Request) {
               details: JSON.stringify({
                 bookingId: String(id),
                 memberIds: targetIds,
-                forceOverbook: Boolean(body.forceOverbook),
               }),
             }]),
         ]);
