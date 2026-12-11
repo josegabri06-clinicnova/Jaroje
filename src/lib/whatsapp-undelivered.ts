@@ -34,8 +34,10 @@ const phoneKey = (phone: unknown) => String(phone ?? '').replace(/\D/g, '').slic
  * Por cada reserva y plantilla automática: avisa si el sistema ya no va a reintentar (2 fallos, pasó el plazo de reintentos,
  * o Meta bloqueó el número: reservas en `blocked`)
  * al teléfono ACTUAL de la reserva y la plantilla nunca se entregó. Los fallos a un teléfono anterior no cuentan (el huésped
- * pudo cambiarlo). El aviso se apaga con un envío correcto de esa plantilla a la reserva, o cuando CUALQUIER plantilla enviada
- * a ese teléfono después del último fallo consta como entregada o leída (aunque sea de otra reserva, p. ej. las de un grupo).
+ * pudo cambiarlo). El aviso se apaga con un envío correcto de esa plantilla a la reserva; con un envío correcto de ESA MISMA
+ * plantilla a ese teléfono después del último fallo, aunque se haya registrado en otra reserva (un grupo envía un solo mensaje y lo
+ * anota en una habitación); o cuando CUALQUIER plantilla enviada a ese teléfono después del último fallo consta como entregada
+ * o leída.
  * No caduca por antigüedad: dura mientras la reserva siga vigente.
  * `reservations`: solo las reservas vigentes, con su teléfono actual.
  */
@@ -48,6 +50,17 @@ export function findUndelivered(
 ): UndeliveredAlert[] {
   const currentPhone = new Map(reservations.map(r => [String(r.id), phoneKey(r.phone)]));
   const groups = new Map<string, { reservationId: string; template: string; delivered: boolean; failed: number[] }>();
+
+  // Momento del último envío correcto (no fallido) de cada plantilla a cada teléfono, en cualquier reserva. 'sending' es un candado
+  // de un envío en curso, no un envío correcto.
+  const lastSent = new Map<string, number>();
+  for (const log of logs) {
+    const status = String(log.status ?? '').toLowerCase();
+    if (status === 'failed' || status === 'sending') continue;
+    const key = `${baseTemplate(String(log.template_name ?? ''))}|${phoneKey(log.phone)}`;
+    const at = Date.parse(log.sent_at);
+    if (!Number.isNaN(at) && at > (lastSent.get(key) ?? 0)) lastSent.set(key, at);
+  }
 
   // Momento del último mensaje que consta como recibido en cada teléfono
   const lastReached = new Map<string, number>();
@@ -80,6 +93,8 @@ export function findUndelivered(
     if (g.delivered || g.failed.length === 0) continue;
     const exhausted = blocked.has(g.reservationId) || g.failed.length >= MAX_WHATSAPP_ATTEMPTS || now - Math.min(...g.failed) > RETRY_DEADLINE_MS;
     if (!exhausted) continue;
+    // Un grupo envía un solo mensaje y lo anota en una habitación: ese envío correcto cuenta para todas las del mismo teléfono
+    if ((lastSent.get(`${g.template}|${currentPhone.get(g.reservationId)}`) ?? 0) > Math.max(...g.failed)) continue;
     if ((lastReached.get(currentPhone.get(g.reservationId)!) ?? 0) > Math.max(...g.failed)) continue;
     alerts.push({ reservationId: g.reservationId, template: g.template, attempts: g.failed.length, lastFailedAt: new Date(Math.max(...g.failed)).toISOString() });
   }
