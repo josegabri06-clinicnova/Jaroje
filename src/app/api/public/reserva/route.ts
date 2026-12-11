@@ -12,6 +12,7 @@ import { isKnownMissingBooking, reserveBeds24Lookup, rememberBookingNotFound } f
 import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { beds24FetchTracked } from '@/lib/beds24-credits';
 import { hotelToday } from '@/lib/hotel-date';
+import { isPlatformBooking } from '@/lib/reactivation-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -458,7 +459,8 @@ export async function GET(req: Request) {
       const needsPhone = /airbnb|expedia|booking\.com/i.test(String(booking.channel || ''))
         && !['cancelled', '0'].includes(String(booking.status || '').toLowerCase())
         && isDummyOrInvalidPhone(mirrorContact?.guest_phone)
-        && isDummyOrInvalidPhone(booking.guest_phone || booking.phone || booking.mobile);
+        // En una OTA el teléfono que trae Beds24 es falso: solo cuenta el guardado en la app
+        && (isPlatformBooking(booking.channel, booking.guest_name) || isDummyOrInvalidPhone(booking.guest_phone || booking.phone || booking.mobile));
 
       const finalReceiptUrl = checkinData?.receipt_url || (transferData && transferData.length > 0 ? transferData[0].receipt_url : null);
 

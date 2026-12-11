@@ -9,6 +9,7 @@ import { deleteMergedConversations, retryOnConflict, updateConversationIfUnchang
 import { isTesterPhone } from '@/lib/test-phones';
 import { maskPhone } from '@/lib/log-mask';
 import { normalizePhone } from '@/lib/phone';
+import { dropUndeliverableOtaPhone, UNDELIVERABLE_CODE } from '@/lib/guest-phone-guard';
 import { EXPEDIA_CONFIRMED_META_TEMPLATE, isExpediaWithBalance, isMetaTemplateUnavailableError } from '@/lib/expedia-payable';
 import { automaticRetryBlock, closeFailedSend, hasRetryLimit } from '@/lib/whatsapp-retry-limit';
 
@@ -530,6 +531,11 @@ export async function updateWhatsAppDeliveryStatus(st: {
           matchedLog = true;
         }
       }
+    }
+
+    // "No entregable": si el número lo trajo una OTA y ya falló dos veces, se deja de usar y se le pide el suyo al huésped
+    if (nextStatus === 'failed' && String(errorCode || '') === UNDELIVERABLE_CODE && matchedReservationId && rawRecipient) {
+      await dropUndeliverableOtaPhone(matchedReservationId, rawRecipient);
     }
   } catch (err) {
     console.warn('[WhatsApp Status Webhook] Error actualizando estado de entrega:', err);
