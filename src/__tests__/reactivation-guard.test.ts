@@ -5,6 +5,7 @@ import {
   isNoticeActiveForAutoCancel,
   findReactivationRoomConflicts,
   isPlatformBooking,
+  reactivationBlockedMessage,
 } from '@/lib/reactivation-guard';
 
 describe('seguridad de identificadores en reactivación (anti-inyección PostgREST)', () => {
@@ -120,5 +121,31 @@ describe('Reservas de plataforma: no se reactivan', () => {
     for (const channel of ['Directo', 'Walk-in', 'WhatsApp', 'Google', '']) expect(isPlatformBooking(channel, 'Ana')).toBe(false);
     expect(isPlatformBooking('Booking.com', 'Juan PAGADO B')).toBe(false);
     expect(isPlatformBooking('Airbnb', 'Juan pagado a')).toBe(false);
+  });
+});
+
+describe('Reactivar una reserva cuya habitación ya está ocupada', () => {
+  const conflict = { targetId: '97380198', room: '306', conflictingId: '97448216', conflictingGuest: 'Miriam Romero Torres', conflictingCheckIn: '2026-12-18', conflictingCheckOut: '2026-12-22', conflictingStatus: 'confirmed' };
+
+  it('el mensaje dice qué habitación, quién la ocupa y qué hacer, y no ofrece forzarla', () => {
+    const message = reactivationBlockedMessage([conflict]);
+    expect(message).toContain('No se puede reactivar');
+    expect(message).toContain('Habitación 306');
+    expect(message).toContain('Miriam Romero Torres');
+    expect(message).toContain('97448216');
+    expect(message).toContain('crea una reserva nueva');
+    expect(message.toLowerCase()).not.toContain('forzar');
+  });
+
+  it('con varias habitaciones ocupadas las lista todas', () => {
+    const message = reactivationBlockedMessage([conflict, { ...conflict, room: '105', conflictingGuest: 'Otro Huésped', conflictingId: '90000001' }]);
+    expect(message).toContain('varias habitaciones');
+    expect(message).toContain('Habitación 105');
+  });
+
+  it('el caso del gerente: la 306 de Gloria ocupada por Miriam se detecta como choque', () => {
+    const gloria = [{ id: '97380198', room: '306', check_in: '2026-12-18', check_out: '2026-12-21', guest_name: 'Gloria', status: 'cancelled' }];
+    const miriam = [{ id: '97448216', room: '306', check_in: '2026-12-18', check_out: '2026-12-22', guest_name: 'Miriam Romero Torres', status: 'confirmed' }];
+    expect(findReactivationRoomConflicts(gloria, miriam).map(c => c.conflictingId)).toEqual(['97448216']);
   });
 });

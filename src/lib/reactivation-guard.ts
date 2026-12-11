@@ -63,6 +63,23 @@ export function isNoticeActiveForAutoCancel(params: {
   return true;
 }
 
+/**
+ * Mensaje cuando una reactivación se rechaza porque alguna habitación ya la ocupa otra reserva. No hay forma de saltárselo:
+ * reactivar sobre una habitación ocupada deja dos huéspedes en la misma habitación, y los dos podrían pagar.
+ */
+type ConflictLine = { room: string; conflictingGuest: string; conflictingId: string; conflictingCheckIn: string; conflictingCheckOut: string };
+
+/** Mensaje de un rechazo por habitación ocupada: qué habitación, quién la ocupa y qué hacer */
+export function roomOccupiedMessage(conflicts: ConflictLine[], action: string, advice: string): string {
+  const detail = conflicts
+    .map(c => `• Habitación ${c.room}: ocupada por ${c.conflictingGuest} (reserva ${c.conflictingId}, del ${c.conflictingCheckIn} al ${c.conflictingCheckOut})`)
+    .join('\n');
+  return `⛔ No se puede ${action}: ${conflicts.length === 1 ? 'una habitación ya está ocupada' : 'varias habitaciones ya están ocupadas'} esas noches.\n\n${detail}\n\n${advice}`;
+}
+
+export const reactivationBlockedMessage = (conflicts: ConflictLine[]) =>
+  roomOccupiedMessage(conflicts, 'reactivar', 'Libera o cambia primero la reserva que la ocupa, o crea una reserva nueva para este huésped en una habitación disponible.');
+
 export interface ReactivationRoomSlot {
   id: string;
   room: string;
