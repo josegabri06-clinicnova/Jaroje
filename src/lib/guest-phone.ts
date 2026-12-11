@@ -6,6 +6,8 @@ const OTA_CHANNEL = /airbnb|expedia|booking\.com|vrbo|agoda/i;
 export interface BookingContact {
   phone: string | null;
   guestName: string | null;
+  /** Canal de la reserva de Beds24 (null si no es de Beds24) */
+  channel: string | null;
   /** true si alguna consulta falló: no se puede asegurar que la reserva no tenga teléfono */
   failed: boolean;
   /** true si la reserva existe en alguna de las tablas locales */
@@ -19,7 +21,7 @@ export interface BookingContact {
  */
 export async function resolveBookingContact(bookingId: string): Promise<BookingContact> {
   const id = Number(bookingId);
-  if (!Number.isSafeInteger(id) || id <= 0) return { phone: null, guestName: null, failed: false, found: false };
+  if (!Number.isSafeInteger(id) || id <= 0) return { phone: null, guestName: null, channel: null, failed: false, found: false };
   let failed = false;
   let found = false;
   let guestName: string | null = null;
@@ -28,7 +30,7 @@ export async function resolveBookingContact(bookingId: string): Promise<BookingC
   if (local.error) failed = true;
   if (local.data) found = true;
   if (local.data?.guest_name) guestName = local.data.guest_name;
-  if (local.data?.phone) return { phone: local.data.phone, guestName, failed: false, found: true };
+  if (local.data?.phone) return { phone: local.data.phone, guestName, channel: null, failed: false, found: true };
 
   const byNote = await supabaseAdmin.from('local_reservas').select('phone, guest_name').like('notes', `%B24:${id}%`).limit(1);
   if (byNote.error) failed = true;
@@ -36,7 +38,7 @@ export async function resolveBookingContact(bookingId: string): Promise<BookingC
   if (!guestName && byNote.data?.[0]?.guest_name) guestName = byNote.data[0].guest_name;
   // Un número intermediario copiado de la OTA no sirve: se decide abajo con la reserva de Beds24 y su canal
   const copied = byNote.data?.[0]?.phone;
-  if (copied && !isVirtualPhone(copied)) return { phone: copied, guestName, failed: false, found: true };
+  if (copied && !isVirtualPhone(copied)) return { phone: copied, guestName, channel: null, failed: false, found: true };
 
   const b24 = await supabaseAdmin.from('beds24_reservations').select('guest_phone, guest_name, channel').eq('id', String(id)).maybeSingle();
   if (b24.error) failed = true;
@@ -48,7 +50,7 @@ export async function resolveBookingContact(bookingId: string): Promise<BookingC
   const stored = b24.data?.guest_phone || null;
   const virtual = !!stored && OTA_CHANNEL.test(String(b24.data?.channel || '')) && isVirtualPhone(stored);
 
-  return { phone: virtual ? null : stored, guestName, failed, found };
+  return { phone: virtual ? null : stored, guestName, channel: b24.data?.channel ?? null, failed, found };
 }
 
 export async function resolveBookingPhone(bookingId: string): Promise<string | null> {

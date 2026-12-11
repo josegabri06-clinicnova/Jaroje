@@ -425,7 +425,10 @@ export async function GET(req: Request) {
     if (booking) {
       // Nuestra copia aún no tenía el teléfono, pero Beds24 sí: se verifica ANTES de enseñar nada (no a mitad del portal)
       const livePhone = booking.guest_phone || booking.phone || booking.mobile;
-      if (access.reason === 'no_phone' && isVerifiablePhone(livePhone, booking.notes, booking.channel)) {
+      // En Airbnb, Booking y Expedia el teléfono de Beds24 es falso (el huésped no lo conoce): no se pide verificar con él. Mientras la app
+      // no tenga el que dio el huésped, el portal se abre y le ofrece escribir el suyo.
+      if (access.reason === 'no_phone' && !isPlatformBooking(booking.channel, booking.guest_name)
+        && isVerifiablePhone(livePhone, booking.notes, booking.channel)) {
         return lockedPortalResponse(bookingId, livePhone, booking.guest_name);
       }
 
