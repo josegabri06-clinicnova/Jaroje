@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { normalizeBookingId, hasUsablePhone, phoneLast4, grantGuestAccess } from '@/lib/guest-auth';
-import { resolveBookingPhone } from '@/lib/guest-phone';
+import { resolveBookingContact } from '@/lib/guest-phone';
+import { isPlatformBooking } from '@/lib/reactivation-guard';
 import { fetchLiveBookingPhone } from '@/lib/guest-live-phone';
 import { reserveBeds24Lookup } from '@/lib/beds24-public-cache';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
@@ -29,8 +30,10 @@ export async function POST(req: Request) {
   }
 
   // El teléfono guardado; si nuestra copia aún no lo tiene, el de Beds24 (el mismo con el que el portal pide verificar)
-  let phone = await resolveBookingPhone(bookingId);
-  if (!hasUsablePhone(phone)) {
+  const contact = await resolveBookingContact(bookingId);
+  let phone = contact.phone;
+  // En Airbnb, Booking y Expedia el teléfono de Beds24 es falso: solo cuenta el guardado en la app (chat, portal o personal)
+  if (!hasUsablePhone(phone) && !isPlatformBooking(contact.channel, contact.guestName)) {
     // Cuesta créditos de Beds24 en una ruta pública: límite por IP y el mismo presupuesto global que el resto del portal.
     // Si no se puede consultar ahora, se pide reintentar más tarde (no es lo mismo que "la reserva no tiene teléfono").
     const limited = await rateLimitResponse(req, 'verify-live-phone', { max: 10, windowMs: 15 * 60_000, lockMs: 15 * 60_000 });
