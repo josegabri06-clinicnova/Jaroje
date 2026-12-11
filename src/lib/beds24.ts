@@ -6,6 +6,7 @@ import { maskPhone } from '@/lib/log-mask';
 import { trackBeds24, beds24FetchTracked } from '@/lib/beds24-credits';
 import { mapBeds24Status } from '@/lib/beds24-status';
 import { toReservationRow, MIRROR_SYNC_KEY } from '@/lib/beds24-row';
+import { protectOtaContacts } from '@/lib/guest-phone-guard';
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 import { hasPhoneExtension, isVirtualPhone } from '@/lib/virtual-phone';
 import { getSeason, JAROJE_PRICES, getParentMapping, areBookingsInSameGroup, detectAndAdjustGroupGuests, getDirectTotalForStay, getBeds24RoomIdAndUnit, getRoomMetadata, getUnitName, getCapacityRules, isDummyOrInvalidPhone, isDummyOrInvalidEmail, cleanGuestEmail } from '@/lib/beds24-pure';
@@ -1340,6 +1341,8 @@ async function doFetchAndMapBeds24Bookings(fast: boolean = false, includeCancell
 
   if (!onlyArrival && mappedBookings.length > 0) {
     try {
+      // En las reservas de OTA el contacto que trae Beds24 es falso: manda el de la app (también para quien recibe este listado)
+      await protectOtaContacts(mappedBookings);
       const upsertRows = mappedBookings.map((mb: any) => {
         const row = toReservationRow(mb);
         mb.invoiceItems = row.invoice_items; // quien pidió el listado recibe las mismas facturas que se guardan
@@ -2320,6 +2323,20 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
     } catch (_) {}
   }
 
+  // En las reservas de OTA el contacto que trae Beds24 es falso: manda el de la app
+  if (b.id) {
+    const holder = [{
+      id: String(b.id),
+      channel,
+      guest_name: `${b.firstName || ''} ${b.lastName || ''}`.trim(),
+      guest_phone: phone as string | null,
+      guest_email: email as string | null,
+    }];
+    await protectOtaContacts(holder);
+    phone = holder[0].guest_phone;
+    email = holder[0].guest_email;
+  }
+
   if (overrides?.phone !== undefined) {
     phone = overrides.phone;
   }
@@ -2649,6 +2666,7 @@ export async function syncBeds24ReservationsRange(
     }));
 
   if (mappedBookings.length > 0) {
+    await protectOtaContacts(mappedBookings);
     const upsertRows = mappedBookings.map(toReservationRow);
 
     await keepStoredPhones(upsertRows);

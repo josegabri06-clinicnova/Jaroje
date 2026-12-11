@@ -10,6 +10,7 @@ import {
 } from '@/lib/whatsapp';
 import { getBeds24Token, clearBeds24Cache, syncBeds24BookingLocal, isInvoicePayment, extractPhoneFromBookingData, isDummyOrInvalidPhone, cleanGuestEmail, updateBeds24BookingPhone } from '@/lib/beds24';
 import { deleteCancelledReservationFinances } from '@/lib/finances';
+import { isPlatformBooking } from '@/lib/reactivation-guard';
 import { isFreeConfirmedStay } from '@/lib/price-floors';
 import { isOtaChannel, sendOtaWelcomeMessage, sendOfficialOtaTemplate } from '@/lib/beds24-messages';
 import { maskPhone } from '@/lib/log-mask';
@@ -122,7 +123,12 @@ export async function POST(req: Request) {
           console.error(`[Webhook Beds24] Error al guardar reserva ${bookingIdStr} localmente:`, dbSyncErr);
         }
 
-        let phone = extractPhoneFromBookingData(b);
+        // En Airbnb, Booking y Expedia el teléfono que trae Beds24 es falso: solo vale el de la app (chat, portal o personal)
+        const isPlatform = isPlatformBooking(
+          `${b.channel || ''} ${source || ''} ${b.referer || ''} ${b.source || ''} ${b.apiSource || ''}`,
+          `${b.firstName || ''} ${b.lastName || ''}`
+        );
+        let phone = isPlatform ? null : extractPhoneFromBookingData(b);
         if (!phone && bookingIdStr) {
           try {
             const { data: dbB } = await supabase
