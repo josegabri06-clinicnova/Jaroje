@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { newReservationsFloorErrors, editedReservationsFloorError } from '@/lib/reservation-floor-guard';
 import { floorOverrideOrReject } from '@/lib/price-pin-server';
+import { withPhoneChangeResend } from '@/lib/resend-last-template';
 import { isBelowFloorError } from '@/lib/price-floors';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice, normalizeChannel, WALK_IN_CHANNEL } from '@/lib/channels';
 import { getSessionFromRequest } from '@/lib/session';
@@ -1299,7 +1300,7 @@ async function rejectInvalidPayments(req: Request, payments: Parameters<typeof a
 }
 
 // PUT: Modificar datos de una reserva en Beds24 y en Supabase (habitación, nombre, teléfono, pax, tarifa)
-export async function PUT(req: Request) {
+async function updateReservation(req: Request) {
   try {
     const session = await getSessionFromRequest(req);
     if (session?.role !== 'admin' && session?.role !== 'recepcion') {
@@ -2889,4 +2890,9 @@ export async function PUT(req: Request) {
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
+}
+
+// PUT: Modificar una reserva. Si la edición cambia el teléfono, al número nuevo se le envía la última plantilla que ya le tocaba
+export async function PUT(req: Request) {
+  return withPhoneChangeResend(req, updateReservation);
 }

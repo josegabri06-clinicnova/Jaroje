@@ -30,6 +30,9 @@ const META_ECOSYSTEM_ERROR = 131049;
 /**
  * ¿Meta ya rechazó con ese error un envío a este teléfono en alguna de estas reservas? El código del error solo queda en
  * los mensajes de la conversación (lo guarda el webhook de estados). Lanza error si no se puede consultar.
+ *
+ * El bloqueo cae si DESPUÉS del último rechazo a ese número le llegó algún mensaje (entregado o leído): Meta limita mensajes
+ * sueltos, no el número, y el huésped sí está recibiendo.
  */
 export async function isMetaBlocked(phone: string, reservationIds: string[]): Promise<boolean> {
   const last10 = phone.replace(/\D/g, '').slice(-10);
@@ -42,7 +45,37 @@ export async function isMetaBlocked(phone: string, reservationIds: string[]): Pr
     .limit(1)));
   const failed = results.find(r => r.error);
   if (failed?.error) throw new Error(failed.error.message);
-  return results.some(r => (r.data || []).length > 0);
+  const blockedIds = reservationIds.filter((_, i) => (results[i].data || []).length > 0);
+  if (blockedIds.length === 0) return false;
+
+  // Momento del último rechazo de Meta a este número en esas reservas
+  const { data: conversations, error } = await supabase
+    .from('conversations')
+    .select('messages')
+    .ilike('guest_phone', `%${last10}`)
+    .limit(5);
+  if (error) throw new Error(error.message);
+  let lastRejected = 0;
+  for (const conversation of conversations || []) {
+    for (const m of (Array.isArray(conversation.messages) ? conversation.messages : []) as Record<string, unknown>[]) {
+      if (Number(m?.error_code) !== META_ECOSYSTEM_ERROR || !blockedIds.includes(String(m?.reservation_id))) continue;
+      const at = Date.parse(String(m.failed_at ?? m.sent_at ?? ''));
+      // Sin fecha no se sabe si fue antes o después: se mantiene el bloqueo
+      if (Number.isNaN(at)) return true;
+      lastRejected = Math.max(lastRejected, at);
+    }
+  }
+  if (lastRejected === 0) return true;
+
+  const { data: reached, error: reachedError } = await supabase
+    .from('whatsapp_logs')
+    .select('id')
+    .ilike('phone', `%${last10}`)
+    .in('status', ['delivered', 'read'])
+    .gt('sent_at', new Date(lastRejected).toISOString())
+    .limit(1);
+  if (reachedError) throw new Error(reachedError.message);
+  return (reached || []).length === 0;
 }
 
 export const hasRetryLimit = (templateName: string) => AUTOMATIC_TEMPLATES.has(baseName(templateName));
