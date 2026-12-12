@@ -1,5 +1,7 @@
 "use client";
  
+import { isTestGuest } from '@/lib/cancellation-policy';
+import { isTestFinance } from '@/lib/finance-ids';
 import { useState, useEffect, useMemo } from 'react';
 import { createDbClient } from '@/lib/db-client';
 import { format } from 'date-fns';
@@ -392,7 +394,6 @@ export default function FinanzasPage() {
       ]);
       
       if (!accRes.error) setAccounts(accRes.data || []);
-      if (!recRes.error) setRecords(recRes.data || []);
       
       let rawList: any[] = [];
       if (apiRes) {
@@ -404,6 +405,11 @@ export default function FinanzasPage() {
           rawList = apiRes.bookings;
         }
       }
+
+      // Las reservas de prueba y sus movimientos no cuentan
+      const testIds = new Set<string>(rawList.filter(r => isTestGuest(r.guest_name)).map(r => String(r.id)));
+      rawList = rawList.filter(r => !testIds.has(String(r.id)));
+      if (!recRes.error) setRecords((recRes.data || []).filter((r: any) => !isTestFinance(r.description, testIds)));
 
       // (Antes había un respaldo que leía beds24_reservations con la clave pública; esa tabla está cerrada y siempre venía vacía)
       if (rawList.length > 0) {

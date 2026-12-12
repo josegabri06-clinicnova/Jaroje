@@ -1,3 +1,5 @@
+import { getTestReservationIds } from '@/lib/finances';
+import { isTestFinance } from '@/lib/finance-ids';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { format } from 'date-fns';
@@ -35,11 +37,13 @@ export async function GET(req: Request) {
       .order('id', { ascending: false })
       .range(from, to));
     if (error) throw error;
+    const testIds = await getTestReservationIds();
 
     // 2. Filtrar los movimientos por rango de tiempo, por rango de fechas y por búsqueda de texto
     const todayStr = hotelToday();
     const weekAgoStr = hotelToday(-7);
     const filtered = (records || []).filter(r => {
+      if (isTestFinance(r.description, testIds)) return false;
       // Filtrar por tiempo (días del hotel: el servidor está en UTC)
       let matchTime = true;
       if (timeFilter !== 'todo') {

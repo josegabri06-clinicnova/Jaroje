@@ -368,7 +368,8 @@ export default function AdminDashboard() {
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()).catch(() => null),
         fetch('/api/room-status?t=' + Date.now()).catch(() => null),
         fetch('/api/tasks?t=' + Date.now()).catch(() => null),
-        supabase.from('checkins').select('*'),
+        // La base entrega como mucho 1000 filas: las más recientes primero
+        supabase.from('checkins').select('*').order('created_at', { ascending: false }),
         supabase.from('settings').select('value').eq('key', 'season_ranges').maybeSingle(),
         supabase.from('settings').select('value').eq('key', 'temp_discounts').maybeSingle(),
         fetch('/api/beds24-prices?t=' + Date.now()).catch(() => null),

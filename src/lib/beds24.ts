@@ -2382,7 +2382,7 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
     // Si la reserva está cancelada, limpiar y revertir automáticamente sus transacciones en Finanzas
     try {
       const { deleteCancelledReservationFinances } = await import('@/lib/finances');
-      await deleteCancelledReservationFinances(String(b.id), 'Sincronización de reserva cancelada desde Beds24');
+      await deleteCancelledReservationFinances(String(b.id), 'Sincronización de reserva cancelada desde Beds24', b.cancelTime || b.modifiedTime);
     } catch (finErr) {
       console.error(`[Supabase Sync] Error limpiando finanzas para reserva cancelada ${b.id}:`, finErr);
     }

@@ -6,13 +6,17 @@
  * las claves de Beds24, los accesos con huella o Face ID, los límites de intentos, las copias de respaldo ni los registros
  * técnicos. La contraseña del WiFi y el código del portón se tapan dentro de los textos.
  */
+import { isTestGuest } from '@/lib/cancellation-policy';
+import { isTestFinance } from '@/lib/finance-ids';
+import { getTestReservationIds } from '@/lib/finances';
 import 'server-only';
 import { GUEST_ACCESS_CODES } from '@/lib/access-codes';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 
 export type Row = Record<string, unknown>;
 type Value = string | ((row: Row, ctx: Ctx) => unknown);
-export interface Ctx { origin: string; accounts?: Map<string, Row> }
+export interface Ctx {
+  testIds?: Set<string>; origin: string; accounts?: Map<string, Row> }
 
 interface Source {
   table: string;
@@ -26,6 +30,8 @@ interface Source {
   columns: Value[];
   /** Cuando una fila de la base da varias de salida (conversaciones, listas guardadas en un ajuste) */
   expand?: (row: Row, ctx: Ctx, range: Range) => unknown[][];
+  /** Filas que no salen (reservas de prueba) */
+  skip?: (row: Row, ctx: Ctx) => boolean;
 }
 
 export interface Report {
@@ -116,6 +122,7 @@ export const REPORTES: Record<string, Report> = {
     sources: [
       {
         table: 'beds24_reservations',
+        skip: (row) => isTestGuest(row.guest_name),
         select: 'id,master_id,status,channel,room,room_name,guest_name,guest_phone,guest_email,check_in,check_out,price,deposit,balance,actual_paid,num_adult,num_child,notes,invoice_items,created_at',
         order: ['id'],
         date: { column: 'check_in', type: 'date' },
@@ -124,6 +131,7 @@ export const REPORTES: Record<string, Report> = {
       },
       {
         table: 'local_reservas',
+        skip: (row) => isTestGuest(row.guest_name),
         select: 'id,room_id,unit_id,status,channel,guest_name,phone,check_in,check_out,price,deposit,num_adult,num_child,notes,created_at',
         order: ['id'],
         date: { column: 'check_in', type: 'date' },
@@ -139,9 +147,11 @@ export const REPORTES: Record<string, Report> = {
       const { data, error } = await supabase.from('accounts').select('id,name,currency');
       if (error) throw error;
       ctx.accounts = new Map((data || []).map((a: Row) => [String(a.id), a]));
+      ctx.testIds = await getTestReservationIds();
     },
     sources: [{
       table: 'finances',
+      skip: (row, ctx) => isTestFinance(row.description, ctx.testIds!),
       select: 'id,date,type,amount,account_id,category,description,payment_method,created_at',
       order: ['date', 'id'],
       date: { column: 'date', type: 'date' },
@@ -386,11 +396,12 @@ export async function* leerReporte(report: Report, ctx: Ctx, range: Range): Asyn
     const size = source.pageSize ?? PAGE;
     for (let page = 0; ; page++) {
       if (page >= MAX_PAGES) throw new Error(`${source.table}: demasiadas filas`);
-      const rows = await fetchPage(source, range, page * size, size);
+      const all = await fetchPage(source, range, page * size, size);
+      const rows = source.skip ? all.filter((row) => !source.skip!(row, ctx)) : all;
       yield source.expand
         ? rows.flatMap((row) => source.expand!(row, ctx, range))
         : rows.map((row) => source.columns.map((c) => (typeof c === 'string' ? row[c] : c(row, ctx))));
-      if (rows.length < size) break;
+      if (all.length < size) break;
     }
   }
 }

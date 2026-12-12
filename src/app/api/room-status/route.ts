@@ -108,7 +108,8 @@ export async function POST(req: Request) {
         // 3. Obtener estados de check-in
         const { data: dbCheckins } = await supabase
           .from('checkins')
-          .select('reservation_id, status');
+          .select('reservation_id, status')
+          .order('created_at', { ascending: false });
         
         const checkinMap = new Map(dbCheckins?.map(c => [String(c.reservation_id), c.status]) || []);
 

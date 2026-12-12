@@ -3,6 +3,8 @@ import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { airbnbRetainedTaxes, effectiveOtaCommission } from '@/lib/analytics-metrics';
 import { normalizeChannel } from '@/lib/channels';
 import { getUnitName, cleanGuestEmail } from '@/lib/beds24';
+import { isTestGuest } from '@/lib/cancellation-policy';
+import { isTestFinance } from '@/lib/finance-ids';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -164,18 +166,22 @@ export async function GET(req: Request) {
       }
     });
 
-    const combinedReservas = Array.from(allReservasMap.values());
+    // Las reservas de prueba no cuentan, ni sus movimientos
+    const allReservas = Array.from(allReservasMap.values());
+    const testIds = new Set<string>(allReservas.filter((r) => isTestGuest(r.guest_name)).map((r) => String(r.id)));
+    const combinedReservas = allReservas.filter((r) => !testIds.has(String(r.id)));
+    const realFinances = finances.filter((f: any) => !isTestFinance(f.description, testIds));
 
     return NextResponse.json({
       success: true,
       data: {
         reservas: combinedReservas,
-        finances: finances,
+        finances: realFinances,
         summary: {
           totalReservas: combinedReservas.length,
           totalBeds24: mappedBeds24.length,
           totalLocales: mappedLocales.length,
-          totalFinances: finances.length
+          totalFinances: realFinances.length
         }
       }
     });
