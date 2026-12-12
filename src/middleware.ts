@@ -40,6 +40,11 @@ function isPublicPath(pathname: string, req?: NextRequest): boolean {
     return true;
   }
 
+  // API de reportes para Excel: no usa la sesión de la app; cada ruta exige su propia clave (ver reportes-acceso.ts)
+  if (pathname === '/api/reportes' || pathname.startsWith('/api/reportes/')) {
+    return true;
+  }
+
   // Delegar autenticación por token en exportación si viene con parámetro token o header de autorización
   if (pathname === '/api/export' && req) {
     if (req.nextUrl.searchParams.has('token') || req.headers.has('authorization') || req.headers.has('x-export-token')) {
@@ -157,6 +162,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/api/beds24-auth') ||
     pathname === '/api/admin/rates-sync' ||
     pathname === '/api/settings/pins' ||
+    pathname === '/api/settings/reportes-key' ||
     pathname === '/api/auth/revoke-sessions' ||
     pathname === '/api/settings/recovery-key'
   ) {
