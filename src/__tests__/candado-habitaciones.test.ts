@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 type Row = Record<string, unknown>;
 
@@ -33,7 +33,11 @@ function query(table: string) {
 }
 vi.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { from: (table: string) => query(table) } }));
 
-import { createRoomConflicts, editRoomConflicts, roomConflicts } from '@/lib/room-availability-server';
+import { createRoomConflicts, reviewEdit, roomConflicts } from '@/lib/room-availability-server';
+import { isBeforeHotelToday, isPastPick } from '@/lib/hotel-date';
+
+const editRoomConflicts = async (args: Parameters<typeof reviewEdit>[0]) => (await reviewEdit(args)).conflicts;
+const changesCheckIn = async (ids: string[], checkIn: string) => (await reviewEdit({ ids, checkIn })).movesCheckIn;
 import { roomOccupiedMessage } from '@/lib/reactivation-guard';
 
 // Habitación Doble 306 = roomId 685536 en Beds24; la 301 = 685531
@@ -146,5 +150,38 @@ describe('Mensaje de habitación ocupada', () => {
     expect(message).toContain('Habitación 306');
     expect(message).toContain('Miriam Romero Torres');
     expect(message).toContain('Elige otra habitación disponible.');
+  });
+});
+
+describe('No se reserva en días que ya pasaron', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-12T05:30:00Z')); // 11 de diciembre a las 23:30 en el hotel
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('cuenta el día del hotel (México), no el de UTC', () => {
+    expect(isBeforeHotelToday('2026-12-10')).toBe(true);
+    expect(isBeforeHotelToday('2026-12-11')).toBe(false); // en UTC ya es día 12, en el hotel todavía 11
+    expect(isBeforeHotelToday('2026-12-12')).toBe(false);
+  });
+
+  it('una fecha vacía o que no es fecha no cuenta como pasada', () => {
+    expect(isBeforeHotelToday('')).toBe(false);
+    expect(isBeforeHotelToday(undefined)).toBe(false);
+    expect(isBeforeHotelToday('mañana')).toBe(false);
+  });
+
+  it('en los campos de fecha no avisa mientras se escribe el año con el teclado', () => {
+    expect(isPastPick('0002-12-20')).toBe(false);
+    expect(isPastPick('0202-12-20')).toBe(false);
+    expect(isPastPick('2026-12-01')).toBe(true);
+    expect(isPastPick('2026-12-20')).toBe(false);
+  });
+
+  it('en una edición solo importa si la llegada cambia', async () => {
+    db.beds24 = [{ ...miriam, check_in: '2026-12-09', check_out: '2026-12-14' }]; // estancia ya empezada
+    expect(await changesCheckIn(['97448216'], '2026-12-09')).toBe(false); // se puede seguir editando y alargando
+    expect(await changesCheckIn(['97448216'], '2026-12-08')).toBe(true);
   });
 });

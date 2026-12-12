@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ShieldAlert, CheckCircle2, Lock, Unlock, X, Wallet, BedDouble, Send, Minus, Plus } from 'lucide-react';
 import { getActiveEmployee, verifyAdminPin } from '@/lib/auth';
 import { getUnitName, getRoomMetadata, getParentMapping, getCapacityRules } from '@/lib/beds24-pure';
+import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { format, parseISO, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
@@ -177,12 +178,14 @@ export default function VercelActionForm() {
       const date = params.get('date');
       if (room || unit || date) {
         setForm(prev => {
-          const checkInVal = date || prev.checkIn;
+          // Un enlace con un día que ya pasó se queda en hoy
+          const startDate = date && isBeforeHotelToday(date) ? hotelToday() : date;
+          const checkInVal = startDate || prev.checkIn;
           let checkOutVal = prev.checkOut;
-          if (date) {
+          if (startDate) {
             try {
               // Sumar 1 día a la fecha y formatear como YYYY-MM-DD
-              const nextDay = addDays(new Date(date + 'T12:00:00'), 1);
+              const nextDay = addDays(new Date(startDate + 'T12:00:00'), 1);
               checkOutVal = format(nextDay, 'yyyy-MM-dd');
             } catch (e) {
               console.error('Error calculating checkout date:', e);
@@ -973,8 +976,13 @@ export default function VercelActionForm() {
               required
               className="w-full min-w-0 h-14 px-3.5 py-0 bg-[#fafafa] border border-zinc-200/80 rounded-xl text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none block appearance-none"
               value={form.checkIn}
+              min={todayStr || undefined}
               onChange={e => {
-                const newCheckIn = e.target.value;
+                let newCheckIn = e.target.value;
+                if (isPastPick(newCheckIn)) {
+                  alert(PAST_DATE_MESSAGE);
+                  newCheckIn = hotelToday();
+                }
                 const newCheckOut = addDaysToDateStr(newCheckIn, Number(nights) || 1);
                 setForm({...form, checkIn: newCheckIn, checkOut: newCheckOut, roomId: '', unitId: '', groupRooms: []});
               }}

@@ -21,7 +21,7 @@ import { GuestContactField } from '@/components/GuestContactField';
 import { normalizePhone } from '@/lib/phone';
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
-import { hotelToday } from '@/lib/hotel-date';
+import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { HOTEL_MAPS_URL } from '@/lib/hotel-location';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
@@ -4784,10 +4784,15 @@ function ReservasListInner() {
                         <label className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-widest pl-0.5 mb-1.5 block">Check-In</label>
                         <input
                           type="date"
+                          min={selectedRes.check_in && isBeforeHotelToday(selectedRes.check_in) ? selectedRes.check_in : hotelToday()}
                           value={editCheckIn}
                           disabled={isCheckedIn}
                           onChange={e => {
                             const newIn = e.target.value;
+                            if (isPastPick(newIn) && newIn !== selectedRes.check_in) {
+                              alert(PAST_DATE_MESSAGE);
+                              return;
+                            }
                             setEditCheckIn(newIn);
                             let targetOut = editCheckOut;
                             if (newIn && editCheckOut && newIn >= editCheckOut) {

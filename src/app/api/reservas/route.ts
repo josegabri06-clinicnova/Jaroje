@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { newReservationsFloorErrors, editedReservationsFloorError } from '@/lib/reservation-floor-guard';
 import { floorOverrideOrReject } from '@/lib/price-pin-server';
-import { roomConflicts, createRoomConflicts, editRoomConflicts } from '@/lib/room-availability-server';
+import { roomConflicts, createRoomConflicts, reviewEdit } from '@/lib/room-availability-server';
+import { isBeforeHotelToday, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { withPhoneChangeResend } from '@/lib/resend-last-template';
 import { isBelowFloorError } from '@/lib/price-floors';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice, normalizeChannel, WALK_IN_CHANNEL } from '@/lib/channels';
@@ -527,6 +528,11 @@ export async function POST(req: Request) {
 
     const paymentDenied = await rejectInvalidPayments(req, body.newPayment !== undefined ? [body.newPayment] : []);
     if (paymentDenied) return paymentDenied;
+
+    // No se crean reservas ni bloqueos que empiecen en días que ya pasaron (según el día del hotel)
+    if (isBeforeHotelToday(checkIn)) {
+      return NextResponse.json({ error: PAST_DATE_MESSAGE, code: 'PAST_DATE' }, { status: 400 });
+    }
 
     // Candado anti-sobreventa: la habitación no puede tener otra reserva activa (ni un bloqueo) esas noches. Si no se puede comprobar, no se crea.
     try {
@@ -1369,7 +1375,11 @@ async function updateReservation(req: Request) {
         : [String(id ?? '').trim()].filter(Boolean);
       if (memberIds.length > 0 && (roomName || checkIn || checkOut)) {
         try {
-          const taken = await editRoomConflicts({ ids: memberIds, roomName, checkIn, checkOut });
+          // Mover la llegada a un día que ya pasó no se permite; editar una estancia que ya empezó, sí
+          const { movesCheckIn, conflicts: taken } = await reviewEdit({ ids: memberIds, roomName, checkIn, checkOut });
+          if (movesCheckIn && isBeforeHotelToday(checkIn)) {
+            return NextResponse.json({ error: PAST_DATE_MESSAGE, code: 'PAST_DATE' }, { status: 400 });
+          }
           if (taken.length > 0) {
             return NextResponse.json({
               error: roomOccupiedMessage(taken, roomName ? 'reasignar a esa habitación' : 'cambiar esas fechas', 'Elige otra habitación disponible o libera primero la otra reserva.'),
