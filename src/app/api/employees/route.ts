@@ -1,42 +1,13 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { OFFICIAL_EMPLOYEES } from '@/lib/auth';
+import { loadEmployees } from '@/lib/employees-server';
 
 export const dynamic = 'force-dynamic';
 
-// GET — Obtener lista de empleados desde Supabase settings (con fallback estático robusto)
+// GET — Lista completa de empleados (solo administrador, lo garantiza el middleware)
 export async function GET() {
-  try {
-    const { data, error } = await supabase
-      .from('settings')
-      .select('value')
-      .eq('key', 'official_employees')
-      .maybeSingle();
-
-    if (error) {
-      console.warn('API Employees: Error de consulta en "settings". Usando fallback estático.', error.message);
-      return NextResponse.json({ success: true, source: 'fallback', data: OFFICIAL_EMPLOYEES });
-    }
-
-    if (!data || !data.value) {
-      console.log('API Employees: settings.official_employees no configurado. Sirviendo fallback oficial.');
-      return NextResponse.json({ success: true, source: 'fallback', data: OFFICIAL_EMPLOYEES });
-    }
-
-    try {
-      const employees = JSON.parse(data.value);
-      if (Array.isArray(employees) && employees.length > 0) {
-        return NextResponse.json({ success: true, source: 'database', data: employees });
-      }
-    } catch (e) {
-      console.error('Error parseando official_employees:', e);
-    }
-
-    return NextResponse.json({ success: true, source: 'fallback', data: OFFICIAL_EMPLOYEES });
-  } catch (err: any) {
-    console.error('API Employees: Error inesperado en backend:', err.message);
-    return NextResponse.json({ success: true, source: 'fallback', data: OFFICIAL_EMPLOYEES });
-  }
+  const { source, data } = await loadEmployees();
+  return NextResponse.json({ success: true, source, data });
 }
 
 // POST — Guardar o actualizar el catálogo de empleados en Supabase settings

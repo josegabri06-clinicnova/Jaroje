@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { logout, fetchServerSession, clearServerSessionCache, clearLegacyPinCopies } from '@/lib/auth';
+import { logout, fetchServerSession, clearServerSessionCache, clearLegacyPinCopies, clearAllActiveEmployees, employeeModuleOf } from '@/lib/auth';
 import { LogOut, Shield, Sparkles, KeyRound, Hammer, RefreshCw, Settings, Package } from 'lucide-react';
 import dynamic from 'next/dynamic';
 
@@ -10,6 +10,9 @@ import dynamic from 'next/dynamic';
 // y los demás perfiles nunca la descargan. Mientras llega se reserva su hueco para que la cabecera no salte.
 // Pide el PIN cuando un precio queda por debajo del mínimo (solo lo necesita el administrador)
 const PricePinGate = dynamic(() => import('@/components/PricePinGate'), { ssr: false });
+
+// Pide el código de empleado al entrar (solo Recepción, Limpieza y Mantenimiento lo descargan)
+const EmployeeGate = dynamic(() => import('@/components/EmployeeGate'), { ssr: false });
 
 const NotificationBell = dynamic(() => import('@/components/NotificationBell').then(m => m.NotificationBell), {
   ssr: false,
@@ -122,6 +125,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         }
       } else if (server.status === 'none' && stored) {
         localStorage.removeItem('jaroje_role');
+        clearAllActiveEmployees();
         current = null;
       }
       if (paintedEarly && current === stored) return; // ya se pintó con el rol correcto
@@ -208,6 +212,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       {children}
+      {employeeModuleOf(role) && <EmployeeGate role={role} />}
     </>
   );
 }

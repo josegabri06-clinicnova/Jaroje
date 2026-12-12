@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { checkPinAsync, setRole } from '@/lib/auth';
+import { checkPinAsync, setRole, clearAllActiveEmployees } from '@/lib/auth';
 import { safeFilesNext } from '@/lib/safe-next';
 import { Shield, Wrench, Sparkles, KeyRound, Fingerprint, Package } from 'lucide-react';
 // @ts-ignore
@@ -119,6 +119,8 @@ export default function LoginPage() {
             setLocked(check === 'locked');
             setTimeout(() => { setPin(''); setShake(false); setLoading(false); }, 600);
           } else {
+            // Quien entra firma de nuevo: no hereda la firma de la persona anterior
+            clearAllActiveEmployees();
             setRole(mode as any);
             if (typeof window !== 'undefined') {
               sessionStorage.setItem('jaroje_session_pin', next);

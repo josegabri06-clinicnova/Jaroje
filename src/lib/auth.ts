@@ -94,6 +94,7 @@ export async function fetchServerSession(): Promise<ServerSession> {
 
 export async function logout() {
   localStorage.removeItem(ROLE_KEY);
+  clearAllActiveEmployees();
   clearLegacyPinCopies();
   clearServerSessionCache();
   if (typeof window !== 'undefined') {
@@ -161,6 +162,38 @@ export const OFFICIAL_EMPLOYEES: Employee[] = [
   { employee_num: '109', full_name: 'JANET ENRIQUEZ', department: 'limpieza' },
   { employee_num: '112', full_name: 'GRISELDA ARADILLA MORENO', department: 'limpieza' }
 ];
+
+export type EmployeeModule = Employee['department'];
+
+/** Aviso dentro de la pestaña de que cambió (o hace falta) la firma de empleado */
+export const EMPLOYEE_EVENT = 'jaroje-employee-change';
+
+export function requestSignature(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(EMPLOYEE_EVENT));
+}
+
+/** Módulo en el que debe firmar cada perfil; null = ese perfil no firma al entrar (administrador, inventario) */
+export function employeeModuleOf(role: Role): EmployeeModule | null {
+  if (role === 'recepcion') return 'recepcion';
+  if (role === 'staff_limpieza') return 'limpieza';
+  if (role === 'staff_mantenimiento') return 'mantenimiento';
+  return null;
+}
+
+/** Como getActiveEmployee pero sin escribir nada: no renueva la hora de actividad ni borra la firma caducada */
+export function peekActiveEmployee(module: EmployeeModule): Employee | null {
+  if (typeof window === 'undefined') return null;
+  const num = localStorage.getItem(`jaroje_active_emp_num_${module}`);
+  const name = localStorage.getItem(`jaroje_active_emp_name_${module}`);
+  const time = localStorage.getItem(`jaroje_active_emp_time_${module}`);
+  if (!num || !name || (time && Date.now() - parseInt(time, 10) > 3600000)) return null;
+  return { employee_num: num, full_name: name, department: module };
+}
+
+/** Borra las firmas de los tres módulos: al entrar o salir de un perfil no puede quedar firmado el anterior */
+export function clearAllActiveEmployees(): void {
+  (['recepcion', 'limpieza', 'mantenimiento'] as const).forEach(clearActiveEmployee);
+}
 
 // Obtener el empleado activo para un módulo específico (con vencimiento absoluto de 1 hora)
 export function getActiveEmployee(module: 'recepcion' | 'limpieza' | 'mantenimiento'): Employee | null {
@@ -235,7 +268,19 @@ export function getOperatorForLog(): {
     };
   }
 
-  // Recepción → leer el empleado que haya fichado en recepción
+  // Recepción, Limpieza y Mantenimiento: solo cuenta la firma de su propio módulo, nunca la que haya de otro
+  const own = employeeModuleOf(role);
+  if (own) {
+    const emp = getActiveEmployee(own);
+    return {
+      employee_num: emp?.employee_num || '999',
+      full_name: emp?.full_name || (own === 'recepcion' ? 'Recepción' : 'Sistema'),
+      department: emp?.department || role || 'sistema',
+      module: emp ? own : role || 'sistema',
+    };
+  }
+
+  // Resto de perfiles → la primera firma que haya
   const empRec = getActiveEmployee('recepcion');
   if (empRec) {
     return {
@@ -271,7 +316,7 @@ export function getOperatorForLog(): {
   // Fallback genérico
   return {
     employee_num: '999',
-    full_name: role === 'recepcion' ? 'Recepción' : 'Sistema',
+    full_name: 'Sistema',
     department: role || 'sistema',
     module: role || 'sistema',
   };
@@ -289,6 +334,7 @@ export function setActiveEmployee(employee: Employee | null, module: 'recepcion'
     localStorage.setItem(`jaroje_active_emp_name_${module}`, employee.full_name);
     localStorage.setItem(`jaroje_active_emp_time_${module}`, Date.now().toString());
   }
+  requestSignature();
 }
 
 // Limpiar el empleado activo para un módulo específico
@@ -316,7 +362,7 @@ export function getOfficialEmployees(): Employee[] {
 // Sincronizar empleados del servidor a localStorage en segundo plano
 export async function syncEmployeesFromServer(): Promise<Employee[]> {
   try {
-    const res = await fetch('/api/employees', { cache: 'no-store' });
+    const res = await fetch('/api/employees/directory', { cache: 'no-store' });
     if (res.ok) {
       const body = await res.json();
       if (body.success && Array.isArray(body.data)) {
