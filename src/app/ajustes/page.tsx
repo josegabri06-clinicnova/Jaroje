@@ -16,6 +16,7 @@ import { RECEPTION_WA_GROUP_URL, MAINTENANCE_WA_GROUP_URL } from '@/lib/checkin-
 import { changePin, logout } from '@/lib/auth';
 import { createDbClient } from '@/lib/db-client';
 import RatesSyncCard from './RatesSyncCard';
+import AccesoExcel from './AccesoExcel';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -1424,6 +1425,7 @@ export default function AjustesPage() {
           <Row label="Cambiar PIN Mantenimiento" value="••••" onPress={() => openPinModal('staff_mantenimiento')} />
           <Row label="Cambiar PIN Inventario" value="••••" onPress={() => openPinModal('staff_inventario')} />
           <Row label="Cerrar sesiones de todo el personal" value="Excepto Finanzas" onPress={closeStaffSessions} />
+          {expandedSections.seguridad && <AccesoExcel />}
 
           <div className="py-3.5 flex items-center justify-between border-b border-zinc-100 last:border-none">
             <div className="flex flex-col">
