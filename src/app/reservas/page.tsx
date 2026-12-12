@@ -7927,6 +7927,27 @@ function ReservasListInner() {
 
                         const apiTemplateKey = apiTemplates[selectedMessageIndex];
 
+                        // Auditoría de plantillas enviadas o copiadas a mano. Los nombres de acción son fijos (la plantilla va en el
+                        // detalle) para que Historial no tome por movimiento de dinero las que llevan "pago" en el nombre.
+                        // Sin await y con keepalive: no retrasa la apertura de WhatsApp ni se pierde al salir de la página.
+                        const logManualTemplate = (action: 'plantilla_enviada_manual' | 'plantilla_copiada_manual', text: string) => {
+                          const operator = getOperatorForLog();
+                          fetch('/api/employee-logs', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            keepalive: true,
+                            body: JSON.stringify({
+                              employee_num: operator.employee_num,
+                              employee_name: operator.full_name,
+                              department: operator.department,
+                              module: 'whatsapp',
+                              action,
+                              room: selectedRes.room_name || selectedRes.room || null,
+                              details: `${text} · ${apiTemplateKey || `plantilla #${selectedMessageIndex}`} · ${selectedRes.guest_name || 'Huésped'} (ID: ${selectedRes.id}) [${portalLanguage.toUpperCase()}]`
+                            })
+                          }).catch(() => {});
+                        };
+
                         const handleSendApiTemplate = async () => {
                           if (!apiTemplateKey) return;
 
@@ -7984,15 +8005,7 @@ function ReservasListInner() {
                             });
                             const data = await res.json();
                             if (data.success) {
-                              try {
-                                await supabase.from('employee_logs').insert([{
-                                  employee_email: 'admin',
-                                  action: `Envío plantilla oficial Meta WhatsApp: ${apiTemplateKey}`,
-                                  details: `Enviado a ${selectedRes.guest_name || 'Huésped'} (${cleanPhone}) para reserva #${selectedRes.id} [${portalLanguage.toUpperCase()}]`,
-                                  booking_id: String(selectedRes.id),
-                                  module: 'whatsapp'
-                                }]);
-                              } catch (_) {}
+                              logManualTemplate('plantilla_enviada_manual', `Enviada por API a ${cleanPhone}`);
 
                               fetchWaLogs(selectedRes);
                               alert(`✅ Plantilla oficial "${apiTemplateKey}" enviada exitosamente por WhatsApp Meta (${portalLanguage.toUpperCase()}).`);
@@ -8019,6 +8032,7 @@ function ReservasListInner() {
                           let cleanPhone = String(rawPhone).replace(/\D/g, '');
 
                           if (!cleanPhone) {
+                            logManualTemplate('plantilla_copiada_manual', 'Copiada sin teléfono');
                             alert("✅ El texto de la plantilla oficial ha sido copiado al portapapeles.\n\nPuedes pegarlo directamente en el chat de Booking.com, Airbnb o WhatsApp Web.");
                             return;
                           }
@@ -8041,15 +8055,7 @@ function ReservasListInner() {
                             }
                           }
 
-                          try {
-                            await supabase.from('employee_logs').insert([{
-                              employee_email: 'admin',
-                              action: `Copia manual plantilla WhatsApp #${selectedMessageIndex} (${apiTemplateKey || 'manual'})`,
-                              details: `Copiado para ${selectedRes.guest_name || 'Huésped'} (${cleanPhone}) para reserva #${selectedRes.id}`,
-                              booking_id: String(selectedRes.id),
-                              module: 'whatsapp'
-                            }]);
-                          } catch (_) {}
+                          logManualTemplate('plantilla_copiada_manual', `Copiada para ${cleanPhone}`);
 
                           const waUrl = `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message)}`;
                           const isMobile = typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
