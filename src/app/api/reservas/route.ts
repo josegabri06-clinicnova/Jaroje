@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { newReservationsFloorErrors, editedReservationsFloorError } from '@/lib/reservation-floor-guard';
 import { floorOverrideOrReject } from '@/lib/price-pin-server';
-import { roomConflicts, createRoomConflicts, editRoomConflicts, changesCheckIn } from '@/lib/room-availability-server';
+import { roomConflicts, createRoomConflicts, reviewEdit } from '@/lib/room-availability-server';
 import { isBeforeHotelToday, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { withPhoneChangeResend } from '@/lib/resend-last-template';
 import { isBelowFloorError } from '@/lib/price-floors';
@@ -1376,10 +1376,10 @@ async function updateReservation(req: Request) {
       if (memberIds.length > 0 && (roomName || checkIn || checkOut)) {
         try {
           // Mover la llegada a un día que ya pasó no se permite; editar una estancia que ya empezó, sí
-          if (isBeforeHotelToday(checkIn) && await changesCheckIn(memberIds, checkIn)) {
+          const { movesCheckIn, conflicts: taken } = await reviewEdit({ ids: memberIds, roomName, checkIn, checkOut });
+          if (movesCheckIn && isBeforeHotelToday(checkIn)) {
             return NextResponse.json({ error: PAST_DATE_MESSAGE, code: 'PAST_DATE' }, { status: 400 });
           }
-          const taken = await editRoomConflicts({ ids: memberIds, roomName, checkIn, checkOut });
           if (taken.length > 0) {
             return NextResponse.json({
               error: roomOccupiedMessage(taken, roomName ? 'reasignar a esa habitación' : 'cambiar esas fechas', 'Elige otra habitación disponible o libera primero la otra reserva.'),

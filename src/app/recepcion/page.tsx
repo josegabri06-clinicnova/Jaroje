@@ -30,7 +30,7 @@ import { GuestContactField } from '@/components/GuestContactField';
 import { normalizePhone } from '@/lib/phone';
 import { uploadDataUrlPhotos } from '@/lib/upload-photo';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
-import { hotelToday, isBeforeHotelToday, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
+import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { checkNewStayPrices } from '@/lib/price-floor-client';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
@@ -6326,7 +6326,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                         value={selectedReserva.check_in}
                         onChange={e => {
                           let newIn = e.target.value;
-                          if (isBeforeHotelToday(newIn)) {
+                          if (isPastPick(newIn)) {
                             alert(PAST_DATE_MESSAGE);
                             newIn = todayStr;
                           }

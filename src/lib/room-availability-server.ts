@@ -102,19 +102,14 @@ async function currentSlots(ids: string[]): Promise<Map<string, ReactivationRoom
   return out;
 }
 
-/** ¿Alguna de estas reservas cambiaría su día de llegada a `checkIn`? Lanza error si no se puede consultar. */
-export async function changesCheckIn(ids: string[], checkIn: string): Promise<boolean> {
-  const currents = await currentSlots(ids);
-  return [...currents.values()].some(current => current.check_in !== day(checkIn));
-}
-
 /**
  * Edición de una o varias reservas (reasignar habitación, cambiar o alargar fechas): solo se comprueba lo que CAMBIA, así que
  * editar notas, huéspedes o teléfono nunca se bloquea. `roomName` solo vale para una reserva suelta. Lanza error si no se puede consultar.
  */
-export async function editRoomConflicts(args: { ids: string[]; roomName?: string; checkIn?: string; checkOut?: string }): Promise<RoomConflictInfo[]> {
+export async function reviewEdit(args: { ids: string[]; roomName?: string; checkIn?: string; checkOut?: string }): Promise<{ movesCheckIn: boolean; conflicts: RoomConflictInfo[] }> {
   const targets: ReactivationRoomSlot[] = [];
   const currents = await currentSlots(args.ids);
+  const movesCheckIn = Boolean(args.checkIn) && [...currents.values()].some(current => current.check_in !== day(args.checkIn));
   for (const id of args.ids) {
     const current = currents.get(id);
     if (!current) continue;
@@ -124,5 +119,5 @@ export async function editRoomConflicts(args: { ids: string[]; roomName?: string
     if (room === current.room && check_in === current.check_in && check_out === current.check_out) continue;
     targets.push({ ...current, room, room_name: room ? `Habitación ${room}` : current.room_name, check_in, check_out });
   }
-  return roomConflicts(targets);
+  return { movesCheckIn, conflicts: await roomConflicts(targets) };
 }

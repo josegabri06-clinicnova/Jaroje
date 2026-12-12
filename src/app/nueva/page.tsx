@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ShieldAlert, CheckCircle2, Lock, Unlock, X, Wallet, BedDouble, Send, Minus, Plus } from 'lucide-react';
 import { getActiveEmployee, verifyAdminPin } from '@/lib/auth';
 import { getUnitName, getRoomMetadata, getParentMapping, getCapacityRules } from '@/lib/beds24-pure';
-import { hotelToday, isBeforeHotelToday, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
+import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { format, parseISO, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
@@ -979,7 +979,7 @@ export default function VercelActionForm() {
               min={todayStr || undefined}
               onChange={e => {
                 let newCheckIn = e.target.value;
-                if (isBeforeHotelToday(newCheckIn)) {
+                if (isPastPick(newCheckIn)) {
                   alert(PAST_DATE_MESSAGE);
                   newCheckIn = hotelToday();
                 }
