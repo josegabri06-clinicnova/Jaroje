@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// La base de datos "no responde", al instante y sin salir a la red. En GitHub las variables de Supabase apuntan a una
+// dirección inventada: cada intento del límite esperaba a la red y una prueba podía pasar de los 5 s.
+vi.mock('@/lib/supabase-admin', () => {
+  const down = async () => ({ data: null, error: new Error('base no disponible (prueba)') });
+  return { supabaseAdmin: { rpc: down, from: () => ({ delete: () => ({ eq: down }) }) } };
+});
+
 
 // ───────── Fechas del hotel (hora de México, sin horario de verano) ─────────
 describe('fecha del hotel (hotelDate / hotelToday)', () => {
@@ -168,7 +175,7 @@ describe('acceso del huésped a su reserva', () => {
 
 // ───────── Límites de intentos (PIN, portal, rutas públicas, plantillas) ─────────
 describe('límite de intentos (respaldo en memoria si la base no responde)', () => {
-  // Sin variables de Supabase la base "no responde": el contador compartido falla y se usa el de memoria de esa instancia.
+  // La base "no responde" (simulada arriba): el contador compartido falla y se usa el de memoria de esa instancia.
   // El módulo avisa de ello por consola en cada intento; aquí se silencia. Cada prueba usa claves propias para no mezclarse.
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
   afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
