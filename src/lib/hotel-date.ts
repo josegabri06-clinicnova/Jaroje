@@ -9,6 +9,14 @@ export function hotelDate(at: Date | number = Date.now()): string {
   return formatter.format(at);
 }
 
+export const PAST_DATE_MESSAGE = 'No se puede reservar en días que ya pasaron: la llegada tiene que ser hoy o más adelante.';
+
+/** ¿La fecha (aaaa-mm-dd) es anterior a hoy en el hotel? Vacía o nula no cuenta. */
+export function isBeforeHotelToday(date: unknown): boolean {
+  const day = String(date ?? '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day < hotelToday();
+}
+
 /** Hoy en el hotel, más o menos los días indicados (aritmética de calendario, sin horas). */
 export function hotelToday(offsetDays = 0): string {
   return new Date(Date.parse(`${hotelDate()}T00:00:00Z`) + offsetDays * 86_400_000).toISOString().slice(0, 10);

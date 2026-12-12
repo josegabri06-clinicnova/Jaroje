@@ -17,6 +17,7 @@ import { sendGroupDeposit, groupDepositWarning } from '@/lib/group-deposit-clien
 import { AnticipoComprobante, EMPTY_PROOF, isProofComplete, splitDepositIncrease, registerDepositIncome } from '@/components/AnticipoComprobante';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 import { getBeds24RoomIdAndUnit, getDirectTotalForStay, computeOtaSplit, getCapacityRules, areBookingsInSameGroup } from '@/lib/beds24-pure';
+import { isBeforeHotelToday, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { CHANNEL_COLLECT_OTAS, CHANNEL_STYLES, channelKey, getCalendarFirstName, keepsOtaPrice, type ChannelKey } from '@/lib/channels';
 import { ChannelPill } from '@/components/ui/ChannelPill';
 import { StatTile } from '@/components/ui/StatTile';
@@ -2333,6 +2334,10 @@ export default function CalendarPage() {
   const handleWalkIn = (room: string, date: Date) => {
     const b = ROOM_TO_BEDS24[room];
     if (!b) return;
+    if (isBeforeHotelToday(format(date, 'yyyy-MM-dd'))) {
+      alert(PAST_DATE_MESSAGE);
+      return;
+    }
     if (userRole === 'admin') {
       router.push(`/nueva?room=${b.roomId}&unit=${b.unitId}&date=${format(date, 'yyyy-MM-dd')}`);
     } else {

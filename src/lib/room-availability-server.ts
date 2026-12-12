@@ -102,6 +102,12 @@ async function currentSlots(ids: string[]): Promise<Map<string, ReactivationRoom
   return out;
 }
 
+/** ¿Alguna de estas reservas cambiaría su día de llegada a `checkIn`? Lanza error si no se puede consultar. */
+export async function changesCheckIn(ids: string[], checkIn: string): Promise<boolean> {
+  const currents = await currentSlots(ids);
+  return [...currents.values()].some(current => current.check_in !== day(checkIn));
+}
+
 /**
  * Edición de una o varias reservas (reasignar habitación, cambiar o alargar fechas): solo se comprueba lo que CAMBIA, así que
  * editar notas, huéspedes o teléfono nunca se bloquea. `roomName` solo vale para una reserva suelta. Lanza error si no se puede consultar.
