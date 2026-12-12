@@ -254,44 +254,6 @@ const getUnitDisplay = (roomStr: string) => {
   return roomStr;
 };
 
-const getReservaStatusColor = (booking: any, todayStr: string) => {
-  const isCheckedIn = booking.checked_in || booking.is_checked_in;
-  const isCheckedOut = booking.checked_out || booking.is_checked_out;
-  
-  if (isCheckedOut) {
-    return {
-      bg: '#f4f4f5', // gray-100 (Salida completada)
-      border: '#71717a', // gray-500
-      text: '#3f3f46' // gray-700
-    };
-  }
-  if (booking.check_out === todayStr) {
-    return {
-      bg: '#fef3c7', // amber-100 (Sale hoy pendiente)
-      border: '#d97706', // amber-600
-      text: '#92400e' // amber-800
-    };
-  }
-  if (isCheckedIn) {
-    return {
-      bg: '#dbeafe', // blue-100 (En casa)
-      border: '#2563eb', // blue-600
-      text: '#1e40af' // blue-800
-    };
-  }
-  // Default/Llegan / Future
-  return {
-    bg: '#d1fae5', // emerald-100 (Llega hoy / Reserva futura)
-    border: '#10b981', // emerald-500
-    text: '#065f46' // emerald-800
-  };
-};
-
-
-// Colorear las barras por canal (como el resto de la app) o por estado de la estancia (en casa, llega, sale, completada).
-// Se recuerda en el dispositivo.
-type ColorMode = 'canal' | 'estado';
-const COLOR_MODE_KEY = 'jaroje_calendar_color_mode';
 const LEGEND_CHANNELS: ChannelKey[] = ['booking', 'airbnb', 'expedia', 'directo', 'walkin'];
 
 /** Línea vertical del día de hoy (atraviesa la columna de arriba abajo) */
@@ -303,13 +265,7 @@ function TodayLine() {
 export default function CalendarPage() {
   const router = useRouter();
   const todayStr = format(new Date(), 'yyyy-MM-dd');
-  // La página solo se pinta en el navegador (AuthGuard la monta tras comprobar el rol), así que se puede leer localStorage aquí
-  const [colorMode, setColorModeState] = useState<ColorMode>(() =>
-    typeof window !== 'undefined' && localStorage.getItem(COLOR_MODE_KEY) === 'estado' ? 'estado' : 'canal');
-  const setColorMode = (mode: ColorMode) => {
-    setColorModeState(mode);
-    try { localStorage.setItem(COLOR_MODE_KEY, mode); } catch { /* modo privado: solo para esta visita */ }
-  };
+  // La página solo se pinta en el navegador (AuthGuard la monta tras comprobar el rol), así que se puede leer sessionStorage aquí
   const [startDate, setStartDate] = useState(() => {
     if (typeof window !== 'undefined') {
       const saved = sessionStorage.getItem('jaroje_calendar_start_date');
@@ -2372,26 +2328,11 @@ export default function CalendarPage() {
   return (
     <div className="pb-28 bg-[#f8f8fa] min-h-screen">
 
-      {/* Cabecera: título, mes y cómo colorear las barras */}
+      {/* Cabecera: título y mes */}
       <SectionHeader
         className="mb-4"
         title={<span className="capitalize">Calendario · {format(startDate, 'MMMM', { locale: es })}</span>}
         subtitle={isLoading ? 'Sincronizando...' : `${reservas.length} reservas`}
-        right={
-          <div role="group" aria-label="Color de las barras" className="flex bg-zinc-100 p-0.5 rounded-xl">
-            {(['canal', 'estado'] as const).map(mode => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setColorMode(mode)}
-                aria-pressed={colorMode === mode}
-                className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold transition-colors cursor-pointer ${colorMode === mode ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}
-              >
-                {mode === 'canal' ? 'Canal' : 'Estado'}
-              </button>
-            ))}
-          </div>
-        }
       />
 
       {/* Cifras del día */}
@@ -2535,7 +2476,7 @@ export default function CalendarPage() {
                     }
                     const firstName = booking ? getCalendarFirstName(booking.guest_name) : '';
 
-                    if (booking && colorMode === 'canal') {
+                    if (booking) {
                       // Barra continua del color del canal: línea oscura el día de entrada (check-in) y final apagado en la última noche
                       // (check-out); el primer nombre abarca toda la estancia visible
                       const style = CHANNEL_STYLES[channelKey(booking.channel)];
@@ -2559,40 +2500,6 @@ export default function CalendarPage() {
                                 width: `calc(${span * 100}% - ${isArrival ? 13 : 8}px)`,
                               }}
                               className={`pointer-events-none absolute inset-y-1 z-[4] flex items-center text-[10px] font-bold text-white${done ? ' opacity-70' : ''}`}
-                            >
-                              <span className="block w-full truncate">{firstName}</span>
-                            </span>
-                          )}
-                        </div>
-                      );
-                    }
-
-                    if (booking) {
-                      const colors = getReservaStatusColor(booking, todayStr);
-                      return (
-                        <div
-                          key={ds}
-                          onClick={() => { router.push(`/reservas?id=${booking.id}`); }}
-                          title={`${booking.guest_name || ''} · ${booking.check_in} → ${booking.check_out}`}
-                          className="border-r border-zinc-100 last:border-r-0 h-9 px-0.5 py-1 cursor-pointer relative"
-                        >
-                          {todayCol && <TodayLine />}
-                          <div
-                            className="h-full rounded"
-                            style={{
-                              backgroundColor: colors.bg,
-                              borderLeft: isArrival ? `3px solid ${colors.border}` : undefined,
-                              borderRight: isLastNight ? `3px solid ${colors.border}88` : undefined,
-                            }}
-                          />
-                          {showName && firstName && (
-                            <span
-                              style={{
-                                left: isArrival ? '7px' : '5px',
-                                width: `calc(${span * 100}% - ${isArrival ? 11 : 8}px)`,
-                                color: colors.text,
-                              }}
-                              className="pointer-events-none absolute inset-y-1 z-[4] flex items-center text-[9.5px] font-extrabold leading-none"
                             >
                               <span className="block w-full truncate">{firstName}</span>
                             </span>
@@ -2628,48 +2535,27 @@ export default function CalendarPage() {
 
       {/* Leyenda */}
       <div className="flex items-center gap-x-4 gap-y-2 mt-3 px-1 flex-wrap">
-        {colorMode === 'canal' ? (
-          <>
-            {LEGEND_CHANNELS.map(key => (
-              <div key={key} className="flex items-center gap-1.5">
-                <span className={`w-2.5 h-2.5 rounded-full ${CHANNEL_STYLES[key].dot}`} />
-                <span className="text-[11px] font-semibold text-zinc-500">{CHANNEL_STYLES[key].label}</span>
-              </div>
-            ))}
-            <div className="flex items-center gap-1.5">
-              <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 left-0 w-[5px] bg-black/50" /></span>
-              <span className="text-[11px] font-semibold text-zinc-500">Check-in</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 right-0 w-1/2 bg-white/45" /></span>
-              <span className="text-[11px] font-semibold text-zinc-500">Check-out (última noche)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-booking opacity-45" />
-              <span className="text-[11px] font-semibold text-zinc-500">Salida completada</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-[2px] h-3 bg-rose-400" />
-              <span className="text-[11px] font-semibold text-zinc-500">Hoy</span>
-            </div>
-          </>
-        ) : (
-          <>
+        {LEGEND_CHANNELS.map(key => (
+          <div key={key} className="flex items-center gap-1.5">
+            <span className={`w-2.5 h-2.5 rounded-full ${CHANNEL_STYLES[key].dot}`} />
+            <span className="text-[11px] font-semibold text-zinc-500">{CHANNEL_STYLES[key].label}</span>
+          </div>
+        ))}
         <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded" style={{ backgroundColor: '#dbeafe', borderLeft: '3px solid #2563eb' }} />
-          <span className="text-[11px] font-semibold text-zinc-500">En casa</span>
+          <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 left-0 w-[5px] bg-black/50" /></span>
+          <span className="text-[11px] font-semibold text-zinc-500">Check-in</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded" style={{ backgroundColor: '#d1fae5', borderLeft: '3px solid #10b981' }} />
-          <span className="text-[11px] font-semibold text-zinc-500">Llega hoy / Pendiente</span>
+          <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 right-0 w-1/2 bg-white/45" /></span>
+          <span className="text-[11px] font-semibold text-zinc-500">Check-out (última noche)</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded" style={{ backgroundColor: '#fef3c7', borderLeft: '3px solid #d97706' }} />
-          <span className="text-[11px] font-semibold text-zinc-500">Sale hoy</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded" style={{ backgroundColor: '#f4f4f5', borderLeft: '3px solid #71717a' }} />
+          <span className="w-2.5 h-2.5 rounded-full bg-booking opacity-45" />
           <span className="text-[11px] font-semibold text-zinc-500">Salida completada</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="w-[2px] h-3 bg-rose-400" />
+          <span className="text-[11px] font-semibold text-zinc-500">Hoy</span>
         </div>
         <div className="flex items-center gap-1.5">
           <div className="w-3 h-3 rounded bg-zinc-100 flex items-center justify-center">
@@ -2677,8 +2563,6 @@ export default function CalendarPage() {
           </div>
           <span className="text-[11px] font-semibold text-zinc-500">Libre · pulsa para Walk-in</span>
         </div>
-          </>
-        )}
       </div>
 
       {/* ── MODAL UNIFICADO DETALLES / PROCESO CHECK-IN ────────────────── */}
