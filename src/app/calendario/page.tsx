@@ -457,7 +457,7 @@ export default function CalendarPage() {
       const [r, chk, acc, psRes] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()),
         // La base entrega como mucho 1000 filas: las más recientes primero para que no falte ningún check-in actual
-        supabase.from('checkins').select('*').order('created_at', { ascending: false }),
+        supabase.from('checkins').select('reservation_id,status,document_url').order('created_at', { ascending: false }),
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
         supabase.from('settings').select('value').eq('key', 'pricing_unit_settings').maybeSingle()
       ]);
