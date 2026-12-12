@@ -456,7 +456,8 @@ export default function CalendarPage() {
     try {
       const [r, chk, acc, psRes] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()),
-        supabase.from('checkins').select('*'),
+        // La base entrega como mucho 1000 filas: las más recientes primero para que no falte ningún check-in actual
+        supabase.from('checkins').select('*').order('created_at', { ascending: false }),
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
         supabase.from('settings').select('value').eq('key', 'pricing_unit_settings').maybeSingle()
       ]);
@@ -2477,10 +2478,13 @@ export default function CalendarPage() {
                     const firstName = booking ? getCalendarFirstName(booking.guest_name) : '';
 
                     if (booking) {
-                      // Barra continua del color del canal: línea oscura el día de entrada (check-in) y final apagado en la última noche
-                      // (check-out); el primer nombre abarca toda la estancia visible
+                      // Barra continua del color del canal: línea oscura el día de entrada y final apagado en la última noche
+                      // (check-out); el primer nombre abarca toda la estancia visible. Con el check-in ya hecho la línea es violeta,
+                      // y se repite al borde si la estancia empezó antes de los días visibles
                       const style = CHANNEL_STYLES[channelKey(booking.channel)];
                       const done = booking.checked_out || booking.is_checked_out;
+                      const inside = booking.checked_in || done;
+                      const violetLine = inside && (isArrival || i === 0);
                       return (
                         <div
                           key={ds}
@@ -2490,14 +2494,16 @@ export default function CalendarPage() {
                         >
                           {todayCol && <TodayLine />}
                           <div className={`relative h-full w-full overflow-hidden ${style.solid} ${isArrival ? 'rounded-l-md' : ''} ${isLastNight ? 'rounded-r-md' : ''} ${done ? 'opacity-45' : ''}`}>
-                            {isArrival && <span className="absolute inset-y-0 left-0 w-[5px] bg-black/50" />}
+                            {isArrival && !inside && <span className="absolute inset-y-0 left-0 w-[5px] bg-black/50" />}
+                            {/* El filo blanco separa el violeta de las barras moradas (Walk-in) */}
+                            {violetLine && <span className="absolute inset-y-0 left-0 w-[6px] bg-[#8B00FF] border-r border-white" />}
                             {isLastNight && <span className="absolute inset-y-0 right-0 w-[35%] bg-white/45" />}
                           </div>
                           {showName && firstName && (
                             <span
                               style={{
-                                left: isArrival ? '10px' : '5px',
-                                width: `calc(${span * 100}% - ${isArrival ? 13 : 8}px)`,
+                                left: isArrival || violetLine ? '10px' : '5px',
+                                width: `calc(${span * 100}% - ${isArrival || violetLine ? 13 : 8}px)`,
                               }}
                               className={`pointer-events-none absolute inset-y-1 z-[4] flex items-center text-[10px] font-bold text-white${done ? ' opacity-70' : ''}`}
                             >
@@ -2543,7 +2549,11 @@ export default function CalendarPage() {
         ))}
         <div className="flex items-center gap-1.5">
           <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 left-0 w-[5px] bg-black/50" /></span>
-          <span className="text-[11px] font-semibold text-zinc-500">Check-in</span>
+          <span className="text-[11px] font-semibold text-zinc-500">Falta check-in</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 left-0 w-[6px] bg-[#8B00FF] border-r border-white" /></span>
+          <span className="text-[11px] font-semibold text-zinc-500">Con check-in</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 right-0 w-1/2 bg-white/45" /></span>
