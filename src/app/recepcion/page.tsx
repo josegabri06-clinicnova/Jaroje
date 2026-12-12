@@ -2977,7 +2977,8 @@ export default function RecepcionPage() {
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()),
         fetch('/api/tasks?t=' + Date.now()),
         supabase.from('inventory').select('*').order('category').order('item_name'),
-        supabase.from('checkins').select('*'),
+        // La base entrega como mucho 1000 filas: las más recientes primero
+        supabase.from('checkins').select('*').order('created_at', { ascending: false }),
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
         supabase.from('room_status').select('*'),
         fetch('/api/precios?t=' + Date.now()).then(res => res.json()).catch(() => ({ success: false, data: [] })),

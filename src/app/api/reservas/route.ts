@@ -989,6 +989,11 @@ export async function POST(req: Request) {
   }
 }
 
+const platformCancelDenied = (channel: unknown) => NextResponse.json({
+  error: `Esta reserva es de ${channel}: se cancela en la aplicación de ${channel}. Al cancelarla allí se actualiza aquí sola.`,
+  code: 'OTA_CANCEL'
+}, { status: 403 });
+
 // DELETE: Cancelar reserva en Beds24 y liberar checkins en Supabase
 export async function DELETE(req: Request) {
   try {
@@ -998,7 +1003,6 @@ export async function DELETE(req: Request) {
     }
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
-    const force = searchParams.get('force') === 'true';
 
     if (!id) {
       return NextResponse.json({ error: 'Falta el parámetro id de la reserva' }, { status: 400 });
@@ -1012,12 +1016,8 @@ export async function DELETE(req: Request) {
       .maybeSingle();
 
     if (localRes) {
-      const localChannel = String(localRes.channel || '').toLowerCase();
-      const isLocalOTA = ['airbnb', 'booking', 'expedia', 'vrbo'].some(ota => localChannel.includes(ota));
-      if (isLocalOTA && !force) {
-        return NextResponse.json({ 
-          error: `No está permitido cancelar reservaciones de canales OTA (${localRes.channel}) directamente sin confirmación. Si ya fue cancelada en el portal del canal o importada por iCal, use la opción de Forzar Cancelación.` 
-        }, { status: 403 });
+      if (isPlatformBooking(localRes.channel, localRes.guest_name)) {
+        return platformCancelDenied(localRes.channel);
       }
 
       // Si es parte de una reserva grupal y tiene depósito, transferir el depósito a la habitación hermana activa
@@ -1137,10 +1137,16 @@ export async function DELETE(req: Request) {
     const rawChannel = bookingB24Raw ? String(bookingB24Raw.channel || bookingB24Raw.referer || '').toLowerCase() : '';
     const isOTA = ['airbnb', 'booking', 'expedia', 'vrbo'].some(ota => rawChannel.includes(ota));
 
-    if (bookingB24Raw && isOTA && !force) {
-      return NextResponse.json({ 
-        error: `No está permitido cancelar reservaciones de canales OTA (${bookingB24Raw.channel || 'OTA'}) desde la app sin confirmación. Si ya fue cancelada en el portal del canal o importada por iCal, use la opción de Forzar Cancelación.` 
-      }, { status: 403 });
+    // El canal guardado es el que ve el personal ('Google' no es una plataforma aunque el referer diga "booking page").
+    // Las de "PAGADO A…/B…" las escribió el personal y sí se cancelan aquí.
+    const { data: stored, error: storedErr } = await supabase
+      .from('beds24_reservations').select('channel, guest_name').eq('id', String(id)).maybeSingle();
+    if (storedErr) {
+      return NextResponse.json({ error: 'No se pudo comprobar el canal de la reserva. Inténtalo de nuevo.' }, { status: 503 });
+    }
+    const channel = stored?.channel ?? bookingB24Raw?.channel;
+    if (isPlatformBooking(channel, stored?.guest_name ?? bookingForWA.guest_name)) {
+      return platformCancelDenied(channel);
     }
 
     // Verificar si es parte de una reserva grupal en Beds24 y tiene depósito acumulado

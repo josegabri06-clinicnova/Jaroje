@@ -1,28 +1,38 @@
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
+import { isTestGuest, refundsOnCancel } from '@/lib/cancellation-policy';
+import { extractBookingIdsFromDescription, stripNonBookingNumbers } from '@/lib/finance-ids';
+
+export { extractBookingIdsFromDescription };
+
+/** Canal, nombre y llegada de una reserva (Beds24 o local). Lanza si la base no responde. */
+async function findReservation(id: string): Promise<{ channel: string | null; guest_name: string | null; check_in: string | null } | null> {
+  const b24 = await supabase.from('beds24_reservations').select('channel, guest_name, check_in').eq('id', id).maybeSingle();
+  if (b24.error) throw b24.error;
+  if (b24.data || !/^\d{1,9}$/.test(id)) return b24.data;
+  const local = await supabase.from('local_reservas').select('channel, guest_name, check_in').eq('id', Number(id)).maybeSingle();
+  if (local.error) throw local.error;
+  return local.data;
+}
+
+/** IDs de las reservas de prueba (Beds24 y locales), por páginas */
+export async function getTestReservationIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const table of ['beds24_reservations', 'local_reservas']) {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from(table).select('id').ilike('guest_name', '%prueba%').order('id').range(from, from + 999);
+      if (error) throw error;
+      (data || []).forEach((r: { id: string | number }) => ids.add(String(r.id)));
+      if (!data || data.length < 1000) break;
+    }
+  }
+  return ids;
+}
 
 /**
  * Normaliza y escapa un string para su uso seguro en expresiones regulares.
  */
 function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Limpia bloques contextuales de la descripción que contienen números que NO son IDs de reserva:
- * - Empleado/Operador: (Operado por: NOMBRE APELLIDO (110))
- * - Habitaciones: Hab Apartamento Premier de 3 dormitorios (107) o Habs 103 o Hab 201
- * - Sobres/Cajas: S17 - 107
- */
-function stripNonBookingNumbers(description: string): string {
-  if (!description) return '';
-  return description
-    // Eliminar bloque de operador completo
-    .replace(/\(Operado por:[^\)]+\)/gi, ' ')
-    // Eliminar bloque de habitación con o sin paréntesis (ej: Habitación Doble (304), Hab 107, Habs 103)
-    .replace(/\b(?:Hab(?:itaci[oó]n)?|Habs|Apartamento|Casa)\b[^\(\[\n]*\(\s*\d+\s*\)/gi, ' ')
-    .replace(/\b(?:Hab(?:itaci[oó]n)?|Habs)\s+\d+\b/gi, ' ')
-    // Eliminar identificadores de sobre/caja
-    .replace(/\bS\d+\s*-\s*\d+\b/gi, ' ');
 }
 
 /**
@@ -60,37 +70,6 @@ export function matchesBookingFinance(description: string, bookingId: string | n
   return false;
 }
 
-/**
- * Extrae todos los IDs de reserva presentes en la descripción de una transacción (ej: [Reservas B24: 12345, 12346] o (IDs: 12345, 12346))
- */
-export function extractBookingIdsFromDescription(description: string): string[] {
-  if (!description) return [];
-  const cleaned = stripNonBookingNumbers(description);
-  const found = new Set<string>();
-
-  // 1. [Reservas B24: 12345, 12346] o [Reserva B24: 12345]
-  const b24Bracket = cleaned.match(/\[(?:Reservas B24|Reserva B24|Beds24):\s*([^\]]+)\]/i);
-  if (b24Bracket && b24Bracket[1]) {
-    const parts = b24Bracket[1].split(/[\s,]+/);
-    for (const p of parts) {
-      const clean = p.trim().replace(/^#/, '');
-      if (clean && /^\d+$/.test(clean)) found.add(clean);
-    }
-  }
-
-  // 2. (IDs: 12345, 12346) o (ID: 12345, 12346)
-  const idParens = cleaned.match(/\(IDs?:\s*([^\)]+)\)/i);
-  if (idParens && idParens[1]) {
-    const parts = idParens[1].split(/[\s,]+/);
-    for (const p of parts) {
-      const clean = p.trim().replace(/^#/, '');
-      if (clean && /^\d+$/.test(clean)) found.add(clean);
-    }
-  }
-
-  return Array.from(found);
-}
-
 export interface RevertedFinanceResult {
   success: boolean;
   bookingId: string;
@@ -103,7 +82,7 @@ export interface RevertedFinanceResult {
 
 /**
  * REGLA DE NEGOCIO ESTRICTA:
- * Cuando una reserva se cancela, se deben eliminar sus respectivas transacciones 
+ * Cuando una reserva se cancela, y al huésped se le devuelve el dinero (ver cancellation-policy), se deben eliminar sus transacciones 
  * de la sección finanzas y revertir el saldo de las cuentas bancarias/efectivo asociadas
  * para que no haya descuadre contable. ÚNICAMENTE DE RESERVAS CANCELADAS.
  * 
@@ -117,7 +96,8 @@ export interface RevertedFinanceResult {
  */
 export async function deleteCancelledReservationFinances(
   bookingId: string | number,
-  reason: string = 'Cancelación de reserva'
+  reason: string = 'Cancelación de reserva',
+  cancelledAt?: string | null
 ): Promise<RevertedFinanceResult> {
   const strId = String(bookingId || '').trim();
   if (!strId) {
@@ -169,6 +149,22 @@ export async function deleteCancelledReservationFinances(
 
     if (matchingRecords.length === 0) {
       console.log(`[deleteCancelledReservationFinances] Se encontraron candidatos para ${strId} pero ninguno coincidió con la regla exacta de ID.`);
+      return {
+        success: true,
+        bookingId: strId,
+        deletedCount: 0,
+        totalIngresosRevertidos: 0,
+        totalGastosRevertidos: 0,
+        revertedRecords: []
+      };
+    }
+
+    // Fuera de plazo la plataforma no devuelve nada: el dinero sigue siendo del hotel y sus movimientos se quedan.
+    // Las reservas de prueba se borran siempre.
+    const reservation = await findReservation(strId);
+    if (reservation && !isTestGuest(reservation.guest_name)
+      && !refundsOnCancel({ channel: reservation.channel, checkIn: reservation.check_in, cancelledAt })) {
+      console.log(`[deleteCancelledReservationFinances] Reserva ${strId} (${reservation.channel}) cancelada fuera de plazo: se conservan ${matchingRecords.length} movimiento(s).`);
       return {
         success: true,
         bookingId: strId,
@@ -321,7 +317,10 @@ export async function deleteCancelledReservationFinances(
               category: r.category,
               description: r.description,
               account_id: r.account_id,
-              date: r.date
+              date: r.date,
+              payment_method: r.payment_method,
+              // Solo en movimientos de grupo: la parte que se quitó (el resto sigue registrado)
+              amount_reverted: r.amount_reverted
             }))
           }),
           created_at: new Date().toISOString()

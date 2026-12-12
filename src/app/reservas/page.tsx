@@ -294,6 +294,12 @@ function ReservasListInner() {
     ].filter(Boolean).map(c => String(c).toLowerCase());
     return channels.some(ch => ['airbnb', 'booking', 'expedia', 'vrbo'].some(c => ch.includes(c)));
   }, [selectedRes]);
+  // Reserva de Airbnb/Booking/Expedia (las "PAGADO A…/B…" son propias): solo se cancela en la plataforma
+  const isPlatformRes = useMemo(() => {
+    if (!selectedRes) return false;
+    return [selectedRes, ...(Array.isArray(selectedRes.group_members) ? selectedRes.group_members : [])]
+      .some((m: any) => isPlatformBooking(m.channel, m.guest_name));
+  }, [selectedRes]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('Todas');
   const [search, setSearch] = useState('');
@@ -3547,7 +3553,7 @@ function ReservasListInner() {
       let errorMsg = '';
       for (const mId of memberIds) {
         try {
-          const res = await fetch(`/api/reservas?id=${mId}&force=true`, {
+          const res = await fetch(`/api/reservas?id=${mId}`, {
             method: 'DELETE'
           });
           const data = await res.json().catch(() => ({}));
@@ -3679,6 +3685,7 @@ function ReservasListInner() {
       }
 
       alert(`✅ Se reactivaron con éxito ${memberIds.length} condominio(s) de la reserva.`);
+      await offerPaymentRestore(memberIds);
 
       // Forzar la recarga local de los datos para reflejar los cambios
       setSelectedRes(null);
@@ -3692,6 +3699,33 @@ function ReservasListInner() {
       alert(`❌ Error al reactivar la reserva: ${err.message || 'Error desconocido'}`);
     } finally {
       setReactivateLoading(false);
+    }
+  };
+
+  /** Tras reactivar: si al cancelar se quitaron cobros de Finanzas, preguntar si el dinero sigue en el hotel */
+  const offerPaymentRestore = async (ids: string[]) => {
+    const call = async (body: object) => {
+      const res = await fetch('/api/finances/restore-cancelled', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, ...body })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+      return data;
+    };
+    try {
+      const found = await call({ preview: true });
+      if (!found.count) return;
+      const restore = window.confirm(
+        `Al cancelar se quitaron de Finanzas ${found.count} movimiento(s), con cobros por $${Number(found.total).toLocaleString('es-MX')}.\n\n` +
+        `¿El dinero SIGUE en el hotel (no se le devolvió al huésped)?\n\n` +
+        `Aceptar = volver a registrarlo.\nCancelar = se le devolvió, no registrar nada.`
+      );
+      const done = await call({ restore });
+      if (done.failed) alert('⚠️ Algunos movimientos no se pudieron recuperar. Revísalos en Finanzas.');
+    } catch (err: any) {
+      alert(`⚠️ La reserva se reactivó, pero no se pudieron recuperar sus cobros: ${err.message}. Regístralos en Finanzas.`);
     }
   };
 
@@ -3711,7 +3745,7 @@ function ReservasListInner() {
     try {
       for (const id of cancelSelectedIds) {
         try {
-          const res = await fetch(`/api/reservas?id=${id}&force=true`, {
+          const res = await fetch(`/api/reservas?id=${id}`, {
             method: 'DELETE'
           });
           const data = await res.json();
@@ -4606,15 +4640,17 @@ function ReservasListInner() {
                           <span>ÚLTIMO AVISO ENVIADO</span>
                           <span className="text-emerald-600">✅</span>
                         </div>
-                        <button
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            await handleCancelAndLiberate(r);
-                          }}
-                          className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white font-extrabold text-[11px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                        >
-                          ❌ CANCELAR Y LIBERAR HABITACIÓN
-                        </button>
+                        {!isPlatformBooking(r.channel, r.guest_name) && (
+                          <button
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              await handleCancelAndLiberate(r);
+                            }}
+                            className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white font-extrabold text-[11px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                          >
+                            ❌ CANCELAR Y LIBERAR HABITACIÓN
+                          </button>
+                        )}
                       </>
                     ) : (
                       <button
@@ -7124,24 +7160,6 @@ function ReservasListInner() {
                           <span>Huésped en Casa (OTA)</span>
                         </div>
                       )}
-                      {selectedRes.document_url && (
-                        userRole === 'recepcion' && selectedRes.check_in && selectedRes.check_in > todayStr ? (
-                          <div className="bg-zinc-100 text-zinc-400 font-bold text-[12px] py-2.5 rounded-xl flex items-center justify-center gap-1.5 border border-zinc-200 select-none">
-                            <Lock size={14} className="text-zinc-400 shrink-0" />
-                            <span>Doc. Oculto</span>
-                          </div>
-                        ) : (
-                          <a 
-                            href={selectedRes.document_url}
-                            onClick={(e) => openGuestFile(e, selectedRes.document_url)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`bg-white hover:bg-zinc-50 text-zinc-900 font-bold text-[12.5px] py-2.5 rounded-xl flex items-center justify-center gap-1.5 border border-zinc-200 transition-colors shadow-sm ${isOtaRes ? 'col-span-2' : ''}`}
-                          >
-                            <FileText size={15} /> Ver Documento
-                          </a>
-                        )
-                      )}
                       {(() => {
                         const vUrl = selectedRes.voucher_url || (() => {
                           const match = (selectedRes.notes || '').match(/(?:Foto Voucher TPV \/ Comprobante:\s*|voucher_url:\s*)(https?:\/\/[^\s]+)/i);
@@ -7282,24 +7300,6 @@ function ReservasListInner() {
                                 <CheckCircle2 size={16} className="text-zinc-500" />
                                 <span>Estancia Completada (Checked-Out)</span>
                               </div>
-                              {selectedRes.document_url && (
-                                userRole === 'recepcion' && selectedRes.check_in && selectedRes.check_in > todayStr ? (
-                                  <div className="w-full bg-zinc-100 text-zinc-400 font-bold text-[13px] py-2.5 rounded-xl flex items-center justify-center gap-1.5 border border-zinc-200 select-none">
-                                    <Lock size={15} className="text-zinc-400 shrink-0" />
-                                    <span>Documento oculto hasta el check-in</span>
-                                  </div>
-                                ) : (
-                                  <a 
-                                    href={selectedRes.document_url}
-                                    onClick={(e) => openGuestFile(e, selectedRes.document_url)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="w-full bg-white hover:bg-zinc-50 text-zinc-900 font-bold text-[13px] py-2.5 rounded-xl flex items-center justify-center gap-1.5 border border-zinc-200 transition-colors shadow-sm"
-                                  >
-                                    <FileText size={15} /> Ver Documento / Pasaporte
-                                  </a>
-                                )
-                              )}
                             </div>
                           );
                         }
@@ -7332,8 +7332,8 @@ function ReservasListInner() {
 
                   {/* Cancelar Reserva Button (Solo Admin) */}
                   {selectedRes.status !== 'cancelled' && !selectedRes.is_checked_out && userRole === 'admin' && (
-                    !isOtaRes ? (
-                      <button 
+                    !isPlatformRes ? (
+                      <button
                         onClick={() => {
                           if (userRole !== 'admin') {
                             alert('❌ Error: Solo los administradores pueden cancelar reservas o eliminar bloqueos.');
@@ -7361,23 +7361,8 @@ function ReservasListInner() {
                           <span>Reserva de Canal ({selectedRes.channel || 'OTA'})</span>
                         </div>
                         <p className="text-[10.5px] text-amber-700/90 font-medium leading-tight max-w-xs">
-                          Normalmente se gestiona en {selectedRes.channel || 'el canal'}. Si ya fue cancelada por el huésped y no se reflejó, puedes forzar la cancelación en la app:
+                          Para cancelarla, hazlo en la aplicación de {channelLabel(selectedRes.channel)}. Aquí se actualiza sola.
                         </p>
-                        <button
-                          onClick={() => {
-                            if (userRole !== 'admin') {
-                              alert('❌ Error: Solo los administradores pueden cancelar reservas.');
-                              return;
-                            }
-                            setCancelSelectedIds(groupBookings.map((b: any) => String(b.id)));
-                            setShowCancelModal(true);
-                          }}
-                          disabled={cancelLoading}
-                          className="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11.5px] py-2 rounded-xl transition-all active:scale-[0.98] flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
-                        >
-                          <AlertTriangle size={13} />
-                          Forzar Cancelación en la App
-                        </button>
                       </div>
                     )
                   )}

@@ -169,7 +169,7 @@ export async function POST(req: Request) {
 
           // Revertir y eliminar transacciones en Finanzas de la reserva cancelada
           try {
-            await deleteCancelledReservationFinances(bookingIdStr, 'Cancelación recibida por Webhook Beds24');
+            await deleteCancelledReservationFinances(bookingIdStr, 'Cancelación recibida por Webhook Beds24', b.cancelTime);
           } catch (finErr) {
             console.error("[Webhook Beds24] Error limpiando finanzas de reserva cancelada:", finErr);
           }

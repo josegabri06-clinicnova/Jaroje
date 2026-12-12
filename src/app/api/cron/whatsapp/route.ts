@@ -183,7 +183,7 @@ export async function GET(req: Request) {
     // Enriquecer allBookings con teléfonos, banderas de aviso y estado real de 'checkins' y 'beds24_reservations'
     try {
       const [checkinRes, b24DbRes] = await Promise.all([
-        supabase.from('checkins').select('reservation_id, status'),
+        supabase.from('checkins').select('reservation_id, status').order('created_at', { ascending: false }),
         supabase.from('beds24_reservations').select('id, guest_phone, status, last_notice_sent')
       ]);
 
