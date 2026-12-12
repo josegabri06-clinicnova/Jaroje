@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { createDbClient } from '@/lib/db-client';
-import { getActiveEmployee, clearActiveEmployee, Employee, syncEmployeesFromServer, getOfficialEmployees } from '@/lib/auth';
+import { getActiveEmployee, clearActiveEmployee, Employee, syncEmployeesFromServer, getOfficialEmployees, getRole, peekActiveEmployee, employeeModuleOf, requestSignature, EMPLOYEE_EVENT } from '@/lib/auth';
 import EmployeeModal from '@/components/EmployeeModal';
 import { getSeason } from '@/lib/beds24-pure';
 import { copyToClipboard, openWhatsAppUrl, MAINTENANCE_WA_GROUP_URL } from '@/lib/checkin-summary';
@@ -670,7 +670,8 @@ export default function StaffPage() {
   useEffect(() => {
     const emp = getActiveEmployee(currentDept);
     setActiveEmployeeState(emp);
-    if (!emp) {
+    // A Limpieza y Mantenimiento les pide el código EmployeeGate (en AuthGuard); el administrador lo sigue viendo aquí
+    if (!emp && !employeeModuleOf(getRole())) {
       setShowEmployeeModal(true);
     }
   }, [role, isMantenimiento, currentDept]);
@@ -684,11 +685,30 @@ export default function StaffPage() {
     const emp = getActiveEmployee(currentDept);
     if (!emp) {
       setPendingAction({ type, payload, callback });
-      setShowEmployeeModal(true);
+      askSignature();
     } else {
       callback(payload);
     }
   };
+
+  const askSignature = () => {
+    if (employeeModuleOf(getRole())) requestSignature();
+    else setShowEmployeeModal(true);
+  };
+
+  // Al firmar o cambiar de empleado en el cuadro común: actualizar la insignia y completar la acción que esperaba la firma
+  useEffect(() => {
+    const onChange = () => {
+      const emp = peekActiveEmployee(currentDept);
+      setActiveEmployeeState(emp);
+      if (emp && pendingAction && employeeModuleOf(getRole())) {
+        setPendingAction(null);
+        pendingAction.callback(pendingAction.payload);
+      }
+    };
+    window.addEventListener(EMPLOYEE_EVENT, onChange);
+    return () => window.removeEventListener(EMPLOYEE_EVENT, onChange);
+  }, [currentDept, pendingAction]);
 
   const [form, setForm] = useState({ type: isMantenimiento ? 'mantenimiento' : 'limpieza', room: 'General', description: '' });
 
@@ -1689,7 +1709,7 @@ export default function StaffPage() {
                   onClick={() => {
                     clearActiveEmployee(currentDept);
                     setActiveEmployeeState(null);
-                    setShowEmployeeModal(true);
+                    askSignature();
                   }}
                   className="text-emerald-500 hover:text-emerald-700 font-extrabold text-[9px] ml-1 pl-1 border-l border-emerald-200 cursor-pointer"
                   title="Cambiar empleado"
@@ -1699,7 +1719,7 @@ export default function StaffPage() {
               </span>
             ) : (
               <button
-                onClick={() => setShowEmployeeModal(true)}
+                onClick={askSignature}
                 className="inline-flex items-center gap-1.5 bg-white text-zinc-700 hover:text-zinc-950 border border-zinc-200 hover:border-zinc-300 text-[11px] font-bold py-1.5 px-3.5 rounded-xl hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer shadow-sm hover:shadow duration-150 select-none"
               >
                 <UserPlus size={13} strokeWidth={2.2} className="text-emerald-500" />

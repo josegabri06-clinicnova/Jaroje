@@ -136,8 +136,10 @@ export async function middleware(req: NextRequest) {
     }
   }
 
-  // Gestión de Empleados: Exclusivo para Administrador
-  if (pathname.startsWith('/api/employees') || pathname.startsWith('/api/payroll')) {
+  // Gestión de Empleados: Exclusivo para Administrador. Única excepción: leer el directorio para firmar turno
+  // (solo código, nombre y departamento).
+  const isEmployeeDirectory = pathname === '/api/employees/directory' && (req.method === 'GET' || req.method === 'HEAD');
+  if (!isEmployeeDirectory && (pathname.startsWith('/api/employees') || pathname.startsWith('/api/payroll'))) {
     if (role !== 'admin') {
       return NextResponse.json(
         { success: false, error: 'Forbidden: Solo administradores pueden gestionar empleados.' },
@@ -221,6 +223,7 @@ export async function middleware(req: NextRequest) {
         '/api/reservas',
         '/api/auth/logout',
         '/api/employee-logs',
+        '/api/employees/directory', // para firmar turno; escribir lo bloquea la regla de empleados de arriba
         '/api/room-status',
         '/api/inventory', // exportación del inventario (la propia ruta limita los roles)
         '/api/db' // pasarela de base de datos: ella misma decide por rol qué puede hacer cada perfil

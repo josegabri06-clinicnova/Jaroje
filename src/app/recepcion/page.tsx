@@ -13,7 +13,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createDbClient } from '@/lib/db-client';
 import LiveAvailabilityWidget from '@/components/LiveAvailabilityWidget';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { getActiveEmployee, clearActiveEmployee, Employee, verifyAdminPin, getRole, getOperatorForLog, syncEmployeesFromServer } from '@/lib/auth';
+import { getActiveEmployee, clearActiveEmployee, Employee, verifyAdminPin, getRole, getOperatorForLog, syncEmployeesFromServer, peekActiveEmployee, employeeModuleOf, requestSignature, EMPLOYEE_EVENT } from '@/lib/auth';
 import { uploadGuestFile } from '@/lib/files-client';
 import { sendGroupDeposit, groupDepositWarning } from '@/lib/group-deposit-client';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
@@ -946,11 +946,8 @@ export default function RecepcionPage() {
       setActiveEmployeeState(null); // Admin opera sin empleado de recepción
       return;
     }
-    const emp = getActiveEmployee('recepcion');
-    setActiveEmployeeState(emp);
-    if (!emp) {
-      setShowEmployeeModal(true);
-    }
+    // Pedir el código al entrar lo hace EmployeeGate (en AuthGuard); aquí solo se muestra quién está firmado
+    setActiveEmployeeState(getActiveEmployee('recepcion'));
 
     // Sincronizar catálogo oficial y auto-reconciliar nombres de sesión si eran obsoletos
     syncEmployeesFromServer().then(() => {
@@ -975,11 +972,31 @@ export default function RecepcionPage() {
     const emp = getActiveEmployee('recepcion');
     if (!emp) {
       setPendingAction({ type, payload, callback });
-      setShowEmployeeModal(true);
+      askSignature();
     } else {
       callback(payload);
     }
   };
+
+  // Recepción firma en el cuadro común (EmployeeGate); el administrador, que no firma al entrar, en el de esta página
+  const askSignature = () => {
+    if (employeeModuleOf(getRole())) requestSignature();
+    else setShowEmployeeModal(true);
+  };
+
+  // Al firmar o cambiar de empleado en el cuadro común: actualizar la insignia y completar la acción que esperaba la firma
+  useEffect(() => {
+    const onChange = () => {
+      const emp = peekActiveEmployee('recepcion');
+      setActiveEmployeeState(emp);
+      if (emp && pendingAction && employeeModuleOf(getRole())) {
+        setPendingAction(null);
+        pendingAction.callback(pendingAction.payload);
+      }
+    };
+    window.addEventListener(EMPLOYEE_EVENT, onChange);
+    return () => window.removeEventListener(EMPLOYEE_EVENT, onChange);
+  }, [pendingAction]);
 
   // Modal Check-In / Walk-In
   const [showCheckInModal, setShowCheckInModal] = useState(false);
@@ -5711,7 +5728,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                   onClick={() => {
                     clearActiveEmployee('recepcion');
                     setActiveEmployeeState(null);
-                    setShowEmployeeModal(true);
+                    askSignature();
                   }}
                   className="text-emerald-500 hover:text-emerald-700 font-extrabold text-[10px] ml-1.5 pl-1.5 border-l border-emerald-200 transition-colors cursor-pointer"
                   title="Cerrar turno de recepcionista"
@@ -5721,7 +5738,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               </div>
             ) : (
               <button
-                onClick={() => setShowEmployeeModal(true)}
+                onClick={askSignature}
                 className="inline-flex items-center gap-1.5 bg-white text-zinc-700 hover:text-zinc-950 border border-zinc-200 hover:border-zinc-300 text-[11px] font-bold py-1.5 px-3.5 rounded-xl hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer shadow-sm hover:shadow duration-150 select-none"
               >
                 <UserPlus size={13} strokeWidth={2.2} className="text-emerald-500" />
