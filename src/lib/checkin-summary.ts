@@ -228,6 +228,9 @@ export function openWhatsAppUrl(
 export function buildCheckInSummaryMessage(p: CheckInSummaryParams): string {
   const isOta = p.channel && ['airbnb', 'booking', 'expedia', 'vrbo'].some(c => p.channel?.toLowerCase().includes(c));
 
+  // Las reservas en dólares se identifican por la marca en el nombre del huésped
+  const currency = (p.guestName || '').toUpperCase().includes('(US DOLLARS)') ? 'USD' : 'MXN';
+
   const fmtDate = (dStr: string) => {
     try {
       const parts = dStr.split('T')[0].split(' ')[0].split('-');
@@ -258,7 +261,7 @@ export function buildCheckInSummaryMessage(p: CheckInSummaryParams): string {
   } else if (p.paymentDetails.amountPaid > 0) {
     const methUpper = (p.paymentDetails.method || 'Efectivo').toUpperCase();
     const accStr = p.paymentDetails.accountOrEnvelope ? ` (${p.paymentDetails.accountOrEnvelope})` : '';
-    paymentText = `$${p.paymentDetails.amountPaid.toLocaleString('es-MX')} MXN vía ${methUpper}${accStr}`;
+    paymentText = `$${p.paymentDetails.amountPaid.toLocaleString('es-MX')} ${currency} vía ${methUpper}${accStr}`;
   } else {
     paymentText = `Sin cobro adicional / Prepagado`;
   }
@@ -270,17 +273,17 @@ export function buildCheckInSummaryMessage(p: CheckInSummaryParams): string {
              `📱 *Teléfono:* ${formatPhoneForDisplay(p.phone)}\n` +
              `👥 *# Personas:* ${guestsText}\n` +
              (p.channel ? `📍 *Canal:* ${p.channel}\n` : '') +
-             (p.dailyRate && p.dailyRate > 0 ? `💵 *Tarifa:* $${Math.round(p.dailyRate).toLocaleString('es-MX')} MXN / noche\n` : '') +
+             (p.dailyRate && p.dailyRate > 0 ? `💵 *Tarifa:* $${Math.round(p.dailyRate).toLocaleString('es-MX')} ${currency} / noche\n` : '') +
              `📅 *# Noches:* ${datesText}\n` +
-             `💰 *Total Estancia:* $${Math.round(p.totalStay).toLocaleString('es-MX')} MXN\n` +
+             `💰 *Total Estancia:* $${Math.round(p.totalStay).toLocaleString('es-MX')} ${currency}\n` +
              `💳 *Cuenta / Cobro:* ${paymentText}\n`;
 
   // Observaciones
   const obsList: string[] = [];
-  if (p.paymentDetails.method === 'efectivo' && p.paymentDetails.accountOrEnvelope) {
+  if (p.paymentDetails.method === 'efectivo' && p.paymentDetails.amountPaid > 0 && p.paymentDetails.accountOrEnvelope) {
     obsList.push(`Sobre: ${p.paymentDetails.accountOrEnvelope}`);
   }
-  if (p.paymentDetails.method2 === 'efectivo' && p.paymentDetails.accountOrEnvelope2) {
+  if (p.paymentDetails.method2 === 'efectivo' && (p.paymentDetails.amountPaid2 || 0) > 0 && p.paymentDetails.accountOrEnvelope2) {
     obsList.push(`Sobre (Pago 2): ${p.paymentDetails.accountOrEnvelope2}`);
   }
   if (p.notes && p.notes.trim()) {
