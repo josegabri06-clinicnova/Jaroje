@@ -4117,7 +4117,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
         return;
       }
     } else {
-      if (paymentMode === 'efectivo' && !selectedEnvelope) {
+      // Las reservas en USD marcan "efectivo" solas: el sobre solo se exige si de verdad se va a cobrar algo
+      if (paymentMode === 'efectivo' && Number(paymentAmount) > 0 && !selectedEnvelope) {
         alert('⚠️ Por favor selecciona el número de sobre (S01 - S99) donde guardarás el efectivo.');
         setSubmitting(false);
         return;
@@ -5146,7 +5147,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               baseDesc2
             );
           }
-        } else if (paymentMode && paymentAmount) {
+        } else if (paymentMode && Number(paymentAmount) > 0) {
           const amountNum = Number(paymentAmount);
           const baseDesc = `${selectedReserva.guest_name || 'Huésped'} (ID: ${selectedReserva.id}) - Hab ${selectedReserva.room} - Cobro Check-in (Operado por: ${operatorName})`;
 
@@ -8528,27 +8529,29 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                                         </div>
 
                                         {/* Selector de Sobre */}
-                                        <div className="space-y-1.5 pt-1 text-left">
-                                          <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-widest pl-0.5 mb-1.5 block flex items-center gap-1">
-                                            ¿En qué sobre va a colocarse el efectivo?
-                                            <span className="text-red-500 font-bold text-[11px] ml-1">* OBLIGATORIO</span>
-                                          </label>
-                                          <select
-                                            value={selectedEnvelope}
-                                            onChange={e => setSelectedEnvelope(e.target.value)}
-                                            required
-                                            className={`w-full border rounded-xl p-3.5 text-zinc-900 font-semibold text-[15px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none cursor-pointer ${
-                                              !selectedEnvelope
-                                                ? 'bg-red-50 border-red-400'
-                                                : 'bg-[#fafafa] border-zinc-200/80'
-                                            }`}
-                                          >
-                                            <option value="" disabled>Selecciona el número de sobre (S01 - S99)...</option>
-                                            {ENVELOPES.map(env => (
-                                              <option key={env} value={env}>{env}</option>
-                                            ))}
-                                          </select>
-                                        </div>
+                                        {cleanAmountNum > 0 && (
+                                          <div className="space-y-1.5 pt-1 text-left">
+                                            <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-widest pl-0.5 mb-1.5 block flex items-center gap-1">
+                                              ¿En qué sobre va a colocarse el efectivo?
+                                              <span className="text-red-500 font-bold text-[11px] ml-1">* OBLIGATORIO</span>
+                                            </label>
+                                            <select
+                                              value={selectedEnvelope}
+                                              onChange={e => setSelectedEnvelope(e.target.value)}
+                                              required
+                                              className={`w-full border rounded-xl p-3.5 text-zinc-900 font-semibold text-[15px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none cursor-pointer ${
+                                                !selectedEnvelope
+                                                  ? 'bg-red-50 border-red-400'
+                                                  : 'bg-[#fafafa] border-zinc-200/80'
+                                              }`}
+                                            >
+                                              <option value="" disabled>Selecciona el número de sobre (S01 - S99)...</option>
+                                              {ENVELOPES.map(env => (
+                                                <option key={env} value={env}>{env}</option>
+                                              ))}
+                                            </select>
+                                          </div>
+                                        )}
 
                                         {/* Descripción opcional */}
                                         <div className="space-y-1.5 pt-1 text-left">
