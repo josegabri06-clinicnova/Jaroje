@@ -2,12 +2,11 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import {
-  TrendingUp, TrendingDown, BarChart3, DollarSign, RefreshCw, Moon, AlertCircle, Download, Copy, Check, Calendar, User, Briefcase, Layers, ChevronDown, Info, ShieldCheck, Percent, Clock
+  TrendingUp, TrendingDown, BarChart3, DollarSign, RefreshCw, Moon, AlertCircle, Download, Calendar, User, Briefcase, Layers, ChevronDown, Info, ShieldCheck, Percent, Clock
 } from 'lucide-react';
 import { StatTile } from '@/components/ui/StatTile';
 import { CHANNEL_HEX, channelKey } from '@/lib/channels';
 import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, isBeds24Room, isBlock, isOperatingExpense, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
-import { hotelToday } from '@/lib/hotel-date';
 import { DEFAULT_RATES, fetchExchangeRates, stayInMXN, toMXN, type ExchangeRates } from '@/lib/currency';
 
 // Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
@@ -259,8 +258,6 @@ export default function AnalyticsPage() {
   const [summaryData, setSummaryData] = useState<{ totalReservas: number; totalFinances: number } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [tokenError, setTokenError] = useState(false);
-  const [exportLoading, setExportLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState<string | null>(null);
 
@@ -388,54 +385,6 @@ export default function AnalyticsPage() {
       setStartDate('');
       setEndDate('');
     }
-  };
-
-  // ── EXPORTADORES DE ARCHIVOS ──────────────────────────────────────────────
-  const exportCSV = async () => {
-    setExportLoading(true);
-    try {
-      const res = await fetch('/api/export?format=csv');
-      if (!res.ok) throw new Error('Export failed');
-      const blob = await res.blob();
-      const url  = URL.createObjectURL(blob);
-      const a    = document.createElement('a');
-      a.href     = url;
-      a.download = `jaroje_reservas_${hotelToday()}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error('CSV export error:', error);
-      alert('Error al exportar CSV.');
-    } finally {
-      setExportLoading(false);
-    }
-  };
-
-  const exportSQL = async () => {
-    setExportLoading(true);
-    try {
-      const res = await fetch('/api/export?format=sql');
-      if (!res.ok) throw new Error('Export failed');
-      const blob = await res.blob();
-      const url  = URL.createObjectURL(blob);
-      const a    = document.createElement('a');
-      a.href     = url;
-      a.download = `jaroje_reservas_${hotelToday()}.sql`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error('SQL export error:', error);
-      alert('Error al exportar SQL.');
-    } finally {
-      setExportLoading(false);
-    }
-  };
-
-  const copyJSONUrl = () => {
-    const url = `${window.location.origin}/api/export?format=json`;
-    navigator.clipboard.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   const exportRoomPerformanceCSV = () => {
@@ -1578,58 +1527,6 @@ export default function AnalyticsPage() {
 
         </div>
       )}
-
-      {/* ────────────────── PANEL DE EXPORTACIÓN & POWER QUERY ─────────────── */}
-      <div className="bg-zinc-900 rounded-2xl p-6 space-y-4 shadow-[0_4px_16px_rgba(0,0,0,0.06)] select-none">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-[13px] font-bold text-white uppercase tracking-wider">Exportación & Power Query</p>
-            <p className="text-[11px] text-zinc-400 mt-0.5">Exportación de datos de Reservas de Jaroje</p>
-          </div>
-          <span className="text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full tracking-wider">LIVE</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            onClick={exportCSV}
-            disabled={exportLoading || isLoading}
-            className="w-full flex flex-col items-center justify-center gap-1.5 bg-white/10 hover:bg-white/15 border border-white/10 text-white rounded-xl px-4 py-3 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-          >
-            <Download size={18} className={`mb-1 ${exportLoading ? 'animate-bounce' : ''}`} />
-            <p className="text-[13px] font-bold leading-tight">Archivo CSV</p>
-            <p className="text-[10px] text-zinc-400 font-normal">Excel / Spreadsheets</p>
-          </button>
-
-          <button
-            onClick={exportSQL}
-            disabled={exportLoading || isLoading}
-            className="w-full flex flex-col items-center justify-center gap-1.5 bg-white/10 hover:bg-white/15 border border-white/10 text-white rounded-xl px-4 py-3 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-          >
-            <Download size={18} className={`mb-1 text-blue-400 ${exportLoading ? 'animate-bounce' : ''}`} />
-            <p className="text-[13px] font-bold leading-tight text-blue-100">Scripts SQL</p>
-            <p className="text-[10px] text-blue-300/70 font-normal">Base de Datos</p>
-          </button>
-        </div>
-
-        <div className="bg-white/5 border border-white/8 rounded-2xl p-4">
-          <p className="text-[10px] font-black text-zinc-400 uppercase tracking-widest mb-2">Conexión en vivo (Excel → Power Query)</p>
-          <div className="flex items-center gap-2">
-            <code className="flex-1 text-[11px] text-zinc-300 font-mono truncate bg-black/30 px-3 py-2 rounded-lg">
-              /api/export?format=json
-            </code>
-            <button
-              onClick={copyJSONUrl}
-              className="shrink-0 flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold px-3 py-2 rounded-lg transition-all active:scale-95 cursor-pointer"
-            >
-              {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-              {copied ? 'Copiado' : 'Copiar'}
-            </button>
-          </div>
-          <p className="text-[11px] text-zinc-500 mt-2 leading-relaxed">
-            En Excel: <span className="text-zinc-400 font-medium">Datos → Obtener datos → Desde la web</span> → pega la URL.
-          </p>
-        </div>
-      </div>
 
     </div>
   );

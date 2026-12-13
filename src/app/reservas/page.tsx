@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { Search, RefreshCw, User, Users, ArrowDownLeft, ArrowUpRight, Clock, CheckCircle2, AlertCircle, Lock, Download, BedDouble, LogIn, FileText, UploadCloud, Camera, Upload, Wallet, Send, X, Plus, Minus, Edit, Loader2, Trash2, XCircle, AlertTriangle, Check, CheckCheck, LogOut, CreditCard, Sparkles, MessageCircle, Copy, Phone } from 'lucide-react';
+import { Search, RefreshCw, User, Users, ArrowDownLeft, ArrowUpRight, Clock, CheckCircle2, AlertCircle, Lock, BedDouble, LogIn, FileText, UploadCloud, Camera, Upload, Wallet, Send, X, Plus, Minus, Edit, Loader2, Trash2, XCircle, AlertTriangle, Check, CheckCheck, LogOut, CreditCard, Sparkles, MessageCircle, Copy, Phone } from 'lucide-react';
 import { getActiveEmployee, getRole, getOperatorForLog } from '@/lib/auth';
 import { uploadGuestFile } from '@/lib/files-client';
 import { sendGroupDeposit, groupDepositWarning } from '@/lib/group-deposit-client';
@@ -23,6 +23,7 @@ import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { HOTEL_MAPS_URL } from '@/lib/hotel-location';
+import { DEFAULT_RATES, fetchExchangeRates, formatMoney, isUsdGuest, toMXN } from '@/lib/currency';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -304,7 +305,7 @@ function ReservasListInner() {
   const [activeTab, setActiveTab] = useState('Todas');
   const [search, setSearch] = useState('');
   const [tokenError, setTokenError] = useState(false);
-  const [exportLoading, setExportLoading] = useState(false);
+  const [rates, setRates] = useState(DEFAULT_RATES);
   const [isCheckedIn, setIsCheckedIn] = useState(false);
   const [checkInLoading, setCheckInLoading] = useState(false);
   const [ackLoading, setAckLoading] = useState(false);
@@ -3852,47 +3853,12 @@ function ReservasListInner() {
     }
   };
 
-  const exportCSV = async () => {
-    setExportLoading(true);
-    try {
-      const res = await fetch('/api/export?format=csv');
-      if (!res.ok) throw new Error('Export error');
-      const blob = await res.blob();
-      const url  = URL.createObjectURL(blob);
-      const a    = document.createElement('a');
-      a.href     = url;
-      a.download = `jaroje_reservas_${hotelToday()}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      alert('Error al exportar. Verifica el token de Beds24.');
-    } finally {
-      setExportLoading(false);
-    }
-  };
-
-  const exportSQL = async () => {
-    setExportLoading(true);
-    try {
-      const res = await fetch('/api/export?format=sql');
-      if (!res.ok) throw new Error('Export error');
-      const blob = await res.blob();
-      const url  = URL.createObjectURL(blob);
-      const a    = document.createElement('a');
-      a.href     = url;
-      a.download = `jaroje_reservas_${hotelToday()}.sql`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      alert('Error al exportar SQL.');
-    } finally {
-      setExportLoading(false);
-    }
-  };
-
-
   const fetchReservasRef = useRef(fetchReservas);
   fetchReservasRef.current = fetchReservas;
+
+  useEffect(() => {
+    fetchExchangeRates().then(today => { if (today) setRates(today); });
+  }, []);
 
   useEffect(() => {
     fetchReservas();
@@ -4101,7 +4067,8 @@ function ReservasListInner() {
     }
   })();
 
-  const totalRevenue = groupedFiltered.reduce((sum: number, r: any) => sum + (r.price_estimate || 0), 0);
+  // Las reservas en dólares se pasan a pesos para poder sumarlas con las demás
+  const totalRevenue = groupedFiltered.reduce((sum: number, r: any) => sum + toMXN(r.price_estimate, isUsdGuest(r.guest_name) ? 'USD' : 'MXN', rates), 0);
 
   return (
     <div className="space-y-4 pb-24 bg-[#fafafa]">
@@ -4110,7 +4077,7 @@ function ReservasListInner() {
         <div>
           <h2 className="text-[22px] font-semibold text-zinc-900 tracking-tight">Reservas</h2>
           <p className="text-[13px] font-medium text-zinc-500 mt-0.5">
-            {isLoading ? '...' : `${groupedFiltered.length} ${tabLabel} · MX$${totalRevenue.toLocaleString('es-MX')} estimado`}
+            {isLoading ? '...' : `${groupedFiltered.length} ${tabLabel} · ${formatMoney(totalRevenue, 'MXN')} estimado`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -4126,24 +4093,6 @@ function ReservasListInner() {
               Desbloqueo Masivo
             </button>
           )}
-          <button
-            onClick={exportCSV}
-            disabled={exportLoading || isLoading}
-            title="Exportar CSV"
-            className="flex items-center gap-1.5 px-3 py-2 text-[12px] font-semibold text-zinc-600 bg-white hover:bg-zinc-50 border border-zinc-200 rounded-xl shadow-sm transition-all active:scale-95 disabled:opacity-50"
-          >
-            <Download size={13} className={exportLoading ? 'animate-bounce' : ''} />
-            CSV
-          </button>
-          <button
-            onClick={exportSQL}
-            disabled={exportLoading || isLoading}
-            title="Descargar SQL"
-            className="flex items-center gap-1.5 px-3 py-2 text-[12px] font-semibold text-blue-600 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-xl shadow-sm transition-all active:scale-95 disabled:opacity-50"
-          >
-            <Download size={13} className={exportLoading ? 'animate-bounce' : ''} />
-            SQL
-          </button>
           {alertCount > 0 && (
             <button
               type="button"
