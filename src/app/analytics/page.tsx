@@ -8,6 +8,7 @@ import { StatTile } from '@/components/ui/StatTile';
 import { CHANNEL_HEX, channelKey } from '@/lib/channels';
 import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, isBeds24Room, isBlock, isOperatingExpense, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
 import { hotelToday } from '@/lib/hotel-date';
+import { DEFAULT_RATES, fetchExchangeRates, stayInMXN, toMXN, type ExchangeRates } from '@/lib/currency';
 
 // Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
 const getStayRevenueInPeriod = (r: any, start: string, end: string) =>
@@ -247,8 +248,14 @@ function DoubleBarChart({
 
 // ── COMPONENTE PRINCIPAL DE ANALYTICS ──────────────────────────────────────
 export default function AnalyticsPage() {
-  const [reservas, setReservas] = useState<any[]>([]);
+  const [reservasOriginales, setReservas] = useState<any[]>([]);
   const [finanzas, setFinanzas] = useState<any[]>([]);
+  // Los gastos desde cuentas en dólares o euros y las reservas en dólares se suman en pesos al tipo de cambio de hoy
+  const [rates, setRates] = useState<ExchangeRates>(DEFAULT_RATES);
+  useEffect(() => {
+    fetchExchangeRates().then(live => { if (live) setRates(live); });
+  }, []);
+  const reservas = useMemo(() => reservasOriginales.map(r => stayInMXN(r, rates)), [reservasOriginales, rates]);
   const [summaryData, setSummaryData] = useState<{ totalReservas: number; totalFinances: number } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [tokenError, setTokenError] = useState(false);
@@ -497,15 +504,15 @@ export default function AnalyticsPage() {
   const egresosJarojePeriodo = useMemo(() => {
     return filteredFinanzas
       .filter(isOperatingExpense)
-      .reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
-  }, [filteredFinanzas]);
+      .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
+  }, [filteredFinanzas, rates]);
 
   // Egresos Personales
   const egresosPersonalesPeriodo = useMemo(() => {
     return filteredFinanzas
       .filter(f => f.type === 'gasto' && (f.category || '').trim().toLowerCase() === 'personal')
-      .reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
-  }, [filteredFinanzas]);
+      .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
+  }, [filteredFinanzas, rates]);
 
   // Utilidad Bruta Operativa = Ingresos Devengados - Egresos Jaroje
   const utilidadBrutaPeriodo = useMemo(() => {
@@ -699,11 +706,11 @@ export default function AnalyticsPage() {
 
         const egresosJaroje = monthFinances
           .filter(isOperatingExpense)
-          .reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
+          .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
 
         const egresosPersonales = monthFinances
           .filter(f => f.type === 'gasto' && (f.category || '').trim().toLowerCase() === 'personal')
-          .reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
+          .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
 
         const utilidad = ingresos - egresosJaroje;
         const utilidadNeta = ingresosNetosMes - egresosJaroje;
@@ -787,7 +794,7 @@ export default function AnalyticsPage() {
         ocupacion: generateChartData('ocupacion')
       }
     };
-  }, [finanzas, reservas, selectedYoYYear, previousYoYYear, firstDataDay]);
+  }, [finanzas, reservas, selectedYoYYear, previousYoYYear, firstDataDay, rates]);
 
   // ── SECCIÓN AUXILIAR: BREAKDOWN DE CANALES BEDS24 (FILTRADO POR RANGO) ────
   const { channelData, totalNochesCanales, reservasRevenuePeriodo } = useMemo(() => {

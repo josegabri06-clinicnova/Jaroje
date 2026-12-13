@@ -54,6 +54,9 @@ export async function GET(req: Request) {
 
     // 3. Obtener todos los registros de finanzas
     const finances = await fetchAllRows('finances', '*');
+    // Cada movimiento está en la moneda de su cuenta
+    const accounts = await fetchAllRows('accounts', 'id, currency');
+    const currencyByAccount = new Map<string, string>(accounts.map((a: { id: string; currency: string | null }) => [a.id, a.currency || 'MXN']));
 
     // Mapear reservas de Beds24 a formato unificado
     const mappedBeds24 = dbB24Reservations.map((b: any) => {
@@ -170,7 +173,9 @@ export async function GET(req: Request) {
     const allReservas = Array.from(allReservasMap.values());
     const testIds = new Set<string>(allReservas.filter((r) => isTestGuest(r.guest_name)).map((r) => String(r.id)));
     const combinedReservas = allReservas.filter((r) => !testIds.has(String(r.id)));
-    const realFinances = finances.filter((f: any) => !isTestFinance(f.description, testIds));
+    const realFinances = finances
+      .filter((f: any) => !isTestFinance(f.description, testIds))
+      .map((f: { account_id: string }) => ({ ...f, currency: currencyByAccount.get(f.account_id) || 'MXN' }));
 
     return NextResponse.json({
       success: true,
