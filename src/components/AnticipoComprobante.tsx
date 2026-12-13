@@ -2,6 +2,7 @@
 
 import type { createDbClient } from '@/lib/db-client';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
+import { addToAccountBalance } from '@/lib/ota-accounts';
 
 /** Datos que hay que aportar cuando al editar una reserva sube el anticipo (es un cobro nuevo). */
 export type AnticipoProof = { method: string; accountId: string; file: File | null };
@@ -67,11 +68,8 @@ export async function registerDepositIncome(
     date: new Date().toLocaleDateString('sv-SE')
   });
   if (error) return error.message;
-  // Saldo leído en el momento para no pisar otros movimientos
-  const { data, error: readError } = await db.from('accounts').select('balance').eq('id', proof.accountId).single();
-  if (readError || !data) return readError?.message || 'No se pudo leer la cuenta';
-  const { error: balanceError } = await db.from('accounts').update({ balance: Number(data.balance) + amount }).eq('id', proof.accountId);
-  return balanceError ? balanceError.message : null;
+  const balance = await addToAccountBalance(db, proof.accountId, amount, { notify: false });
+  return balance === null ? 'el movimiento sí quedó registrado, pero no se pudo confirmar el saldo de la cuenta. No lo registréis otra vez: revisad primero el saldo' : null;
 }
 
 /** Método, cuenta destino y foto del comprobante. Solo se muestra si el anticipo sube. */

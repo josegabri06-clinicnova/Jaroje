@@ -12,6 +12,7 @@ import { createDbClient } from '@/lib/db-client';
 import { checkNewStayPrices } from '@/lib/price-floor-client';
 import { uploadGuestFile } from '@/lib/files-client';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
+import { addToAccountBalance } from '@/lib/ota-accounts';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -878,26 +879,8 @@ export default function VercelActionForm() {
               console.error("Error al registrar finanzas para anticipo:", financeErr);
               alert(`⚠️ Se guardó la reserva, pero hubo un error al registrar el anticipo de $${depositPerRoom} en Finanzas: ${financeErr.message}`);
             } else {
-              // Obtener saldo fresco de la cuenta para evitar sobreescrituras en bucle
-              const { data: latestAcc, error: latestAccErr } = await supabase
-                .from('accounts')
-                .select('balance')
-                .eq('id', formAccountId)
-                .single();
-              
-              if (!latestAccErr && latestAcc) {
-                const newBalance = latestAcc.balance + depositPerRoom;
-                const { error: accErr } = await supabase
-                  .from('accounts')
-                  .update({ balance: newBalance })
-                  .eq('id', formAccountId);
-                
-                if (accErr) {
-                  console.error("Error al actualizar balance de la cuenta:", accErr);
-                } else {
-                  setAccounts(prev => prev.map(a => a.id === formAccountId ? { ...a, balance: newBalance } : a));
-                }
-              }
+              const newBalance = await addToAccountBalance(supabase, formAccountId, depositPerRoom);
+              if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === formAccountId ? { ...a, balance: newBalance } : a));
             }
           } catch (dbErr: any) {
             console.error("Error interactuando con la base de datos para registrar anticipo:", dbErr);

@@ -1147,13 +1147,8 @@ export default function CalendarPage() {
       } else {
         const matchedAcc = accounts.find(a => a.id === abonoFlowAccountId);
         if (matchedAcc) {
-          const newBalance = matchedAcc.balance + amountNum;
-          const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', abonoFlowAccountId);
-          if (accErr) {
-            console.error("Error al actualizar balance de cuenta para anticipo:", accErr);
-          } else {
-            setAccounts(prev => prev.map(a => a.id === abonoFlowAccountId ? { ...a, balance: newBalance } : a));
-          }
+          const newBalance = await addToAccountBalance(supabase, abonoFlowAccountId, amountNum);
+          if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === abonoFlowAccountId ? { ...a, balance: newBalance } : a));
         }
       }
 
@@ -1295,9 +1290,8 @@ export default function CalendarPage() {
 
       const matchedAcc = accounts.find(a => a.id === abonoFlowAccountId);
       if (matchedAcc && appliedTotal > 0) {
-        const newBalance = matchedAcc.balance + appliedTotal;
-        const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', abonoFlowAccountId);
-        if (!accErr) setAccounts(prev => prev.map(a => a.id === abonoFlowAccountId ? { ...a, balance: newBalance } : a));
+        const newBalance = await addToAccountBalance(supabase, abonoFlowAccountId, appliedTotal);
+        if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === abonoFlowAccountId ? { ...a, balance: newBalance } : a));
       }
 
       const newMainDeposit = saved.get(String(selectedReserva.id));
@@ -1493,8 +1487,7 @@ export default function CalendarPage() {
       if (targetAccountId) {
         const matchedAcc = accounts.find(a => a.id === targetAccountId);
         if (matchedAcc) {
-          const newBalance = matchedAcc.balance + totalReceived;
-          await supabase.from('accounts').update({ balance: newBalance }).eq('id', targetAccountId);
+          await addToAccountBalance(supabase, targetAccountId, totalReceived);
         }
       }
 
@@ -1890,8 +1883,7 @@ export default function CalendarPage() {
           if (selectedAccountId) {
             const matchedAcc = accounts.find(a => a.id === selectedAccountId);
             if (matchedAcc) {
-              const newBalance = matchedAcc.balance + cleanNetRevenue;
-              await supabase.from('accounts').update({ balance: newBalance }).eq('id', selectedAccountId);
+              await addToAccountBalance(supabase, selectedAccountId, cleanNetRevenue);
             }
           }
 
@@ -1915,8 +1907,7 @@ export default function CalendarPage() {
               console.error("Error al registrar egreso comisión OTA:", commErr);
               alert(`⚠️ Error al registrar la comisión en Finanzas: ${commErr.message}`);
             } else if (commissionAcc) {
-              const newCommBalance = commissionAcc.balance + cleanCommission;
-              await supabase.from('accounts').update({ balance: newCommBalance }).eq('id', commissionAcc.id);
+              await addToAccountBalance(supabase, commissionAcc.id, cleanCommission);
             }
           }
 
@@ -2062,9 +2053,8 @@ export default function CalendarPage() {
           if (targetAccountId) {
             const matchedAcc = accounts.find(a => a.id === targetAccountId);
             if (matchedAcc) {
-              const newBalance = matchedAcc.balance + totalReceived;
-              await supabase.from('accounts').update({ balance: newBalance }).eq('id', targetAccountId);
-              setAccounts(prev => prev.map(a => a.id === targetAccountId ? { ...a, balance: newBalance } : a));
+              const newBalance = await addToAccountBalance(supabase, targetAccountId, totalReceived);
+              if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === targetAccountId ? { ...a, balance: newBalance } : a));
             }
           }
 

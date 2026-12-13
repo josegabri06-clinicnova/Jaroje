@@ -1678,13 +1678,8 @@ export default function RecepcionPage() {
         // 3. Actualizar balance de la cuenta
         const matchedAcc = accounts.find(a => a.id === abonoFlowAccountId);
         if (matchedAcc) {
-          const newBalance = matchedAcc.balance + amountNum;
-          const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', abonoFlowAccountId);
-          if (accErr) {
-            console.error("Error al actualizar balance de cuenta para anticipo:", accErr);
-          } else {
-            setAccounts(prev => prev.map(a => a.id === abonoFlowAccountId ? { ...a, balance: newBalance } : a));
-          }
+          const newBalance = await addToAccountBalance(supabase, abonoFlowAccountId, amountNum);
+          if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === abonoFlowAccountId ? { ...a, balance: newBalance } : a));
         }
       }
 
@@ -1847,13 +1842,8 @@ export default function RecepcionPage() {
           if (finFields.accountId) {
             const matchedAcc = accounts.find(a => a.id === finFields.accountId);
             if (matchedAcc) {
-              const newBalance = matchedAcc.balance + paymentAmountNum;
-              const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', finFields.accountId);
-              if (accErr) {
-                console.error("Error al actualizar balance de cuenta:", accErr);
-              } else {
-                setAccounts(prev => prev.map(a => a.id === finFields.accountId ? { ...a, balance: newBalance } : a));
-              }
+              const newBalance = await addToAccountBalance(supabase, finFields.accountId, paymentAmountNum);
+              if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === finFields.accountId ? { ...a, balance: newBalance } : a));
             }
           }
         }
@@ -2021,9 +2011,8 @@ export default function RecepcionPage() {
       // Actualizar balance de la cuenta destino (una sola vez al final)
       const matchedAcc = accounts.find(a => a.id === abonoFlowAccountId);
       if (matchedAcc && appliedTotal > 0) {
-        const newBalance = matchedAcc.balance + appliedTotal;
-        const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', abonoFlowAccountId);
-        if (!accErr) setAccounts(prev => prev.map(a => a.id === abonoFlowAccountId ? { ...a, balance: newBalance } : a));
+        const newBalance = await addToAccountBalance(supabase, abonoFlowAccountId, appliedTotal);
+        if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === abonoFlowAccountId ? { ...a, balance: newBalance } : a));
       }
 
       // Actualizar selectedReserva
@@ -3584,9 +3573,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
       if (targetAccountId) {
         const matchedAcc = accounts.find(a => a.id === targetAccountId);
         if (matchedAcc) {
-          const newBalance = matchedAcc.balance + totalReceived;
-          await supabase.from('accounts').update({ balance: newBalance }).eq('id', targetAccountId);
-          setAccounts(prev => prev.map(a => a.id === targetAccountId ? { ...a, balance: newBalance } : a));
+          const newBalance = await addToAccountBalance(supabase, targetAccountId, totalReceived);
+          if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === targetAccountId ? { ...a, balance: newBalance } : a));
         }
       }
 
@@ -3852,17 +3840,15 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
             if (selectedAccountId && amt1 > 0) {
               const matchedAcc = accounts.find(a => a.id === selectedAccountId);
               if (matchedAcc) {
-                const newBal = matchedAcc.balance + amt1;
-                await supabase.from('accounts').update({ balance: newBal }).eq('id', selectedAccountId);
-                setAccounts(prev => prev.map(a => a.id === selectedAccountId ? { ...a, balance: newBal } : a));
+                const newBal = await addToAccountBalance(supabase, selectedAccountId, amt1);
+                if (newBal !== null) setAccounts(prev => prev.map(a => a.id === selectedAccountId ? { ...a, balance: newBal } : a));
               }
             }
             if (selectedAccountId2 && amt2 > 0) {
               const matchedAcc2 = accounts.find(a => a.id === selectedAccountId2);
               if (matchedAcc2) {
-                const newBal2 = matchedAcc2.balance + amt2;
-                await supabase.from('accounts').update({ balance: newBal2 }).eq('id', selectedAccountId2);
-                setAccounts(prev => prev.map(a => a.id === selectedAccountId2 ? { ...a, balance: newBal2 } : a));
+                const newBal2 = await addToAccountBalance(supabase, selectedAccountId2, amt2);
+                if (newBal2 !== null) setAccounts(prev => prev.map(a => a.id === selectedAccountId2 ? { ...a, balance: newBal2 } : a));
               }
             }
 
@@ -4021,9 +4007,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
           if (selectedAccountId) {
             const matchedAcc = accounts.find(a => a.id === selectedAccountId);
             if (matchedAcc) {
-              const newBalance = matchedAcc.balance + totalPayment;
-              await supabase.from('accounts').update({ balance: newBalance }).eq('id', selectedAccountId);
-              setAccounts(prev => prev.map(a => a.id === selectedAccountId ? { ...a, balance: newBalance } : a));
+              const newBalance = await addToAccountBalance(supabase, selectedAccountId, totalPayment);
+              if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === selectedAccountId ? { ...a, balance: newBalance } : a));
             }
           }
 
@@ -5177,9 +5162,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
             if (selectedAccountId) {
               const matchedAcc = accounts.find(a => a.id === selectedAccountId);
               if (matchedAcc) {
-                const newBalance = matchedAcc.balance + otaSplit.netRevenue;
-                await supabase.from('accounts').update({ balance: newBalance }).eq('id', selectedAccountId);
-                setAccounts(prev => prev.map(a => a.id === selectedAccountId ? { ...a, balance: newBalance } : a));
+                const newBalance = await addToAccountBalance(supabase, selectedAccountId, otaSplit.netRevenue);
+                if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === selectedAccountId ? { ...a, balance: newBalance } : a));
               }
             }
 
@@ -5199,9 +5183,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               });
 
               if (commissionAcc) {
-                const newCommBalance = commissionAcc.balance + otaSplit.commission;
-                await supabase.from('accounts').update({ balance: newCommBalance }).eq('id', commissionAcc.id);
-                setAccounts(prev => prev.map(a => a.id === commissionAcc.id ? { ...a, balance: newCommBalance } : a));
+                const newCommBalance = await addToAccountBalance(supabase, commissionAcc.id, otaSplit.commission);
+                if (newCommBalance !== null) setAccounts(prev => prev.map(a => a.id === commissionAcc.id ? { ...a, balance: newCommBalance } : a));
               }
             }
 
@@ -5218,9 +5201,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               });
 
               if (taxAcc) {
-                const newTaxBalance = taxAcc.balance + otaSplit.taxesRetained;
-                await supabase.from('accounts').update({ balance: newTaxBalance }).eq('id', taxAcc.id);
-                setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
+                const newTaxBalance = await addToAccountBalance(supabase, taxAcc.id, otaSplit.taxesRetained);
+                if (newTaxBalance !== null) setAccounts(prev => prev.map(a => a.id === taxAcc.id ? { ...a, balance: newTaxBalance } : a));
               }
             }
 
@@ -5356,9 +5338,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               if (targetAccountId) {
                 const matchedAcc = accounts.find(a => a.id === targetAccountId);
                 if (matchedAcc) {
-                  const newBalance = matchedAcc.balance + totalReceived;
-                  await supabase.from('accounts').update({ balance: newBalance }).eq('id', targetAccountId);
-                  setAccounts(prev => prev.map(a => a.id === targetAccountId ? { ...a, balance: newBalance } : a));
+                  const newBalance = await addToAccountBalance(supabase, targetAccountId, totalReceived);
+                  if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === targetAccountId ? { ...a, balance: newBalance } : a));
                 }
               }
 

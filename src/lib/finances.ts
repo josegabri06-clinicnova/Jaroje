@@ -1,6 +1,7 @@
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { isTestGuest, refundsOnCancel } from '@/lib/cancellation-policy';
 import { extractBookingIdsFromDescription, stripNonBookingNumbers } from '@/lib/finance-ids';
+import { addToAccountBalance } from '@/lib/ota-accounts';
 
 export { extractBookingIdsFromDescription };
 
@@ -220,30 +221,12 @@ export async function deleteCancelledReservationFinances(
       const amountToRevert = isPartialGroupReversal ? cancelShare : amount;
 
       if (record.account_id && amountToRevert > 0) {
-        // Consultar saldo actual de la cuenta
-        const { data: acc, error: accErr } = await supabase
-          .from('accounts')
-          .select('id, name, balance')
-          .eq('id', record.account_id)
-          .maybeSingle();
-
-        if (acc && !accErr) {
-          // Si era ingreso, eliminarlo resta al balance de la cuenta
-          // Si era gasto/comisión/impuesto, eliminarlo suma de vuelta al balance
-          const revertChange = record.type === 'ingreso' ? -amountToRevert : amountToRevert;
-          const currentBalance = Number(acc.balance || 0);
-          const newBalance = currentBalance + revertChange;
-
-          const { error: updateAccErr } = await supabase
-            .from('accounts')
-            .update({ balance: newBalance })
-            .eq('id', acc.id);
-
-          if (updateAccErr) {
-            console.error(`[deleteCancelledReservationFinances] Error al revertir saldo de cuenta ${acc.id}:`, updateAccErr);
-          } else {
-            console.log(`[deleteCancelledReservationFinances] Saldo de cuenta ${acc.name} (${acc.id}) revertido: $${currentBalance} -> $${newBalance} (${revertChange >= 0 ? '+' : ''}${revertChange})`);
-          }
+        // Si era ingreso, eliminarlo resta al balance de la cuenta
+        // Si era gasto/comisión/impuesto, eliminarlo suma de vuelta al balance
+        const revertChange = record.type === 'ingreso' ? -amountToRevert : amountToRevert;
+        const newBalance = await addToAccountBalance(supabase, record.account_id, revertChange);
+        if (newBalance !== null) {
+          console.log(`[deleteCancelledReservationFinances] Saldo de cuenta ${record.account_id} revertido: ${revertChange >= 0 ? '+' : ''}${revertChange} -> $${newBalance}`);
         }
       }
 
