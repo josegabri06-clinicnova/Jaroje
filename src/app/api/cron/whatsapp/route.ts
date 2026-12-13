@@ -25,6 +25,7 @@ import { expediaNeedsArrivalReminder } from '@/lib/expedia-payable';
 import { RETRY_WAIT_MS } from '@/lib/send-retry-policy';
 import { isNoticeActiveForAutoCancel } from '@/lib/reactivation-guard';
 import { isFreeConfirmedStay } from '@/lib/price-floors';
+import { hasStayReport } from '@/lib/task-reports';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // Hasta 5 minutos de ejecución continua en Vercel Pro
@@ -459,31 +460,6 @@ export async function GET(req: Request) {
 
     const reports: string[] = [];
 
-    // Helper para verificar si existió una incidencia grave (urgencia alta en mantenimiento) durante la estancia
-    const hasHighUrgencyIncident = async (roomName: string, checkIn: string, checkOut: string): Promise<boolean> => {
-      try {
-        if (!roomName) return false;
-        const cleanRoom = getCleanRoom(roomName, '');
-        if (!cleanRoom) return false;
-
-        const { data: incidents } = await supabase
-          .from('mantenimiento')
-          .select('id, room, urgency, created_at')
-          .or('urgency.eq.alta,urgency.eq.Alta,urgency.eq.high')
-          .gte('created_at', `${checkIn}T00:00:00Z`);
-
-        if (!incidents || incidents.length === 0) return false;
-
-        return incidents.some(inc => {
-          const incRoomClean = getCleanRoom('', inc.room);
-          return incRoomClean === cleanRoom;
-        });
-      } catch (e) {
-        console.error("Error al consultar incidencias de mantenimiento:", e);
-        return false;
-      }
-    };
-
     // 6. Recorrer reservaciones y aplicar reglas de Floren
     for (const booking of allBookings) {
       try {
@@ -915,14 +891,14 @@ export async function GET(req: Request) {
         }
 
         // --- MENSAJE 9: ¿Cómo estuvo tu experiencia? (10:00 AM del día siguiente al Check-Out) ---
-        // Condición de exclusión: OMITIR si existió un reporte en mantenimiento con urgencia alta durante la estancia
+        // Condición de exclusión: OMITIR si hubo un reporte de avería en esa habitación durante la estancia
         // Soporta extensiones de estancia: Se envía el día después de la fecha real de salida
         if (cleanCheckOut === yesterdayStr && currentHour >= 10 && currentHour < 14) {
           if (shouldDispatch('comparte_experiencia')) {
             const roomStr = booking.room_name || booking.room || '';
-            const hasIncident = await hasHighUrgencyIncident(roomStr, cleanCheckIn, cleanCheckOut);
+            const hasIncident = await hasStayReport(supabase, getCleanRoom(roomStr, ''), cleanCheckIn, cleanCheckOut);
             if (hasIncident) {
-              reports.push(`Omisado Mensaje 9 para ${booking.guest_name} por reporte de incidencia con urgencia alta en ${roomStr}`);
+              reports.push(`Omisado Mensaje 9 para ${booking.guest_name} por reporte de avería durante la estancia en ${roomStr}`);
             } else {
               await dispatchTemplate('comparte_experiencia', () => sendTemplate9_ComparteExperiencia(booking), 'Mensaje 9 (Encuesta Experiencia 10AM)');
             }

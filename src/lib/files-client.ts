@@ -3,8 +3,9 @@
 
 // Vercel rechaza peticiones de más de ~4,5 MB: las fotos grandes se reducen antes de enviarlas
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
-const SHRINK_FROM_BYTES = 1.5 * 1024 * 1024;
-const MAX_SIDE_PX = 2000;
+// Una foto de 1600 px sigue siendo legible (DNI, voucher) y pesa unas decenas o pocos cientos de KB
+const SHRINK_FROM_BYTES = 400 * 1024;
+const MAX_SIDE_PX = 1600;
 
 async function shrinkImage(file: File | Blob): Promise<Blob> {
   if (!file.type.startsWith('image/') || file.size <= SHRINK_FROM_BYTES) return file;
@@ -14,9 +15,13 @@ async function shrinkImage(file: File | Blob): Promise<Blob> {
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file; // sin lienzo se subiría una imagen en blanco
+    ctx.fillStyle = '#fff'; // las capturas PNG con fondo transparente quedarían en negro al pasar a JPG
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close?.();
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.8));
     return blob && blob.size < file.size ? blob : file;
   } catch {
     return file; // formato que el navegador no sabe decodificar: se envía tal cual si cabe
