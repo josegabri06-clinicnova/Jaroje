@@ -19,6 +19,7 @@ import { Employee, validatePinAsync, getActiveEmployee } from '@/lib/auth';
 import { computeOtaSplit } from '@/lib/beds24-pure';
 import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
+import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
  
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -116,7 +117,7 @@ export default function FinanzasPage() {
   const [validatingPin, setValidatingPin] = useState(false);
  
   // Tipos de cambio dinámicos (Google/ExchangeRate-API)
-  const [rates, setRates] = useState<Record<string, number>>({ USD: 17.50, EUR: 18.80, MXN: 1.0 });
+  const [rates, setRates] = useState<ExchangeRates>(DEFAULT_RATES);
  
   // Transferencias entre cuentas
   const [showTransferModal, setShowTransferModal] = useState(false);
@@ -205,28 +206,9 @@ export default function FinanzasPage() {
     checkPin();
   }, []);
 
-  // Fetching de tipos de cambio dinámicos en vivo
+  // Tipo de cambio del día
   useEffect(() => {
-    const fetchRates = async () => {
-      try {
-        const res = await fetch('https://open.er-api.com/v6/latest/USD');
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.rates && data.rates.MXN) {
-            const mxnRate = data.rates.MXN;
-            setRates({
-              USD: mxnRate,
-              EUR: mxnRate / (data.rates.EUR || 1),
-              MXN: 1.0
-            });
-            console.log("Tipos de cambio cargados en vivo:", { USD: mxnRate, EUR: mxnRate / (data.rates.EUR || 1) });
-          }
-        }
-      } catch (err) {
-        console.warn("Fallo al jalar tipo de cambio de API, usando fallbacks:", err);
-      }
-    };
-    fetchRates();
+    fetchExchangeRates().then(live => { if (live) setRates(live); });
   }, []);
 
   
@@ -441,11 +423,10 @@ export default function FinanzasPage() {
     }
   }, []);
 
-  const convertToMXN = (balance: number, currency: string) => {
-    const curr = (currency || 'MXN').toUpperCase();
-    const rate = rates[curr] || 1.0;
-    return balance * rate;
-  };
+  const convertToMXN = (balance: number, currency: string) => toMXN(balance, currency, rates);
+
+  // Moneda en la que está un movimiento: la de su cuenta
+  const currencyOf = (accountId?: string | null) => accounts.find(a => a.id === accountId)?.currency || 'MXN';
 
   const resolvePaymentMethod = (accountId: string) => {
     const acc = accounts.find(a => a.id === accountId);
@@ -858,7 +839,7 @@ export default function FinanzasPage() {
   const downloadBackupCSV = (onlyAccountId?: string) => {
     const rows = onlyAccountId ? records.filter(r => r.account_id === onlyAccountId) : records;
     if (rows.length === 0) return;
-    const headers = ["Fecha", "Tipo", "Categoría", "Monto", "Cuenta", "Descripción"];
+    const headers = ["Fecha", "Tipo", "Categoría", "Monto", "Cuenta", "Descripción", "Moneda"];
     const csvContent = [
       headers.join(","),
       ...rows.map(r => [
@@ -867,7 +848,8 @@ export default function FinanzasPage() {
         `"${r.category}"`,
         r.amount,
         `"${r.accounts?.name || 'Desconocido'}"`,
-        `"${cleanDescription(r.description) || ''}"`
+        `"${cleanDescription(r.description) || ''}"`,
+        currencyOf(r.account_id)
       ].join(","))
     ].join("\n");
     const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -2070,8 +2052,8 @@ export default function FinanzasPage() {
                     
                     <div className="flex items-center gap-3">
                       <div className="flex flex-col items-end">
-                        <span className={`text-[15px] font-bold ${record.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-900'}`}>
-                          {record.type === 'ingreso' ? '+' : '-'}MX${Math.round(record.amount).toLocaleString('es-MX')}
+                        <span className={`text-[15px] font-bold whitespace-nowrap ${record.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-900'}`}>
+                          {record.type === 'ingreso' ? '+' : '-'}{formatMoney(record.amount, currencyOf(record.account_id))}
                         </span>
                         <span className="text-[11px] text-zinc-400 font-medium">
                           {format(new Date((record.date || '').substring(0, 10) + 'T12:00:00Z'), 'd MMM', { locale: es })}
@@ -2542,7 +2524,7 @@ export default function FinanzasPage() {
                                 <span className="text-[10px] text-zinc-450 font-medium block truncate">{cleanDescription(r.description) || 'Sin comentario'}</span>
                               </div>
                               <span className={`font-extrabold whitespace-nowrap ${r.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-700'}`}>
-                                {r.type === 'ingreso' ? '+' : '-'}MX${Math.round(r.amount).toLocaleString('es-MX')}
+                                {r.type === 'ingreso' ? '+' : '-'}{formatMoney(r.amount, currencyOf(r.account_id))}
                               </span>
                             </div>
                           ))
@@ -2845,7 +2827,7 @@ export default function FinanzasPage() {
                         <td className={`p-3 whitespace-nowrap text-right font-black ${
                           r.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-800'
                         }`}>
-                          {r.type === 'ingreso' ? '+' : '-'}MX${Math.round(r.amount).toLocaleString('es-MX')}
+                          {r.type === 'ingreso' ? '+' : '-'}{formatMoney(r.amount, currencyOf(r.account_id))}
                         </td>
                         <td className="p-3 whitespace-nowrap font-bold text-zinc-650">
                           {r.accounts?.name || 'N/A'}

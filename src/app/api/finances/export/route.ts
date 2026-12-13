@@ -31,7 +31,7 @@ export async function GET(req: Request) {
     // Por páginas: una sola consulta devuelve como máximo 1.000 filas y dejaría fuera los movimientos más antiguos
     const { data: records, error } = await fetchAllRows((from, to) => supabase
       .from('finances')
-      .select('*, accounts(name)')
+      .select('*, accounts(name, currency)')
       .order('date', { ascending: false })
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
@@ -100,7 +100,8 @@ export async function GET(req: Request) {
     }
 
     // 3. Formatear como CSV delimitado por punto y coma (Super compatible con Excel en Español)
-    const headers = ["Fecha", "Tipo", "Categoria", "Monto", "Cuenta", "Descripcion"];
+    // "Moneda" va al final para no mover las columnas que ya se usaban
+    const headers = ["Fecha", "Tipo", "Categoria", "Monto", "Cuenta", "Descripcion", "Moneda"];
     const csvContent = [
       "sep=;", // Le indica a Excel que fuerce la separación por punto y coma
       headers.join(";"),
@@ -117,7 +118,8 @@ export async function GET(req: Request) {
           `"${catStr}"`,
           r.amount,
           `"${accountName}"`,
-          `"${descStr}"`
+          `"${descStr}"`,
+          r.accounts?.currency || 'MXN'
         ].join(";");
       })
     ].join("\n");
