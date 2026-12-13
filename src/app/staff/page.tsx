@@ -18,6 +18,7 @@ import { getSeason } from '@/lib/beds24-pure';
 import { copyToClipboard, openWhatsAppUrl, MAINTENANCE_WA_GROUP_URL } from '@/lib/checkin-summary';
 import { uploadMaintenancePhoto, uploadDataUrlPhotos } from '@/lib/upload-photo';
 import { hotelToday } from '@/lib/hotel-date';
+import { isGuestReport } from '@/lib/task-reports';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -159,6 +160,13 @@ const TYPE_CFG: Record<string, any> = {
   otro:          { icon: AlertTriangle, label: 'Otro',          bg: 'bg-blue-50', border: 'border-blue-200', text: 'text-blue-700', dot: 'bg-blue-500' },
   aviso:         { icon: Bell,          label: 'Aviso Admin',   bg: 'bg-purple-50', border: 'border-purple-200', text: 'text-purple-700', dot: 'bg-purple-500' },
 };
+
+// En los reportes de huéspedes `type` es el lugar que eligieron ("Alberca", "Mi Habitación (202)"): se muestra como etiqueta
+const taskCfg = (t: { type: string; reported_by?: string | null }) =>
+  TYPE_CFG[t.type] || (isGuestReport(t)
+    // La habitación ya sale en la tarjeta: solo se añade el lugar si es una zona común
+    ? { ...TYPE_CFG.otro, label: /^(Mi Habitación|My Room)/.test(t.type) ? 'Huésped' : `Huésped · ${t.type}` }
+    : TYPE_CFG.otro);
 
 const elapsed = (d: string) => {
   const m = Math.floor((Date.now() - new Date(d).getTime()) / 60000);
@@ -938,7 +946,7 @@ export default function StaffPage() {
     if (isMantenimiento) {
       // Si es mantenimiento, excluir estrictamente tareas que sean de limpieza
       if (isCleanTask) return false;
-      return t.type === 'mantenimiento' || t.type === 'aviso' || t.type === 'otro';
+      return t.type === 'mantenimiento' || t.type === 'aviso' || t.type === 'otro' || isGuestReport(t);
     }
 
     if (isLimpieza) {
@@ -2271,7 +2279,7 @@ export default function StaffPage() {
                     }
 
                     return list.map(t => {
-                      const cfg = TYPE_CFG[t.type] || TYPE_CFG['otro'];
+                      const cfg = taskCfg(t);
                       const isRoom = !['General', 'Cocina', 'Recepción', 'Alberca'].includes(t.room);
                       const displayRoom = isRoom ? `Habitación ${t.room}` : t.room;
                       const dateStr = safeFormatDate(t.created_at, "d MMM, HH:mm", { locale: es });
@@ -2738,7 +2746,7 @@ export default function StaffPage() {
       {/* ── MODAL DETALLES DE INCIDENCIA (GUEST/STAFF STYLE SHEET) ── */}
       {showDetailsModal && selectedTaskForDetails && (() => {
         const t = selectedTaskForDetails;
-        const cfg = TYPE_CFG[t.type] || TYPE_CFG['otro'];
+        const cfg = taskCfg(t);
         const isRoom = !['General', 'Cocina', 'Recepción', 'Alberca'].includes(t.room);
         const displayRoom = isRoom ? `Habitación ${t.room}` : t.room;
         const dateStr = safeFormatDate(t.created_at, "d MMM, HH:mm", { locale: es });
