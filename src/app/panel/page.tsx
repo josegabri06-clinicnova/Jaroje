@@ -1005,11 +1005,12 @@ export default function AdminDashboard() {
                 <div key={r.id} onClick={() => router.push(`/reservas?id=${r.id}`)} className="flex items-center gap-3 py-3 cursor-pointer">
                   <Avatar name={r.guest_name} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-bold text-zinc-900 truncate">{r.guest_name}</p>
-                    <p className="text-[12px] text-zinc-500 font-medium truncate">
+                    <p className="text-[14px] font-bold text-zinc-900 leading-snug break-words">{r.guest_name}</p>
+                    <p className="text-[12px] text-zinc-500 font-medium">
                       Unidad {unit} · {r.nights || 1} noche{(r.nights || 1) !== 1 ? 's' : ''} · {paxTotal} pax
-                      {balanceVal > 0 && <span className="text-rose-600 font-bold"> · Debe ${balanceVal.toLocaleString('es-MX')}</span>}
                     </p>
+                    {/* En su propia línea: en el móvil nunca debe quedar cortado */}
+                    {balanceVal > 0 && <p className="text-[12.5px] text-rose-600 font-bold">Debe ${balanceVal.toLocaleString('es-MX')}</p>}
                   </div>
                   <div className="flex flex-col items-end gap-1.5 shrink-0">
                     <ChannelPill channel={r.channel} />
@@ -1052,11 +1053,11 @@ export default function AdminDashboard() {
                 <div key={r.id} onClick={() => router.push(`/reservas?id=${r.id}`)} className="flex items-center gap-3 py-3 cursor-pointer">
                   <Avatar name={r.guest_name} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-bold text-zinc-900 truncate">{r.guest_name}</p>
-                    <p className="text-[12px] text-zinc-500 font-medium truncate">
+                    <p className="text-[14px] font-bold text-zinc-900 leading-snug break-words">{r.guest_name}</p>
+                    <p className="text-[12px] text-zinc-500 font-medium">
                       Unidad {unit} · {r.nights || 1} noche{(r.nights || 1) !== 1 ? 's' : ''}
-                      {lateDays && <span className="text-rose-600 font-bold"> · Salida del {r.check_out}</span>}
                     </p>
+                    {lateDays && <p className="text-[12.5px] text-rose-600 font-bold">Salida del {r.check_out}</p>}
                   </div>
                   <div className="flex flex-col items-end gap-1.5 shrink-0">
                     <ChannelPill channel={r.channel} />

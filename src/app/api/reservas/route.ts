@@ -1890,7 +1890,6 @@ async function updateReservation(req: Request) {
 
           const dbUpdate: any = {};
           if (guestName) dbUpdate.guest_name = guestName;
-          if (cleanPhoneInput !== undefined) dbUpdate.phone = cleanPhoneInput;
           if (checkIn) dbUpdate.check_in_date = checkIn;
           if (checkOut) dbUpdate.check_out_date = checkOut;
           if (Object.keys(dbUpdate).length > 0) {
@@ -2270,7 +2269,6 @@ async function updateReservation(req: Request) {
       const dbUpdate: any = {};
       if (displayRoomName) dbUpdate.room = displayRoomName;
       if (guestName) dbUpdate.guest_name = guestName;
-      if (cleanPhoneInput !== undefined) dbUpdate.phone = cleanPhoneInput;
       if (checkIn) dbUpdate.check_in_date = checkIn;
       if (checkOut) dbUpdate.check_out_date = checkOut;
 

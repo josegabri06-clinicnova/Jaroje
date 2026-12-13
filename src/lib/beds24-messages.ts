@@ -895,13 +895,7 @@ export async function checkAndProcessOtaGuestReplies(): Promise<{
           .update({ guest_phone: detectedPhone, updated_at: new Date().toISOString() })
           .eq('id', bId);
 
-        // 2. Guardar en checkins
-        await supabase
-          .from('checkins')
-          .update({ phone: detectedPhone })
-          .eq('reservation_id', bId.toLowerCase().trim());
-
-        // 3. Sincronizar hacia Beds24
+        // 2. Sincronizar hacia Beds24
         updateBeds24BookingPhone(bId, detectedPhone).catch(err => {
           console.warn(`[OTA Replies Worker] No se pudo guardar teléfono en Beds24 para ${bId}:`, err);
         });

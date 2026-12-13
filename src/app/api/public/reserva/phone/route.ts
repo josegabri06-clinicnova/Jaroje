@@ -72,8 +72,6 @@ export async function POST(req: Request) {
     if (updErr) return fail(500, 'error', 'No se pudo guardar el teléfono. Inténtalo de nuevo.');
     if (!updated || updated.length === 0) return fail(409, 'has_phone', 'Esta reserva ya tiene un teléfono registrado.');
 
-    await supabase.from('checkins').update({ phone }).eq('reservation_id', guestId);
-
     // Igual que el teléfono capturado del chat de la OTA: se refleja también en Beds24 (un fallo aquí no invalida lo guardado)
     await updateBeds24BookingPhone(guestId, phone).catch(err => console.warn('[portal-phone] No se pudo guardar el teléfono en Beds24:', err?.message || err));
 
