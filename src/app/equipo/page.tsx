@@ -10,6 +10,7 @@ import { getRole } from '@/lib/auth';
 import { hotelToday } from '@/lib/hotel-date';
 import { Avatar } from '@/components/ui/Avatar';
 import { StatTile } from '@/components/ui/StatTile';
+import { addToAccountBalance } from '@/lib/ota-accounts';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -574,10 +575,7 @@ export default function EquipoPage() {
         for (const fin of finRecords) {
           // Revertir el balance en la cuenta
           if (fin.account_id) {
-            const { data: acc } = await supabase.from('accounts').select('balance').eq('id', fin.account_id).single();
-            if (acc) {
-              await supabase.from('accounts').update({ balance: acc.balance + fin.amount }).eq('id', fin.account_id);
-            }
+            await addToAccountBalance(supabase, fin.account_id, fin.amount);
           }
           // Eliminar transacción en finanzas
           await supabase.from('finances').delete().eq('id', fin.id);
@@ -703,10 +701,7 @@ export default function EquipoPage() {
             };
             const { error: errA } = await supabase.from('finances').insert([financeRecordA]);
             if (!errA) {
-              const { data: accA } = await supabase.from('accounts').select('balance').eq('id', accountIdA).single();
-              if (accA) {
-                await supabase.from('accounts').update({ balance: accA.balance - Number(amountA) }).eq('id', accountIdA);
-              }
+              await addToAccountBalance(supabase, accountIdA, -Number(amountA));
             }
           }
 
@@ -723,10 +718,7 @@ export default function EquipoPage() {
             };
             const { error: errB } = await supabase.from('finances').insert([financeRecordB]);
             if (!errB) {
-              const { data: accB } = await supabase.from('accounts').select('balance').eq('id', accountIdB).single();
-              if (accB) {
-                await supabase.from('accounts').update({ balance: accB.balance - Number(amountB) }).eq('id', accountIdB);
-              }
+              await addToAccountBalance(supabase, accountIdB, -Number(amountB));
             }
           }
         } else if (selectedAccountId) {
@@ -743,10 +735,7 @@ export default function EquipoPage() {
 
           const { error: finError } = await supabase.from('finances').insert([financeRecord]);
           if (!finError) {
-            const { data: acc } = await supabase.from('accounts').select('balance').eq('id', selectedAccountId).single();
-            if (acc) {
-              await supabase.from('accounts').update({ balance: acc.balance - Number(amount) }).eq('id', selectedAccountId);
-            }
+            await addToAccountBalance(supabase, selectedAccountId, -Number(amount));
           }
         }
       } catch (finErr) {

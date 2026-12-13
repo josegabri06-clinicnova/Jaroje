@@ -20,6 +20,7 @@ import { computeOtaSplit } from '@/lib/beds24-pure';
 import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
+import { addToAccountBalance } from '@/lib/ota-accounts';
  
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -478,25 +479,18 @@ export default function FinanzasPage() {
     };
 
     if (editingRecord) {
-      // 1. Revert old balance
-      if (editingRecord.account_id) {
-        const oldAcc = accounts.find(a => a.id === editingRecord.account_id);
-        if (oldAcc) {
-          const revertChange = editingRecord.type === 'ingreso' ? -editingRecord.amount : editingRecord.amount;
-          await supabase.from('accounts').update({ balance: oldAcc.balance + revertChange }).eq('id', oldAcc.id);
-          oldAcc.balance += revertChange;
-        }
-      }
-      
-      // 2. Update Record
+      // 1. Guardar el movimiento
       const { error: updateErr } = await supabase.from('finances').update(newRecord).eq('id', editingRecord.id);
-      
-      // 3. Apply new balance
+
+      // 2. Solo si se guardó: deshacer el saldo anterior y aplicar el nuevo (en la misma cuenta, de una vez)
       if (!updateErr) {
-        const newAcc = accounts.find(a => a.id === formAccountId);
-        if (newAcc) {
-          const applyChange = selectedType === 'ingreso' ? evaluatedAmount : -evaluatedAmount;
-          await supabase.from('accounts').update({ balance: newAcc.balance + applyChange }).eq('id', newAcc.id);
+        const changes = new Map<string, number>();
+        if (editingRecord.account_id) {
+          changes.set(editingRecord.account_id, editingRecord.type === 'ingreso' ? -editingRecord.amount : Number(editingRecord.amount));
+        }
+        changes.set(formAccountId, (changes.get(formAccountId) || 0) + (selectedType === 'ingreso' ? evaluatedAmount : -evaluatedAmount));
+        for (const [accountId, change] of changes) {
+          if (change !== 0 && accounts.some(a => a.id === accountId)) await addToAccountBalance(supabase, accountId, change);
         }
 
         // Registrar auditoría de actualización
@@ -537,7 +531,7 @@ export default function FinanzasPage() {
         const account = accounts.find(a => a.id === formAccountId);
         if (account) {
           const balanceChange = selectedType === 'ingreso' ? evaluatedAmount : -evaluatedAmount;
-          await supabase.from('accounts').update({ balance: account.balance + balanceChange }).eq('id', account.id);
+          await addToAccountBalance(supabase, account.id, balanceChange);
         }
 
         // Registrar auditoría de creación
@@ -596,7 +590,7 @@ export default function FinanzasPage() {
         const acc = accounts.find(a => a.id === editingRecord.account_id);
         if (acc) {
           const revertChange = editingRecord.type === 'ingreso' ? -editingRecord.amount : editingRecord.amount;
-          await supabase.from('accounts').update({ balance: acc.balance + revertChange }).eq('id', acc.id);
+          await addToAccountBalance(supabase, acc.id, revertChange);
         }
       }
 
@@ -704,8 +698,8 @@ export default function FinanzasPage() {
 
       // 3. Actualizar balances de ambas cuentas en Supabase
       await Promise.all([
-        supabase.from('accounts').update({ balance: fromAcc.balance - convertedFromAmount }).eq('id', fromAcc.id),
-        supabase.from('accounts').update({ balance: toAcc.balance + convertedToAmount }).eq('id', toAcc.id)
+        addToAccountBalance(supabase, fromAcc.id, -convertedFromAmount),
+        addToAccountBalance(supabase, toAcc.id, convertedToAmount)
       ]);
 
       // Registrar auditoría de transferencia

@@ -2739,13 +2739,8 @@ function ReservasListInner() {
         if (finFields.accountId) {
           const matchedAcc = accounts.find(a => a.id === finFields.accountId);
           if (matchedAcc) {
-            const newBalance = matchedAcc.balance + amountNum;
-            const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', finFields.accountId);
-            if (accErr) {
-              console.error("Error al actualizar balance de cuenta para anticipo:", accErr);
-            } else {
-              setAccounts(prev => prev.map(a => a.id === finFields.accountId ? { ...a, balance: newBalance } : a));
-            }
+            const newBalance = await addToAccountBalance(supabase, finFields.accountId, amountNum);
+            if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === finFields.accountId ? { ...a, balance: newBalance } : a));
           }
         }
       }
@@ -2944,13 +2939,8 @@ function ReservasListInner() {
           if (finFields.accountId) {
             const matchedAcc = accounts.find(a => a.id === finFields.accountId);
             if (matchedAcc) {
-              const newBalance = matchedAcc.balance + paymentAmountNum;
-              const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', finFields.accountId);
-              if (accErr) {
-                console.error("Error al actualizar balance de cuenta:", accErr);
-              } else {
-                setAccounts(prev => prev.map(a => a.id === finFields.accountId ? { ...a, balance: newBalance } : a));
-              }
+              const newBalance = await addToAccountBalance(supabase, finFields.accountId, paymentAmountNum);
+              if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === finFields.accountId ? { ...a, balance: newBalance } : a));
             }
           }
         }
@@ -3119,9 +3109,8 @@ function ReservasListInner() {
       if (finFieldsForAbono.accountId) {
         const matchedAcc = accounts.find(a => a.id === finFieldsForAbono.accountId);
         if (matchedAcc && appliedTotal > 0) {
-          const newBalance = matchedAcc.balance + appliedTotal;
-          const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', finFieldsForAbono.accountId);
-          if (!accErr) setAccounts(prev => prev.map(a => a.id === finFieldsForAbono.accountId ? { ...a, balance: newBalance } : a));
+          const newBalance = await addToAccountBalance(supabase, finFieldsForAbono.accountId, appliedTotal);
+          if (newBalance !== null) setAccounts(prev => prev.map(a => a.id === finFieldsForAbono.accountId ? { ...a, balance: newBalance } : a));
         }
       }
 

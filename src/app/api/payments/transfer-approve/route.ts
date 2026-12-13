@@ -5,6 +5,7 @@ import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
 import { sendTemplate11_PagoAnticipoRecibido, sendTemplate3_ReservacionConfirmada, sendTemplate2_UltimoAviso, sendTemplate_ComprobanteRechazado, getFirstName, sendWhatsAppTextMessage, sendTemplate_AnticipoAprobado, buildAnticipoAprobadoFallbackText, buildFullPaymentApprovedText, sendTemplate_PagoTotalAprobado } from '@/lib/whatsapp';
 import { maskPhone } from '@/lib/log-mask';
 import { hotelToday } from '@/lib/hotel-date';
+import { addToAccountBalance } from '@/lib/ota-accounts';
 
 export const dynamic = 'force-dynamic';
 
@@ -415,9 +416,7 @@ export async function POST(req: Request) {
 
           if (matchedAcc) {
             const totalToAccount = Number(amount) + paypalFee;
-            const newBalance = Number(matchedAcc.balance || 0) + totalToAccount;
-            const { error: accErr } = await supabase.from('accounts').update({ balance: newBalance }).eq('id', accountId);
-            if (accErr) console.error("[Approve Transfer] Error updating account balance:", accErr);
+            await addToAccountBalance(supabase, accountId, totalToAccount);
           }
         }
       } catch (errFin) {

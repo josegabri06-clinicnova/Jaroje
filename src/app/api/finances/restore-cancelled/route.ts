@@ -3,6 +3,7 @@ import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getSessionFromRequest } from '@/lib/session';
 import { isSafeReservationId, MAX_REACTIVATE_BATCH } from '@/lib/reactivation-guard';
 import { getBeds24Token } from '@/lib/beds24';
+import { addToAccountBalance } from '@/lib/ota-accounts';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,12 +73,8 @@ export async function POST(req: Request) {
       restored++;
       if (record.type === 'ingreso') deposit += money(record);
       if (!record.account_id) continue;
-      const { data: account } = await supabase.from('accounts').select('balance').eq('id', record.account_id).maybeSingle();
-      if (!account) { failed++; continue; }
       const change = record.type === 'ingreso' ? money(record) : -money(record);
-      const { error: balanceErr } = await supabase.from('accounts')
-        .update({ balance: Number(account.balance || 0) + change }).eq('id', record.account_id);
-      if (balanceErr) failed++;
+      if ((await addToAccountBalance(supabase, record.account_id, change)) === null) failed++;
     }
 
     if (deposit > 0) await restoreDeposit(entry.bookingId, deposit).catch((e) => {

@@ -1,5 +1,3 @@
-import type { createDbClient } from '@/lib/db-client';
-
 /** Cuenta de Finanzas donde entra el ingreso neto de las plataformas (Airbnb y Booking.com) */
 export function findOtaNetAccount<T extends { name?: string | null }>(accounts: T[]): T | undefined {
   const nameOf = (a: T) => String(a.name || '').trim().toUpperCase();
@@ -7,26 +5,51 @@ export function findOtaNetAccount<T extends { name?: string | null }>(accounts: 
 }
 
 /**
- * Suma un movimiento al saldo de una cuenta partiendo del saldo guardado EN ESE MOMENTO, no del que cargó la pantalla: así no
- * se pisan ajustes hechos después ni la habitación anterior de un check-in grupal. Devuelve el saldo nuevo, o null si no se
- * pudo guardar (y avisa: el movimiento ya está en Finanzas y habrá que revisar el saldo).
+ * Suma un movimiento al saldo de una cuenta. Es el ÚNICO sitio que debe cambiar un saldo por un movimiento.
+ *
+ * El saldo nuevo solo se guarda si el anterior sigue siendo el que se acaba de leer; si otra persona u otra pantalla lo cambió
+ * entre medias, se vuelve a leer y a sumar. Así ningún movimiento pisa a otro. La comparación admite una milésima porque hay
+ * saldos con más decimales de los que el navegador representa exactos, y cualquier movimiento real cambia al menos un centavo.
+ *
+ * Devuelve el saldo nuevo, o null si no se pudo guardar (y en el navegador avisa: el movimiento ya está en Finanzas y habrá
+ * que revisar el saldo).
  */
 export async function addToAccountBalance(
-  db: ReturnType<typeof createDbClient>,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- sirve igual el cliente del navegador que el del servidor
+  db: { from: (table: 'accounts') => any },
   accountId: string,
-  amount: number
+  amount: number,
+  { notify = true }: { notify?: boolean } = {}
 ): Promise<number | null> {
-  const { data, error } = await db.from('accounts').select('balance').eq('id', accountId).single();
-  if (!error && data) {
-    const balance = Number(data.balance || 0) + amount;
-    const { error: updateError } = await db.from('accounts').update({ balance }).eq('id', accountId);
-    if (!updateError) return balance;
-    console.error('No se pudo actualizar el saldo de la cuenta:', updateError.message);
-  } else {
-    console.error('No se pudo leer el saldo de la cuenta:', error?.message);
+  let reason = 'otros movimientos estaban cambiando la cuenta a la vez';
+  // Un importe que no es un número dejaría el saldo vacío: no se intenta
+  const attempts = Number.isFinite(Number(amount)) ? MAX_ATTEMPTS : 0;
+  if (!attempts) reason = 'el importe no es un número';
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const { data, error } = await db.from('accounts').select('balance').eq('id', accountId).single();
+    if (error || !data) {
+      reason = error?.message || 'no se encontró la cuenta';
+      break;
+    }
+    const current = data.balance === null ? null : Number(data.balance);
+    const balance = (current ?? 0) + Number(amount);
+    const update = db.from('accounts').update({ balance }).eq('id', accountId);
+    const { data: saved, error: updateError } = await (current === null
+      ? update.is('balance', null)
+      : update.gte('balance', current - BALANCE_MARGIN).lte('balance', current + BALANCE_MARGIN)
+    ).select('balance');
+    if (updateError) {
+      reason = updateError.message;
+      break;
+    }
+    if (saved?.length) return balance;
   }
-  if (typeof window !== 'undefined') {
-    window.alert(`⚠️ El movimiento quedó en Finanzas, pero NO se actualizó el saldo de la cuenta (${amount}). Revisadlo en Finanzas.`);
+  console.error(`No se pudo actualizar el saldo de la cuenta ${accountId} (${amount}): ${reason}`);
+  if (notify && typeof window !== 'undefined') {
+    window.alert(`⚠️ El movimiento quedó en Finanzas, pero no se pudo confirmar que se actualizara el saldo de la cuenta (${amount}). No lo registréis otra vez: revisad primero el saldo en Finanzas.`);
   }
   return null;
 }
+
+const MAX_ATTEMPTS = 8;
+const BALANCE_MARGIN = 0.001;
