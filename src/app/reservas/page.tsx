@@ -1508,7 +1508,7 @@ function ReservasListInner() {
             if (otaSplit.isOTA && otaSplit.commission > 0) {
               const commAcc = accounts.find(a => {
                 const name = (a.name || '').toUpperCase();
-                return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes(otaSplit.channelLabel.toUpperCase());
+                return (name.includes('COMISIO') || name.includes('COMISIÓ')) && name.includes(otaSplit.channelLabel.toUpperCase().replace('.COM', ''));
               });
               const commDesc = `${room.guest_name} (ID: ${room.id}) - Hab ${room.room_name || room.room || 'General'} - Comisión ${otaSplit.channelLabel}`;
               

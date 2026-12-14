@@ -4,9 +4,38 @@ export function findOtaNetAccount<T extends { name?: string | null }>(accounts: 
   return accounts.find(a => nameOf(a) === 'HSBC FISCAL') || accounts.find(a => nameOf(a).includes('HSBC'));
 }
 
+import { extractBookingIdsFromDescription } from './finance-ids';
+import { isSoldStay } from './analytics-metrics';
+
 // Cargos que se anotan solos al hacer check-in: "Nombre (ID: N) - Hab X - Comisión Booking.com".
 // Al editarlos en Finanzas la descripción se reordena, pero conserva el ID y el final.
-const OTA_CHARGE = /\(ID:[^)]*\).*-\s*(?:Comisión|Retención de Impuestos)\s+(?:Airbnb|Booking)/i;
+const OTA_CHARGE = /\(ID:[^)]*\).*-\s*(Comisión|Retención de Impuestos)\s+(?:Airbnb|Booking)/i;
+
+type CountedStay = { status?: string | null; commission?: number; taxesRetained?: number };
+
+/**
+ * Apunte de comisiones que Analytics no debe contar como gasto operativo:
+ * - Un cargo automático del check-in, solo si esa comisión (o ese impuesto) ya se resta desde su reserva. Si no (reservas
+ *   "PAGADO A/B", Airbnb sin sus cifras, canceladas…), el cargo es el único sitio donde consta y sí cuenta.
+ * - Lo anotado a mano en una cuenta de comisiones o de retenciones (conciliaciones): no sale dinero de ningún banco ni caja.
+ *   El grupo COMISIONES tiene además otras cuentas (obra, proveedores) cuyos gastos sí cuentan.
+ */
+export function isCommissionRecord(
+  movement: { description?: string | null },
+  account: { name?: string | null; group_type?: string | null } | undefined,
+  stays: ReadonlyMap<string, CountedStay>
+): boolean {
+  const charge = OTA_CHARGE.exec(movement.description || '');
+  if (charge) {
+    const concept = charge[1].toLowerCase() === 'comisión' ? 'commission' : 'taxesRetained';
+    const ids = extractBookingIdsFromDescription(movement.description || '');
+    return ids.length > 0 && ids.every((id) => {
+      const stay = stays.get(id);
+      return !!stay && isSoldStay(stay) && Number(stay[concept]) > 0;
+    });
+  }
+  return account?.group_type === 'COMISIONES' && /comisi|retenci/i.test(account.name || '');
+}
 
 /**
  * Cuánto cambió el saldo de su cuenta al registrar un movimiento. Para deshacerlo se aplica lo contrario.

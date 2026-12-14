@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { airbnbRetainedTaxes, effectiveOtaCommission } from '@/lib/analytics-metrics';
+import { airbnbRetainedTaxes, bookingRetainedTaxes, effectiveOtaCommission } from '@/lib/analytics-metrics';
+import { isCommissionRecord } from '@/lib/ota-accounts';
 import { normalizeChannel, isManualOtaEntry } from '@/lib/channels';
 import { getUnitName, cleanGuestEmail } from '@/lib/beds24';
 import { isTestGuest } from '@/lib/cancellation-policy';
@@ -55,8 +56,9 @@ export async function GET(req: Request) {
     // 3. Obtener todos los registros de finanzas
     const finances = await fetchAllRows('finances', '*');
     // Cada movimiento está en la moneda de su cuenta
-    const accounts = await fetchAllRows('accounts', 'id, currency');
-    const currencyByAccount = new Map<string, string>(accounts.map((a: { id: string; currency: string | null }) => [a.id, a.currency || 'MXN']));
+    const accounts = await fetchAllRows('accounts', 'id, currency, group_type, name');
+    type Account = { id: string; currency: string | null; group_type: string | null; name: string | null };
+    const accountById = new Map<string, Account>(accounts.map((a: Account) => [a.id, a]));
 
     // Mapear reservas de Beds24 a formato unificado
     const mappedBeds24 = dbB24Reservations.map((b: any) => {
@@ -103,7 +105,8 @@ export async function GET(req: Request) {
         num_adult: Number(b.num_adult || 1),
         num_child: Number(b.num_child || 0),
         commission: commissionVal,
-        taxesRetained: airbnbRetainedTaxes(channel, price, commissionVal, beds24Info?.rateDescription),
+        taxesRetained: airbnbRetainedTaxes(channel, price, commissionVal, beds24Info?.rateDescription)
+          + bookingRetainedTaxes(channel, price, rateDesc),
         rate_description: b.rate_description || '',
         invoice_items: b.invoice_items || [],
         created_at: b.created_at || b.check_in || null,
@@ -173,7 +176,11 @@ export async function GET(req: Request) {
     const combinedReservas = allReservas.filter((r) => !testIds.has(String(r.id)));
     const realFinances = finances
       .filter((f: any) => !isTestFinance(f.description, testIds))
-      .map((f: { account_id: string }) => ({ ...f, currency: currencyByAccount.get(f.account_id) || 'MXN' }));
+      .map((f: { account_id: string; description: string | null }) => ({
+        ...f,
+        currency: accountById.get(f.account_id)?.currency || 'MXN',
+        commission_record: isCommissionRecord(f, accountById.get(f.account_id), allReservasMap),
+      }));
 
     return NextResponse.json({
       success: true,

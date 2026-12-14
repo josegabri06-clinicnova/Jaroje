@@ -96,6 +96,17 @@ export function airbnbRetainedTaxes(channel: unknown, price: number, commission:
 }
 
 /**
+ * Impuestos que Booking.com retiene: el 19% (16% IVA + 3% ISH) incluido en el precio, igual que se reparte en el check-in.
+ * Si el precio de la reserva coincide con la suma de las tarifas diarias, no los lleva incluidos: 0.
+ */
+export function bookingRetainedTaxes(channel: unknown, price: number, rateDescription: unknown): number {
+  if (!/booking/i.test(String(channel || '')) || !(price > 0)) return 0;
+  const rateSum = sumDailyRatesMxn(rateDescription);
+  if (rateSum > 0 && Math.abs(price / rateSum - 1) < 0.03) return 0;
+  return Math.round((price - price / 1.19) * 100) / 100;
+}
+
+/**
  * Extrae la suma de las tarifas diarias ("YYYY-MM-DD ... MXN 1234.56") del detalle de tarifa de Beds24
  * para detectar si el `price` almacenado ya incluye impuestos (16% IVA + 3% ISH = 19%).
  */
@@ -165,6 +176,7 @@ export function effectiveOtaCommission(
 /**
  * Gasto operativo del hotel: ni retiros personales ni traspasos. Un traspaso mueve dinero entre cuentas propias
  * (Finanzas lo apunta como "gasto" en la cuenta de origen e "ingreso" en la de destino), así que no se ha gastado nada.
+ * Tampoco los apuntes de comisiones (`commission_record`, ver isCommissionRecord en ota-accounts).
  */
-export const isOperatingExpense = (f: { type?: string | null; category?: string | null }) =>
-  f.type === 'gasto' && !['personal', 'traspaso'].includes((f.category || '').trim().toLowerCase());
+export const isOperatingExpense = (f: { type?: string | null; category?: string | null; commission_record?: boolean }) =>
+  f.type === 'gasto' && !f.commission_record && !['personal', 'traspaso'].includes((f.category || '').trim().toLowerCase());
