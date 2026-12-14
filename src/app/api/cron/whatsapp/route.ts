@@ -33,7 +33,9 @@ export const maxDuration = 300; // Hasta 5 minutos de ejecución continua en Ver
 // El cron corre cada 5 minutos, pero el listado COMPLETO de Beds24 (que gasta créditos de toda la cuenta) solo se pide cada tantos minutos.
 // El resto de ejecuciones leen la copia de reservas de Supabase, que el webhook de Beds24 mantiene al día reserva a reserva.
 // El listado completo sigue siendo la red de seguridad: corrige lo que el webhook no haya traído y limpia las canceladas.
-const LIVE_SYNC_EVERY_MIN = 15;
+// Cada 30 min (antes 15, y era la mitad del gasto de créditos). La cancelación automática por falta de pago solo se evalúa en esas
+// ejecuciones, porque necesita los pagos recién leídos: actúa entre 3 h y 3 h 30 después del último aviso.
+const LIVE_SYNC_EVERY_MIN = 30;
 
 // Limpia y normaliza el número de habitación (por ejemplo, extrae "401" de "Casa Vacacional de 3 dormitorios (401)")
 function getCleanRoom(roomName: string, roomField: string): string {

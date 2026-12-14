@@ -117,7 +117,9 @@ export async function GET(req: Request) {
     if (bypassCache) {
       console.log("[Reservas GET] bypassCache detectado. Forzando recarga de Beds24 y sincronización con Supabase...");
       try {
-        await getBeds24Bookings(true, true, true, 'panel:reservas');
+        // Sin todo el histórico de canceladas (costaba más del doble de créditos): basta con las modificadas en el último mes, que es
+        // lo que ya trae el listado del cron. La respuesta sale de la copia de Supabase, así que las antiguas siguen apareciendo.
+        await getBeds24Bookings(true, false, true, 'panel:reservas');
       } catch (err) {
         console.error("Error al forzar getBeds24Bookings en GET:", err);
       }
