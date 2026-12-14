@@ -329,7 +329,7 @@ export default function LoginPage() {
 
               {error && (
                 <p className="text-red-500 text-xs font-medium -mt-4 text-center">
-                  {locked ? 'Demasiados intentos. Acceso bloqueado 15 minutos.' : 'PIN incorrecto'}
+                  {locked ? 'Demasiados intentos. Acceso bloqueado temporalmente.' : 'PIN incorrecto'}
                 </p>
               )}
 

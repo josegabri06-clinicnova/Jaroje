@@ -3,8 +3,12 @@ import crypto from 'crypto';
 import { sendTemplate_BienvenidoConmutador, normalizePhone, isSpanishOrLatamPhone, findConversationsByPhone, upsertConversationMessage } from '@/lib/whatsapp';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { maskPhone } from '@/lib/log-mask';
+import { throttleHit } from '@/lib/guest-throttle';
 
 export const dynamic = 'force-dynamic';
+
+// Tope de envíos automáticos pedidos SIN contraseña (las llamadas reales rondan las 10 al día como mucho)
+const UNAUTHENTICATED_SENDS = { max: 40, windowMs: 24 * 60 * 60_000, lockMs: 24 * 60 * 60_000 };
 
 /**
  * Webhook del Conmutador / PBX Telefónico.
@@ -19,16 +23,28 @@ async function processConmutadorCall(req: Request) {
     const expectedSecret = process.env.CONMUTADOR_WEBHOOK_SECRET?.trim();
     const incomingSecret = (url.searchParams.get('token') || req.headers.get('x-webhook-secret') || '').trim();
 
-    // Seguridad: Si se envía un token/secreto específico y el entorno exige secreto, validamos mediante hash seguro.
-    // Si la llamada viene directamente del conmutador PBX (que no soporta cabeceras HTTP personalizadas en su firmware),
-    // permitimos la ingesta siempre que contenga una llamada telefónica legítima con validaciones y cooldown anti-spam.
+    // La contraseña va en la dirección (?token=...), que cualquier centralita admite. Con CONMUTADOR_TOKEN_ENFORCE=true se
+    // rechaza todo lo que no la traiga. Sin esa variable (modo observación, mientras se configura la centralita) la llamada se
+    // registra igual, pero la respuesta no devuelve datos y los envíos automáticos tienen un tope diario.
+    let authenticated = false;
     if (expectedSecret && incomingSecret) {
       const expectedHash = crypto.createHash('sha256').update(expectedSecret).digest();
       const incomingHash = crypto.createHash('sha256').update(incomingSecret).digest();
       if (!crypto.timingSafeEqual(expectedHash, incomingHash)) {
         return NextResponse.json({ error: 'Unauthorized conmutador webhook' }, { status: 401 });
       }
+      authenticated = true;
     }
+    if (!authenticated) {
+      if (process.env.CONMUTADOR_TOKEN_ENFORCE === 'true') {
+        console.warn('[Webhook Conmutador] Rechazado: llega sin contraseña.');
+        return NextResponse.json({ error: 'Unauthorized conmutador webhook' }, { status: 401 });
+      }
+      console.warn('[Webhook Conmutador] Llega sin contraseña (modo observación).');
+    }
+    // La contraseña nunca se guarda con la llamada
+    const query = Object.fromEntries(url.searchParams);
+    delete query.token;
 
     let rawPhone = '';
     let callerName = '';
@@ -192,7 +208,8 @@ async function processConmutadorCall(req: Request) {
             ip: req.headers.get('x-forwarded-for') || req.headers.get('cf-connecting-ip') || 'unknown',
             userAgent: req.headers.get('user-agent') || 'unknown',
             method: req.method,
-            query: Object.fromEntries(url.searchParams),
+            query,
+            authenticated,
             timestamp: new Date().toISOString()
           },
           created_at: new Date().toISOString()
@@ -256,6 +273,8 @@ async function processConmutadorCall(req: Request) {
           })
           .eq('id', callRecord.id);
       }
+    } else if (!authenticated && !(await throttleHit('conmutador:sin-token', UNAUTHENTICATED_SENDS))) {
+      console.warn('[Webhook Conmutador] Tope de envíos sin contraseña alcanzado: la llamada queda para envío manual.');
     } else {
       try {
         sendResult = await sendTemplate_BienvenidoConmutador(cleanPhone, resolvedCallerName, lang);
@@ -295,6 +314,9 @@ async function processConmutadorCall(req: Request) {
       console.error("[Webhook Conmutador] Error actualizando conversations:", convErr);
     }
 
+    // Sin contraseña no se devuelve nada de la llamada (el nombre sale de nuestras reservas)
+    if (!authenticated) return NextResponse.json({ success: true, message: 'Llamada registrada.' });
+
     return NextResponse.json({
       success: true,
       callId: callRecord?.id,
@@ -306,7 +328,7 @@ async function processConmutadorCall(req: Request) {
     });
   } catch (err: any) {
     console.error("[Webhook Conmutador] Excepción no controlada:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Error interno' }, { status: 500 });
   }
 }
 

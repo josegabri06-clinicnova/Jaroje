@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { tryPinAttempt, pinAttemptSucceeded } from '@/lib/login-throttle';
+import { readKnownDevice, rememberDevice } from '@/lib/known-device';
 import { clientIp } from '@/lib/server-pins';
 import { createSessionToken, SESSION_COOKIE_NAME, SESSION_DURATION_SECONDS, SessionPayload } from '@/lib/session';
 
@@ -34,10 +35,11 @@ export async function POST(req: Request) {
     }
 
     // Cada intento se cuenta antes de comprobar el PIN (así una ráfaga simultánea no se cuela)
-    if (!(await tryPinAttempt(cleanRole, ip))) {
+    const device = readKnownDevice(req, cleanRole);
+    if (!(await tryPinAttempt(cleanRole, ip, device))) {
       return NextResponse.json({
         success: false,
-        error: 'Demasiados intentos fallidos. Acceso bloqueado temporalmente por 15 minutos.'
+        error: 'Demasiados intentos fallidos. Acceso bloqueado temporalmente.'
       }, { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': '900' } });
     }
 
@@ -86,8 +88,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'PIN incorrecto.' }, { status: 401 });
     }
 
-    // Acierto: se limpia el contador de la IP y se devuelve el intento del rol
-    await pinAttemptSucceeded(cleanRole, ip);
+    // Acierto: se limpian los contadores que correspondan (ver login-throttle)
+    await pinAttemptSucceeded(cleanRole, ip, device);
 
     // 3. Generar token de sesión firmado criptográficamente
     const sessionToken = await createSessionToken(cleanRole);
@@ -107,6 +109,7 @@ export async function POST(req: Request) {
       path: '/',
       maxAge: SESSION_DURATION_SECONDS,
     });
+    rememberDevice(res, cleanRole, device);
 
     return res;
   } catch (err: any) {

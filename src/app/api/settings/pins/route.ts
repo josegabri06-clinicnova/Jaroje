@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin';
 import { getSessionFromRequest } from '@/lib/session';
 import { PIN_DB_KEY, isPinRole } from '@/lib/server-pins';
 import { revokeSessions } from '@/lib/session-revoke';
+import { unlockRole } from '@/lib/login-throttle';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,5 +39,6 @@ export async function POST(req: Request) {
 
   // Con el PIN anterior ya no debe quedar nadie dentro. La sesión del propio administrador no se toca (seguiría en Ajustes).
   await revokeSessions(role === 'admin' ? [] : [role]);
+  await unlockRole(role);
   return NextResponse.json({ success: true });
 }
