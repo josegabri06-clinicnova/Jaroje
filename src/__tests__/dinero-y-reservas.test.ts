@@ -30,16 +30,28 @@ describe('reparto de una reserva de plataforma (computeOtaSplit)', () => {
     expect(r.channelLabel).toBe('Airbnb');
   });
 
-  it('Airbnb sin depósito: comisión del 30,56% sobre la tarifa sin IVA del 16%', () => {
-    const r = split(1160, 'Airbnb');
-    expect(r.taxesRetained).toBe(160);
-    expect(r.commission).toBe(305.6);
-    expect(r.netRevenue).toBe(854.4);
+  it('Airbnb sin sus cifras: 70,61 % depositado, 15,34 % de comisión y el resto impuestos, sumando el total', () => {
+    const r = split(10000, 'Airbnb');
+    expect([r.netRevenue, r.commission, r.taxesRetained]).toEqual([7061, 1534, 1405]);
+    for (const total of [747.78, 14400, 28800, 30000.01]) {
+      const s = split(total, 'Airbnb');
+      expect(s.netRevenue + s.commission + s.taxesRetained).toBeCloseTo(total, 2);
+    }
+  });
+
+  it('Airbnb sin sus cifras en la Habitación Doble (301 a 306): 71,80 % y 15,59 %', () => {
+    for (const room of ['301', '306', 'Habitación Doble (302)']) {
+      const r = computeOtaSplit(10000, 'Airbnb', room, '2026-12-10', '2026-12-12');
+      expect([r.netRevenue, r.commission, r.taxesRetained]).toEqual([7180, 1559, 1261]);
+    }
+    for (const room of ['101', '201', '401', '402']) {
+      expect(computeOtaSplit(10000, 'Airbnb', room, '2026-12-10', '2026-12-12').netRevenue).toBe(7061);
+    }
   });
 
   it('Airbnb con un depósito igual o mayor que el total NO usa el depósito', () => {
-    expect(split(1160, 'Airbnb', 1160).commission).toBe(305.6);
-    expect(split(1160, 'Airbnb', 5000).commission).toBe(305.6);
+    expect(split(10000, 'Airbnb', 10000).commission).toBe(1534);
+    expect(split(10000, 'Airbnb', 50000).commission).toBe(1534);
   });
 
   it('Expedia se trata como reserva directa: sin reparto ni comisión (la comisión se paga con factura a fin de mes)', () => {

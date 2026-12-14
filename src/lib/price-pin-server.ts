@@ -32,15 +32,15 @@ export async function floorOverrideOrReject(req: Request, message: string, optio
   if (!pin) return reject(400, message, { pinRequired: true, floorMessage: message });
 
   const ip = clientIp(req);
-  if (!(await tryPinAttempt('admin', ip))) {
+  if (!(await tryPinAttempt('admin', ip, 'sesion-admin'))) {
     // 403 y no 429: un 429 haría saltar en pantalla el aviso de límite de Beds24
-    return reject(403, 'Demasiados intentos de PIN fallidos. Intenta de nuevo en 15 minutos.');
+    return reject(403, 'Demasiados intentos de PIN fallidos. Inténtalo más tarde.');
   }
   const expected = await getExpectedPin('admin');
   if (!expected || !safeEqual(pin, expected)) {
     return reject(401, 'PIN incorrecto.', { pinRequired: true, pinWrong: true, floorMessage: message });
   }
-  await pinAttemptSucceeded('admin', ip);
+  await pinAttemptSucceeded('admin', ip, 'sesion-admin');
 
   if (options.log !== false) await logOverride(message);
   return null;

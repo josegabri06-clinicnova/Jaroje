@@ -835,11 +835,13 @@ export function computeOtaSplit(
       taxesRetained = Number((totalAmount - roomRate).toFixed(2));
       netRevenue = Number((roomRate - commission).toFixed(2));
     } else {
-      // Airbnb sin depósito de referencia
-      const roomRate = Number((totalAmount / 1.16).toFixed(2));
-      commission = Number((roomRate * 0.3056).toFixed(2));
-      taxesRetained = Number((totalAmount - roomRate).toFixed(2));
-      netRevenue = Number((totalAmount - commission).toFixed(2));
+      // Airbnb sin sus cifras (reservas anotadas a mano): proporciones reales de 76 reservas que sí las traen. Del total,
+      // Airbnb deposita el 70,61 % y cobra el 15,34 % de comisión (71,80 % y 15,59 % en la Habitación Doble, 301 a 306);
+      // el resto son impuestos retenidos. Las tres partes suman siempre el total.
+      const isDouble = /doble|\b30[1-6]\b/i.test(roomName || '');
+      netRevenue = Number((totalAmount * (isDouble ? 0.718 : 0.7061)).toFixed(2));
+      commission = Number((totalAmount * (isDouble ? 0.1559 : 0.1534)).toFixed(2));
+      taxesRetained = Number((totalAmount - netRevenue - commission).toFixed(2));
     }
 
     return {

@@ -16,8 +16,10 @@ export async function POST(req: Request) {
   }
 
   const ip = clientIp(req);
-  if (!(await tryPinAttempt('admin', ip))) {
-    return NextResponse.json({ success: false, error: 'Demasiados intentos fallidos. Intenta de nuevo en 15 minutos.' }, { status: 429 });
+  // Ya hay sesión del personal: límite propio, que un ataque desde fuera no puede agotar
+  const trusted = `sesion-${session.role}`;
+  if (!(await tryPinAttempt('admin', ip, trusted))) {
+    return NextResponse.json({ success: false, error: 'Demasiados intentos fallidos. Inténtalo más tarde.' }, { status: 429 });
   }
 
   const body = await req.json().catch(() => ({}));
@@ -35,6 +37,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, error: 'PIN incorrecto.' }, { status: 401 });
   }
 
-  await pinAttemptSucceeded('admin', ip);
+  await pinAttemptSucceeded('admin', ip, trusted);
   return NextResponse.json({ success: true });
 }

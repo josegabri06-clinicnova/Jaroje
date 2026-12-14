@@ -244,11 +244,45 @@ describe('límite de intentos (respaldo en memoria si la base no responde)', () 
     expect(await tryPinAttempt('recepcion', '1.1.1.1')).toBe(true);
   });
 
-  it('PIN: quien cambia de IP en cada intento se frena a los 20 por rol', async () => {
+  it('PIN: quien cambia de IP en cada intento se frena a los 30 al día por rol', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
     const { tryPinAttempt } = await import('@/lib/login-throttle');
     const r: boolean[] = [];
-    for (let i = 0; i < 30; i++) r.push(await tryPinAttempt('admin', `2.2.2.${i}`));
+    for (let i = 0; i < 40; i++) r.push(await tryPinAttempt('admin', `2.2.2.${i}`));
+    expect(r.filter(Boolean)).toHaveLength(30);
+    vi.setSystemTime(new Date('2026-12-07T11:00:00Z'));
+    expect(await tryPinAttempt('admin', '2.2.3.1')).toBe(false); // horas después sigue bloqueado
+    vi.setSystemTime(new Date('2026-12-07T12:00:01Z'));
+    expect(await tryPinAttempt('admin', '2.2.3.2')).toBe(true);
+  });
+
+  it('PIN: un ataque desde fuera no bloquea al dispositivo conocido, que tiene su propio tope', async () => {
+    const { tryPinAttempt, pinAttemptSucceeded, unlockRole } = await import('@/lib/login-throttle');
+    for (let i = 0; i < 40; i++) await tryPinAttempt('admin', `3.3.3.${i}`);
+    expect(await tryPinAttempt('admin', '4.4.4.4')).toBe(false);
+    expect(await tryPinAttempt('admin', '4.4.4.5', 'movil-1')).toBe(true);
+    await pinAttemptSucceeded('admin', '4.4.4.5', 'movil-1');
+    const r: boolean[] = [];
+    for (let i = 0; i < 25; i++) r.push(await tryPinAttempt('admin', `5.5.5.${i}`, 'movil-1'));
     expect(r.filter(Boolean)).toHaveLength(20);
+    await unlockRole('admin'); // PIN nuevo: se levanta el bloqueo compartido
+    expect(await tryPinAttempt('admin', '4.4.4.6')).toBe(true);
+  });
+
+  it('dispositivo conocido: la cookie firmada vale solo para su rol y mientras no caduque', async () => {
+    vi.stubEnv('SESSION_SECRET', 'secreto-de-prueba');
+    const { NextResponse } = await import('next/server');
+    const { rememberDevice, readKnownDevice, deviceCookieName } = await import('@/lib/known-device');
+    const res = NextResponse.json({});
+    rememberDevice(res, 'recepcion', null, 1000);
+    const value = res.cookies.get(deviceCookieName('recepcion'))!.value;
+    const req = (cookie: string) => new Request('https://x.test', { headers: { cookie } });
+    expect(readKnownDevice(req(`jd_recepcion=${value}`), 'recepcion', 2000)).toBe(value.split('.')[0]);
+    expect(readKnownDevice(req(`jd_admin=${value}`), 'admin', 2000)).toBeNull();
+    expect(readKnownDevice(req(`jd_recepcion=${value}x`), 'recepcion', 2000)).toBeNull();
+    expect(readKnownDevice(req(`jd_recepcion=${value}`), 'recepcion', 1000 + 181 * 86400)).toBeNull();
+    vi.unstubAllEnvs();
   });
 
   it('plantillas de WhatsApp: una por teléfono y plantilla; si no sale se libera', async () => {
