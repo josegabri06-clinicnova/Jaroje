@@ -7,6 +7,12 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname),
   },
+  async rewrites() {
+    return [
+      // Tarjeta de visita 3D de Rolando: página estática en public/tarjeta (instalable como webapp)
+      { source: '/tarjeta', destination: '/tarjeta/index.html' },
+    ];
+  },
   async redirects() {
     return [
       {

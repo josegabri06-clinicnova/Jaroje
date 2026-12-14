@@ -16,6 +16,10 @@ function isPublicPath(pathname: string): boolean {
     pathname === '/login' ||
     pathname === '/favicon.ico' ||
     pathname === '/api/health' ||
+    // Tarjeta de visita pública de Rolando (archivos estáticos de public/tarjeta) y su service worker
+    pathname === '/tarjeta' ||
+    pathname.startsWith('/tarjeta/') ||
+    pathname === '/tarjeta-sw.js' ||
     // Archivos estáticos (imágenes, css, js…): nunca dentro de /api, donde una ruta puede terminar en .jpg o .pdf
     // y aun así servir datos privados (p. ej. /api/files/dni_images/x.jpg)
     (PUBLIC_FILE_EXTENSIONS.test(pathname) && !pathname.startsWith('/api/'))
