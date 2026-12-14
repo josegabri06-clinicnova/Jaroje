@@ -1649,7 +1649,10 @@ export default function CalendarPage() {
     const channel = selectedReserva.channel || '';
     const isOtaAutomated = ['Airbnb', 'Booking.com'].includes(channel);
 
-    if (isOtaAutomated && (!paymentAmount || Number(paymentAmount) === 0)) {
+    // En Airbnb y Booking el recuadro es automático y no se elige método de pago (salvo huéspedes en dólares): se
+    // reparte aunque la reserva no traiga el pago anotado y quede un importe sugerido, o un método de otra reserva
+    const isUsdGuest = (selectedReserva.guest_name || '').toUpperCase().includes('(US DOLLARS)');
+    if (isOtaAutomated && (!isUsdGuest || !Number(paymentAmount))) {
       let netAcc = null;
       let commAcc = null;
 
@@ -1681,7 +1684,8 @@ export default function CalendarPage() {
           undefined,
           Number(selectedReserva.num_adult || 1),
           Number(selectedReserva.num_child || 0),
-          Number(selectedReserva.rawDeposit || selectedReserva.deposit || 0)
+          Number(selectedReserva.rawDeposit || selectedReserva.deposit || 0),
+          selectedReserva.price_without_tax
         );
         netRevenue = otaSplit.netRevenue;
         commission = otaSplit.commission;
@@ -1873,7 +1877,9 @@ export default function CalendarPage() {
         selectedReserva.check_out,
         undefined,
         Number(selectedReserva.num_adult || 1),
-        Number(selectedReserva.num_child || 0)
+        Number(selectedReserva.num_child || 0),
+        0,
+        selectedReserva.price_without_tax
       );
 
       if (otaSplit.isOTA) {
@@ -3434,7 +3440,8 @@ export default function CalendarPage() {
                               undefined,
                               Number(selectedReserva.num_adult || 1),
                               Number(selectedReserva.num_child || 0),
-                              Number(selectedReserva.rawDeposit || selectedReserva.deposit || 0)
+                              Number(selectedReserva.rawDeposit || selectedReserva.deposit || 0),
+                              selectedReserva.price_without_tax
                             );
                             expectedPayout = otaSplit.netRevenue;
                             hostFee = otaSplit.commission;

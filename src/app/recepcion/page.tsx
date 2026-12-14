@@ -104,6 +104,7 @@ interface Reserva {
   };
   expected_payout?: number;
   host_fee?: number;
+  price_without_tax?: boolean;
 }
 
 function getUnitDisplay(roomStr: string) {
@@ -4328,7 +4329,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                 rules,
                 r.num_adult || 1,
                 r.num_child || 0,
-                Number(r.rawDeposit || r.deposit || 0)
+                Number(r.rawDeposit || r.deposit || 0),
+                r.price_without_tax
               );
               netRevenue = otaSplit.netRevenue;
               commission = otaSplit.commission;
@@ -4525,7 +4527,11 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                 r.room,
                 r.check_in,
                 r.check_out,
-                rules
+                rules,
+                1,
+                0,
+                0,
+                r.price_without_tax
               );
 
               if (otaSplit.isOTA) {
@@ -4920,7 +4926,10 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
         const channel = selectedReserva.channel || '';
         const isOtaAutomated = ['Airbnb', 'Booking.com'].includes(channel);
 
-        if (isOtaAutomated && (!paymentAmount || Number(paymentAmount) === 0)) {
+        // En Airbnb y Booking el recuadro es automático y no se elige método de pago (salvo huéspedes en dólares): se
+        // reparte aunque la reserva no traiga el pago anotado y quede un importe sugerido, o un método de otra reserva
+        const isUsdGuest = (selectedReserva.guest_name || '').toUpperCase().includes('(US DOLLARS)');
+        if (isOtaAutomated && (!isUsdGuest || !Number(paymentAmount))) {
           let netAcc = null;
           let commAcc = null;
 
@@ -4952,7 +4961,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               rules,
               selectedReserva.num_adult || 1,
               selectedReserva.num_child || 0,
-              Number(selectedReserva.rawDeposit || selectedReserva.deposit || 0)
+              Number(selectedReserva.rawDeposit || selectedReserva.deposit || 0),
+              selectedReserva.price_without_tax
             );
             netRevenue = otaSplit.netRevenue;
             commission = otaSplit.commission;
@@ -5145,7 +5155,11 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
             selectedReserva.room,
             selectedReserva.check_in,
             selectedReserva.check_out,
-            rules
+            rules,
+            1,
+            0,
+            0,
+            selectedReserva.price_without_tax
           );
 
           if (otaSplit.isOTA) {
@@ -8379,7 +8393,8 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                             rules,
                             selectedReserva.num_adult || 1,
                             selectedReserva.num_child || 0,
-                            Number(selectedReserva.rawDeposit || selectedReserva.deposit || 0)
+                            Number(selectedReserva.rawDeposit || selectedReserva.deposit || 0),
+                            selectedReserva.price_without_tax
                           );
                           expectedPayout = otaSplit.netRevenue;
                           hostFee = otaSplit.commission;

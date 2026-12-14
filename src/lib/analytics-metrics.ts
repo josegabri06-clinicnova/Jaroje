@@ -96,13 +96,18 @@ export function airbnbRetainedTaxes(channel: unknown, price: number, commission:
 }
 
 /**
- * Impuestos que Booking.com retiene: el 19% (16% IVA + 3% ISH) incluido en el precio, igual que se reparte en el check-in.
- * Si el precio de la reserva coincide con la suma de las tarifas diarias, no los lleva incluidos: 0.
+ * Reserva de Booking.com cuyo precio no lleva impuestos: es la suma de las tarifas por noche y no trae las líneas de
+ * comisión de Booking (con ellas, el precio es la tarifa más el 19%). La factura mensual las cobra sobre ese precio.
  */
-export function bookingRetainedTaxes(channel: unknown, price: number, rateDescription: unknown): number {
-  if (!/booking/i.test(String(channel || '')) || !(price > 0)) return 0;
+export function bookingPriceExcludesTax(channel: unknown, price: number, rateDescription: unknown): boolean {
+  if (!/booking/i.test(String(channel || '')) || !(price > 0) || bookingCommissionLines(rateDescription)) return false;
   const rateSum = sumDailyRatesMxn(rateDescription);
-  if (rateSum > 0 && Math.abs(price / rateSum - 1) < 0.03) return 0;
+  return rateSum > 0 && Math.abs(price / rateSum - 1) < 0.03;
+}
+
+/** Impuestos que Booking.com retiene: el 19% (16% IVA + 3% ISH) incluido en el precio; 0 si el precio no los lleva */
+export function bookingRetainedTaxes(channel: unknown, price: number, rateDescription: unknown): number {
+  if (!/booking/i.test(String(channel || '')) || !(price > 0) || bookingPriceExcludesTax(channel, price, rateDescription)) return 0;
   return Math.round((price - price / 1.19) * 100) / 100;
 }
 

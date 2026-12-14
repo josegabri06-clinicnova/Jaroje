@@ -7,7 +7,7 @@ import { withPhoneChangeResend } from '@/lib/resend-last-template';
 import { isBelowFloorError } from '@/lib/price-floors';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice, normalizeChannel, WALK_IN_CHANNEL } from '@/lib/channels';
 import { getSessionFromRequest } from '@/lib/session';
-import { airbnbFigures } from '@/lib/analytics-metrics';
+import { airbnbFigures, bookingPriceExcludesTax } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { isTestGuest } from '@/lib/cancellation-policy';
 import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment, cleanGuestEmail } from '@/lib/beds24';
@@ -169,6 +169,7 @@ export async function GET(req: Request) {
 
       return {
         ...airbnbFigures(b.channel, Number(b.price || 0), Number(b.commission || meta?.commission || 0), b.rate_description || meta?.rateDescription),
+        price_without_tax: bookingPriceExcludesTax(b.channel, Number(b.price || 0), b.rate_description || meta?.rateDescription),
         id: b.id,
         masterId: b.master_id || null,
         actualPaid: Number(b.actual_paid || 0),

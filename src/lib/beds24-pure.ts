@@ -796,7 +796,8 @@ export function computeOtaSplit(
   rulesList?: any[],
   numAdults: number = 1,
   numChildren: number = 0,
-  deposit: number = 0
+  deposit: number = 0,
+  priceWithoutTax: boolean = false
 ): {
   isOTA: boolean;
   netRevenue: number;
@@ -822,12 +823,15 @@ export function computeOtaSplit(
       commission = Number((totalAmount - deposit).toFixed(2));
       taxesRetained = 0;
     } else if (isBooking) {
-      // Booking.com en México: Tarifa base sin impuestos (16% IVA + 3% ISH = 19%)
-      const roomRate = Number((totalAmount / 1.19).toFixed(2));
+      // Booking.com en México: Tarifa base sin impuestos (16% IVA + 3% ISH = 19%). Hay reservas cuyo precio ya es la
+      // base (ver bookingPriceExcludesTax): no se les descuenta impuesto y el 3,1% va sobre la base más el 19%
+      const roomRate = priceWithoutTax ? totalAmount : Number((totalAmount / 1.19).toFixed(2));
       const bookingBaseComm = roomRate * 0.18;
-      const cardProcessing = totalAmount * 0.031;
+      const cardProcessing = (priceWithoutTax ? totalAmount * 1.19 : totalAmount) * 0.031;
       // +16% IVA sobre comisión y cargo por servicio de pagos (según factura mensual de Booking.com B.V.)
-      commission = Number(((bookingBaseComm + cardProcessing) * 1.16).toFixed(2));
+      // Sin impuestos en el precio se redondea antes del IVA, como en effectiveOtaCommission: así coinciden al centavo
+      const fees = bookingBaseComm + cardProcessing;
+      commission = Number(((priceWithoutTax ? Math.round(fees * 100) / 100 : fees) * 1.16).toFixed(2));
       taxesRetained = Number((totalAmount - roomRate).toFixed(2));
       netRevenue = Number((roomRate - commission).toFixed(2));
     } else {
