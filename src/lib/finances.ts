@@ -1,7 +1,7 @@
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { isTestGuest, refundsOnCancel } from '@/lib/cancellation-policy';
 import { extractBookingIdsFromDescription, stripNonBookingNumbers } from '@/lib/finance-ids';
-import { addToAccountBalance } from '@/lib/ota-accounts';
+import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
 
 export { extractBookingIdsFromDescription };
 
@@ -182,6 +182,10 @@ export async function deleteCancelledReservationFinances(
     let totalGastos = 0;
     const revertedRecords: any[] = [];
 
+    // El grupo de la cuenta dice si el cargo sumó o restó. Se lee antes de tocar nada: si falla, no se cambia nada
+    const { data: accounts, error: accountsErr } = await supabase.from('accounts').select('id, group_type');
+    if (accountsErr) throw accountsErr;
+
     // 3. Revertir saldo de cuentas y eliminar o ajustar cada registro
     for (const record of matchingRecords) {
       const amount = Number(record.amount || 0);
@@ -220,12 +224,13 @@ export async function deleteCancelledReservationFinances(
 
       const amountToRevert = isPartialGroupReversal ? cancelShare : amount;
 
+      let balanceChange = 0; // lo que de verdad cambió el saldo: al reactivar se aplica lo contrario
       if (record.account_id && amountToRevert > 0) {
-        // Si era ingreso, eliminarlo resta al balance de la cuenta
-        // Si era gasto/comisión/impuesto, eliminarlo suma de vuelta al balance
-        const revertChange = record.type === 'ingreso' ? -amountToRevert : amountToRevert;
+        const account = accounts?.find((a) => a.id === record.account_id);
+        const revertChange = -balanceEffect({ type: record.type, amount: amountToRevert, description: record.description }, account);
         const newBalance = await addToAccountBalance(supabase, record.account_id, revertChange);
         if (newBalance !== null) {
+          balanceChange = revertChange;
           console.log(`[deleteCancelledReservationFinances] Saldo de cuenta ${record.account_id} revertido: ${revertChange >= 0 ? '+' : ''}${revertChange} -> $${newBalance}`);
         }
       }
@@ -258,6 +263,7 @@ export async function deleteCancelledReservationFinances(
         } else {
           revertedRecords.push({
             ...record,
+            balance_change: balanceChange,
             amount_reverted: cancelShare,
             remaining_amount: remainingAmount
           });
@@ -272,7 +278,7 @@ export async function deleteCancelledReservationFinances(
         if (delErr) {
           console.error(`[deleteCancelledReservationFinances] Error eliminando registro financiero ${record.id}:`, delErr);
         } else {
-          revertedRecords.push(record);
+          revertedRecords.push({ ...record, balance_change: balanceChange });
         }
       }
     }
@@ -302,6 +308,7 @@ export async function deleteCancelledReservationFinances(
               account_id: r.account_id,
               date: r.date,
               payment_method: r.payment_method,
+              balance_change: r.balance_change,
               // Solo en movimientos de grupo: la parte que se quitó (el resto sigue registrado)
               amount_reverted: r.amount_reverted
             }))

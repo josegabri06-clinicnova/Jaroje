@@ -20,7 +20,7 @@ import { computeOtaSplit } from '@/lib/beds24-pure';
 import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
-import { addToAccountBalance } from '@/lib/ota-accounts';
+import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
 import { isManualOtaEntry } from '@/lib/channels';
  
 type OtaKey = 'booking' | 'airbnb' | 'expedia';
@@ -495,9 +495,9 @@ export default function FinanzasPage() {
       if (!updateErr) {
         const changes = new Map<string, number>();
         if (editingRecord.account_id) {
-          changes.set(editingRecord.account_id, editingRecord.type === 'ingreso' ? -editingRecord.amount : Number(editingRecord.amount));
+          changes.set(editingRecord.account_id, -balanceEffect(editingRecord, accounts.find(a => a.id === editingRecord.account_id)));
         }
-        changes.set(formAccountId, (changes.get(formAccountId) || 0) + (selectedType === 'ingreso' ? evaluatedAmount : -evaluatedAmount));
+        changes.set(formAccountId, (changes.get(formAccountId) || 0) + balanceEffect(newRecord, accounts.find(a => a.id === formAccountId)));
         for (const [accountId, change] of changes) {
           if (change !== 0 && accounts.some(a => a.id === accountId)) await addToAccountBalance(supabase, accountId, change);
         }
@@ -598,8 +598,7 @@ export default function FinanzasPage() {
       if (editingRecord.account_id) {
         const acc = accounts.find(a => a.id === editingRecord.account_id);
         if (acc) {
-          const revertChange = editingRecord.type === 'ingreso' ? -editingRecord.amount : editingRecord.amount;
-          await addToAccountBalance(supabase, acc.id, revertChange);
+          await addToAccountBalance(supabase, acc.id, -balanceEffect(editingRecord, acc));
         }
       }
 

@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 const REVERTED = 'finanzas_revertidas_cancelacion';
 type Removed = {
   id: string; type: string; amount: number; amount_reverted?: number; category: string; description: string;
-  account_id: string | null; date: string; payment_method?: string | null;
+  account_id: string | null; date: string; payment_method?: string | null; balance_change?: number;
 };
 const money = (r: Removed) => Number(r.amount_reverted ?? r.amount) || 0;
 
@@ -73,7 +73,9 @@ export async function POST(req: Request) {
       restored++;
       if (record.type === 'ingreso') deposit += money(record);
       if (!record.account_id) continue;
-      const change = record.type === 'ingreso' ? money(record) : -money(record);
+      // Lo contrario de lo que hizo la cancelación. Los registros antiguos no lo guardaban: se deduce del tipo, como entonces
+      const change = record.balance_change !== undefined ? -record.balance_change
+        : record.type === 'ingreso' ? money(record) : -money(record);
       if ((await addToAccountBalance(supabase, record.account_id, change)) === null) failed++;
     }
 
