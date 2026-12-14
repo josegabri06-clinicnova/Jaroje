@@ -48,11 +48,11 @@ describe('reservas para Finanzas', () => {
     expect(await get('includeCancelled=true')).toHaveLength(2300);
   });
 
-  it('la vista de Finanzas trae todo Booking y Expedia y las de prueba, y nada más', async () => {
+  it('la vista de Finanzas trae todo Booking, Airbnb y Expedia y las de prueba, y nada más', async () => {
     const data = await get('vista=finanzas');
-    expect(data.filter((b) => /booking|expedia/i.test(b.channel || ''))).toHaveLength(1150);
+    expect(data.filter((b) => /booking|airbnb|expedia/i.test(b.channel || ''))).toHaveLength(1725);
     // De las de prueba solo viaja lo necesario para excluirlas
     expect(data.filter((b) => !b.channel)).toEqual([{ id: '10002100', guest_name: 'Reserva PRUEBA' }]);
-    expect(data).toHaveLength(1151);
+    expect(data).toHaveLength(1726);
   });
 });
