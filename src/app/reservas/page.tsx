@@ -1344,7 +1344,8 @@ function ReservasListInner() {
               undefined,
               Number(room.num_adult || 1),
               Number(room.num_child || 0),
-              Number(room.rawDeposit || room.deposit || 0)
+              Number(room.rawDeposit || room.deposit || 0),
+              room.price_without_tax
             );
             netRevenue = Number(otaSplit.netRevenue) || 0;
             commission = Number(otaSplit.commission) || 0;
@@ -1475,7 +1476,9 @@ function ReservasListInner() {
               room.check_out || '',
               undefined,
               Number(room.num_adult || 1),
-              Number(room.num_child || 0)
+              Number(room.num_child || 0),
+              0,
+              room.price_without_tax
             );
 
             const finalIncome = otaSplit.isOTA ? otaSplit.netRevenue : roomPaymentAmount;
@@ -5386,7 +5389,8 @@ function ReservasListInner() {
                           undefined,
                           Number(selectedRes.num_adult || 1),
                           Number(selectedRes.num_child || 0),
-                          Number(selectedRes.rawDeposit || selectedRes.deposit || 0)
+                          Number(selectedRes.rawDeposit || selectedRes.deposit || 0),
+                          selectedRes.price_without_tax
                         );
                         expectedPayout = otaSplit.netRevenue;
                         hostFee = otaSplit.commission;
