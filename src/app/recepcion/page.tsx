@@ -30,6 +30,7 @@ import { GuestContactField } from '@/components/GuestContactField';
 import { normalizePhone } from '@/lib/phone';
 import { uploadDataUrlPhotos } from '@/lib/upload-photo';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
+import { AIRBNB_SIN_CIFRAS } from '@/lib/analytics-metrics';
 import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { checkNewStayPrices } from '@/lib/price-floor-client';
 
@@ -4334,8 +4335,9 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
               taxesRetained = otaSplit.taxesRetained || 0;
             } else {
               const totalEstimate = r.price_estimate || 0;
-              taxesRetained = ['Airbnb', 'Booking.com'].includes(channel) ? Math.max(0, totalEstimate - netRevenue - commission) : 0;
+              taxesRetained = ['Airbnb', 'Booking.com'].includes(channel) ? Math.max(0, Math.round((totalEstimate - netRevenue - commission) * 100) / 100) : 0;
             }
+            if (channel === 'Airbnb' && !r.expected_payout) window.alert(AIRBNB_SIN_CIFRAS);
 
             const baseDesc = `${r.guest_name || 'Huésped'} (ID: ${r.id}) - Hab ${r.room} - Cobro Check-in Automático (${channel}) (Operado por: ${operatorName})`;
             let netRecordId = null;
@@ -4957,8 +4959,9 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
             taxesRetained = otaSplit.taxesRetained || 0;
           } else {
             const totalEstimate = selectedReserva.price_estimate || 0;
-            taxesRetained = ['Airbnb', 'Booking.com'].includes(channel) ? Math.max(0, totalEstimate - netRevenue - commission) : 0;
+            taxesRetained = ['Airbnb', 'Booking.com'].includes(channel) ? Math.max(0, Math.round((totalEstimate - netRevenue - commission) * 100) / 100) : 0;
           }
+          if (channel === 'Airbnb' && !selectedReserva.expected_payout) window.alert(AIRBNB_SIN_CIFRAS);
 
           const baseDesc = `${selectedReserva.guest_name || 'Huésped'} (ID: ${selectedReserva.id}) - Hab ${selectedReserva.room} - Cobro Check-in Automático (${channel}) (Operado por: ${operatorName})`;
 
