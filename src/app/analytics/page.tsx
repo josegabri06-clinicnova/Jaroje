@@ -1130,7 +1130,7 @@ export default function AnalyticsPage() {
                     MX${Math.round(egresosJarojePeriodo).toLocaleString('es-MX')}
                   </p>
                 )}
-                <p className="text-[10px] text-zinc-400 font-bold mt-2">Gastos operativos (excluye retiros personales y traspasos)</p>
+                <p className="text-[10px] text-zinc-400 font-bold mt-2">Gastos operativos (excluye retiros personales, traspasos y apuntes de comisiones)</p>
               </div>
             </div>
 
