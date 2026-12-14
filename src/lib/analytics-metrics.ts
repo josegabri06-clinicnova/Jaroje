@@ -61,6 +61,29 @@ export function periodBounds(stays: AnalyticsStay[], start: string, end: string)
   return { start: start || dateOfDay(first), end: end || dateOfDay(last) };
 }
 
+/** Aviso del check-in cuando una reserva de Airbnb no trae sus cifras y hay que estimarlas */
+export const AIRBNB_SIN_CIFRAS = '⚠️ Esta reserva de Airbnb no trae las cifras de Beds24. La comisión y los impuestos se han estimado: revísalos en Finanzas.';
+
+/** Lo que Airbnb dice que depositará ("Expected Payout Amount"), solo si viene en pesos; 0 si no está */
+function airbnbPayout(rateDescription: unknown): number {
+  const match = /Expected Payout Amount\s+([\d,]+(?:\.\d+)?)\s*MXN/i.exec(String(rateDescription || ''));
+  return match ? Number(match[1].replace(/,/g, '')) : 0;
+}
+
+/**
+ * Con qué cifras paga Airbnb una reserva: lo que deposita ("Expected Payout Amount") y su comisión ("Host Fee").
+ * El resto hasta el total son los impuestos que retiene. null si faltan o no cuadran con el total (por ejemplo, porque
+ * la reserva se modificó y el detalle quedó antiguo): impuestos negativos o de más de la cuarta parte.
+ */
+export function airbnbFigures(channel: unknown, price: number, commission: number, rateDescription: unknown):
+  { expected_payout: number; host_fee: number } | null {
+  if (!/airbnb/i.test(String(channel || ''))) return null;
+  const payout = airbnbPayout(rateDescription);
+  const taxes = price - commission - payout;
+  if (!(payout > 0 && commission > 0 && taxes > -0.01 && taxes <= price * 0.25)) return null;
+  return { expected_payout: payout, host_fee: commission };
+}
+
 /**
  * Impuestos que Airbnb retiene antes de pagar: lo que pagó el huésped, menos la comisión, menos lo que Airbnb dice que
  * entregará ("Expected Payout Amount", tal como llega de Beds24). Sin ese dato, o si viene en otra moneda (los precios de
@@ -68,8 +91,7 @@ export function periodBounds(stays: AnalyticsStay[], start: string, end: string)
  */
 export function airbnbRetainedTaxes(channel: unknown, price: number, commission: number, rateDescription: unknown): number {
   if (!/airbnb/i.test(String(channel || ''))) return 0;
-  const match = /Expected Payout Amount\s+([\d,]+(?:\.\d+)?)\s*MXN/i.exec(String(rateDescription || ''));
-  const payout = match ? Number(match[1].replace(/,/g, '')) : 0;
+  const payout = airbnbPayout(rateDescription);
   return payout > 0 ? Math.max(0, Math.round((price - commission - payout) * 100) / 100) : 0;
 }
 

@@ -21,6 +21,7 @@ import { GuestContactField } from '@/components/GuestContactField';
 import { normalizePhone } from '@/lib/phone';
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
+import { AIRBNB_SIN_CIFRAS } from '@/lib/analytics-metrics';
 import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { HOTEL_MAPS_URL } from '@/lib/hotel-location';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, isUsdGuest, toMXN } from '@/lib/currency';
@@ -1350,8 +1351,9 @@ function ReservasListInner() {
             taxesRetained = Number(otaSplit.taxesRetained) || 0;
           } else {
             const totalEstimate = Number(room.price_estimate || 0);
-            taxesRetained = ['Airbnb', 'Booking.com'].includes(channel) ? Math.max(0, totalEstimate - netRevenue - commission) : 0;
+            taxesRetained = ['Airbnb', 'Booking.com'].includes(channel) ? Math.max(0, Math.round((totalEstimate - netRevenue - commission) * 100) / 100) : 0;
           }
+          if (channel === 'Airbnb' && !room.expected_payout) window.alert(AIRBNB_SIN_CIFRAS);
 
           if (isNaN(netRevenue)) netRevenue = 0;
           if (isNaN(commission)) commission = 0;

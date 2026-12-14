@@ -26,6 +26,7 @@ import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, copyToClipboard, op
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
+import { AIRBNB_SIN_CIFRAS } from '@/lib/analytics-metrics';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -1687,8 +1688,9 @@ export default function CalendarPage() {
         taxesRetained = otaSplit.taxesRetained || 0;
       } else {
         const totalEstimate = selectedReserva.price_estimate || 0;
-        taxesRetained = channel === 'Airbnb' ? Math.max(0, totalEstimate - netRevenue - commission) : 0;
+        taxesRetained = channel === 'Airbnb' ? Math.max(0, Math.round((totalEstimate - netRevenue - commission) * 100) / 100) : 0;
       }
+      if (channel === 'Airbnb' && !selectedReserva.expected_payout) window.alert(AIRBNB_SIN_CIFRAS);
 
       const baseDesc = `${selectedReserva.guest_name || 'Huésped'} (ID: ${selectedReserva.id}) - Hab ${selectedReserva.room} - Cobro Check-in Automático (${channel}) (Operado por: ${operatorName})`;
 
@@ -1727,6 +1729,23 @@ export default function CalendarPage() {
 
         if (commAcc) {
           await addToAccountBalance(supabase, commAcc.id, commission);
+        }
+      }
+
+      if (taxesRetained > 0) {
+        const taxAcc = accounts.find(a => (a.name || '').toUpperCase().includes('RETENCIÓN') || (a.name || '').toUpperCase().includes('RETENCION'));
+        await supabase.from('finances').insert({
+          type: 'gasto',
+          amount: taxesRetained,
+          category: 'Impuestos',
+          description: `${selectedReserva.guest_name || 'Huésped'} (ID: ${selectedReserva.id}) - Hab ${selectedReserva.room} - Retención de Impuestos ${channel}`,
+          payment_method: 'transferencia',
+          account_id: taxAcc?.id || null,
+          date: todayStr
+        });
+
+        if (taxAcc) {
+          await addToAccountBalance(supabase, taxAcc.id, taxesRetained);
         }
       }
 
