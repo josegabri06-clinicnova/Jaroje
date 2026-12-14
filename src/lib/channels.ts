@@ -110,3 +110,9 @@ export function getCalendarFirstName(guestName?: string | null): string {
   }
   return tokens[0];
 }
+
+/**
+ * Reservas que el personal escribió a mano con "PAGADO A…/PAGADO B…" en el nombre: son directas en Beds24 aunque la app las trate como
+ * Airbnb/Booking para los cobros. En los informes y en las comisiones no cuentan como de la plataforma.
+ */
+export const isManualOtaEntry = (guestName: unknown) => /PAGADO [AB]/i.test(String(guestName || ''));

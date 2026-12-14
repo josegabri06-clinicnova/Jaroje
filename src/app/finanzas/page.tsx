@@ -21,7 +21,16 @@ import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines } from
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
 import { addToAccountBalance } from '@/lib/ota-accounts';
+import { isManualOtaEntry } from '@/lib/channels';
  
+type OtaKey = 'booking' | 'airbnb' | 'expedia';
+
+const OTA_INFO: Record<OtaKey, { name: string; invoice: string; formula: string; netFormula: string }> = {
+  booking: { name: 'Booking', invoice: 'Comisión y servicio de pagos + 16% IVA', formula: 'Comisión + 16% IVA', netFormula: 'Tarifa Base - Comisión' },
+  airbnb: { name: 'Airbnb', invoice: 'La comisión que indica Beds24', formula: 'Según Beds24', netFormula: 'Total - Comisión' },
+  expedia: { name: 'Expedia', invoice: 'Comisión + 16% IVA', formula: 'Comisión + 16% IVA', netFormula: 'Tarifa Base - Comisión' },
+};
+
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
 
@@ -271,8 +280,8 @@ export default function FinanzasPage() {
   }, [pinLocked, pinInput]);
 
   const [activeTab, setActiveTab] = useState<'libro' | 'registro'>('libro');
-  const [showExpediaModal, setShowExpediaModal] = useState(false);
-  const [selectedOta, setSelectedOta] = useState<'booking' | 'expedia'>('expedia');
+  const [showOtaModal, setShowOtaModal] = useState(false);
+  const [selectedOta, setSelectedOta] = useState<OtaKey>('expedia');
   
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [records, setRecords] = useState<FinanceRecord[]>([]);
@@ -1220,20 +1229,6 @@ export default function FinanzasPage() {
     custom: 'Rango Personalizado'
   };
 
-  const isOtaMatch = (r: any, targetOta: 'booking' | 'expedia') => {
-    const ch = String(r.channel || '').toLowerCase();
-    const g = String(r.guest_name || '').toLowerCase();
-    const s = String(r.source || r.apiSource || r.referer || r.api_source || (r.raw_data && (r.raw_data.source || r.raw_data.channel || r.raw_data.referer)) || '').toLowerCase();
-    const notes = String(r.notes || r.comments || '').toLowerCase();
-    if (targetOta === 'booking') {
-      return ch.includes('booking') || ch.includes('bdc') || g.includes('booking') || g.includes('pagado b') || s.includes('booking') || notes.includes('booking');
-    }
-    if (targetOta === 'expedia') {
-      return ch.includes('expedia') || ch.includes('exp') || g.includes('expedia') || s.includes('expedia') || notes.includes('expedia');
-    }
-    return false;
-  };
-
   const otaPeriodShort: Record<string, string> = {
     historico: 'Todo',
     futuras: 'Próximas',
@@ -1243,7 +1238,7 @@ export default function FinanzasPage() {
     custom: 'Rango'
   };
 
-  const getOtaReservationMetrics = (r: any, otaType: 'booking' | 'expedia') => {
+  const getOtaReservationMetrics = (r: any, otaType: OtaKey) => {
     const rawPrice = Number(r.price || r.price_estimate || 0);
     const rawDeposit = Number(r.deposit || r.actualPaid || r.rawDeposit || 0);
     const totalBruto = rawPrice > 0 ? rawPrice : Math.max(0, rawDeposit);
@@ -1287,6 +1282,23 @@ export default function FinanzasPage() {
       totalTaxes = Number(Math.max(0, totalBruto - roomBase).toFixed(2));
     }
 
+    // De dónde sale la cifra, para avisarlo en el detalle: la anota Beds24, la estimamos nosotros o no hay dato
+    const sourceOf = (commission: number): 'beds24' | 'estimada' | 'sin dato' => rawComm > 0 ? 'beds24' : commission > 0 ? 'estimada' : 'sin dato';
+
+    if (otaType === 'airbnb') {
+      const commission = effectiveOtaCommission('airbnb', totalBruto, rawComm, rateDesc);
+      return {
+        totalBruto: Math.max(0, totalBruto),
+        roomBase: 0,
+        totalTaxes: 0,
+        commission,
+        source: sourceOf(commission),
+        netRevenue: Math.max(0, Number((totalBruto - commission).toFixed(2))),
+        commissionPct: totalBruto > 0 ? ((commission / totalBruto) * 100).toFixed(2) : '0.00',
+        breakdown: { bookingBaseCommission: commission, cardProcessing: 0, roomBase: 0, totalTaxes: 0, totalPct: 0 }
+      };
+    }
+
     if (isBooking) {
       const commission = effectiveOtaCommission('booking', totalBruto, rawComm, rateDesc);
       const preVat = rawComm > 0 ? rawComm : Number((commission / 1.16).toFixed(2));
@@ -1303,6 +1315,7 @@ export default function FinanzasPage() {
         roomBase: Math.max(0, roomBase),
         totalTaxes: Math.max(0, totalTaxes),
         commission: Math.max(0, commission),
+        source: sourceOf(commission),
         netRevenue: Math.max(0, netRevenue),
         commissionPct,
         breakdown: {
@@ -1328,6 +1341,7 @@ export default function FinanzasPage() {
       roomBase: Math.max(0, roomBase),
       totalTaxes: Math.max(0, totalTaxes),
       commission: Math.max(0, commission),
+      source: sourceOf(commission),
       netRevenue: Math.max(0, netRevenue),
       commissionPct,
       breakdown: {
@@ -1354,15 +1368,8 @@ export default function FinanzasPage() {
     const firstDayCurrentYear = `${currentYear}-01-01`;
     const lastDayCurrentYear = `${currentYear}-12-31`;
 
-    const getOtaStats = (otaKey: 'booking' | 'expedia') => {
-      const allForOta = reservations.filter(r => {
-        const ch = (r.channel || '').toLowerCase();
-        if (otaKey === 'booking') return ch.includes('booking');
-        if (otaKey === 'expedia') return ch.includes('expedia');
-        return false;
-      });
-
-      const filtered = allForOta.filter(r => {
+    const getOtaStats = (otaKey: OtaKey) => {
+      const inView = reservations.filter(r => (r.channel || '').toLowerCase().includes(otaKey)).filter(r => {
         const inDate = r.check_in || '';
         const outDate = r.check_out || '';
         const isCancelled = r.status === 'cancelled';
@@ -1395,25 +1402,19 @@ export default function FinanzasPage() {
 
         return true;
       });
+      // Las anotadas a mano no son de la plataforma (igual que en Analytics): se cuentan aparte para avisarlo, no suman
+      const filtered = inView.filter(r => !isManualOtaEntry(r.guest_name));
 
       let totalBruto = 0;
       let totalComision = 0;
       let totalNeto = 0;
       let totalNoches = 0;
-      let totalBookingBaseCommission = 0;
-      let totalCardProcessing = 0;
-      let totalRoomBase = 0;
-      let totalTaxes = 0;
 
       const itemsWithMetrics = filtered.map(r => {
         const metrics = getOtaReservationMetrics(r, otaKey);
         totalBruto += metrics.totalBruto;
         totalComision += metrics.commission;
         totalNeto += metrics.netRevenue;
-        totalBookingBaseCommission += metrics.breakdown.bookingBaseCommission;
-        totalCardProcessing += metrics.breakdown.cardProcessing;
-        totalRoomBase += metrics.breakdown.roomBase;
-        totalTaxes += metrics.totalTaxes;
 
         let noches = 1;
         if (r.check_in && r.check_out) {
@@ -1430,34 +1431,29 @@ export default function FinanzasPage() {
         };
       });
 
-      const avgCommissionPct = otaKey === 'expedia' 
-        ? (totalRoomBase > 0 ? ((totalComision / totalRoomBase) * 100).toFixed(1) : '17.4')
-        : (totalBruto > 0 ? ((totalComision / totalBruto) * 100).toFixed(1) : '21.1');
-
       return {
-        allCount: allForOta.length,
+        manualCount: inView.length - filtered.length,
         filteredCount: filtered.length,
         totalBruto,
         totalComision,
         totalNeto,
         totalNoches,
-        totalBookingBaseCommission,
-        totalCardProcessing,
-        totalRoomBase,
-        totalTaxes,
-        avgCommissionPct,
         items: itemsWithMetrics
       };
     };
 
-    const bookingStats = getOtaStats('booking');
-    const expediaStats = getOtaStats('expedia');
-
     return {
-      booking: bookingStats,
-      expedia: expediaStats
+      booking: getOtaStats('booking'),
+      airbnb: getOtaStats('airbnb'),
+      expedia: getOtaStats('expedia')
     };
   }, [reservations, otaPeriodFilter, otaStartDate, otaEndDate, otaStatusFilter, otaSearchQuery]);
+
+  // Al cerrar se limpia la búsqueda: los cuadros suman lo que esté filtrado
+  const closeOtaModal = () => {
+    setShowOtaModal(false);
+    setOtaSearchQuery('');
+  };
 
   const exportOtaToCSV = (otaName: string, items: any[]) => {
     if (!items || items.length === 0) {
@@ -1479,6 +1475,10 @@ export default function FinanzasPage() {
           "Comisión OTA c/IVA 16% (MXN)", "% Comisión c/IVA", "Neto Hotel Real (MXN)", "Estado", "Telefono"
         ];
     
+    const isAirbnb = otaName.toLowerCase().includes('airbnb');
+    // Airbnb no separa tarifa base ni impuestos: esas dos columnas (8 y 9) no se incluyen
+    const withoutBase = <T,>(cols: T[]) => isAirbnb ? cols.filter((_, i) => i !== 8 && i !== 9) : cols;
+
     const rows = items.map(item => {
       if (isBooking) {
         return [
@@ -1520,7 +1520,7 @@ export default function FinanzasPage() {
       ];
     });
 
-    const csvContent = "\uFEFF" + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const csvContent = "\uFEFF" + [withoutBase(headers).map(h => !isAirbnb ? h : h.startsWith('Comisión OTA') ? 'Comisión Airbnb (MXN)' : h.replace(' c/IVA', '')).join(','), ...rows.map(r => withoutBase(r).join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const filename = `Comisiones_${otaName.replace(/\s+/g, '_')}_${getLocalDateString()}.csv`;
 
@@ -1716,6 +1716,11 @@ export default function FinanzasPage() {
             const groupAccounts = sortAccounts(accounts).filter(a => a.group_type === group.type);
             const total = groupAccounts.reduce((sum, curr) => sum + convertToMXN(curr.balance, curr.currency), 0);
             const IconComponent = group.icon;
+            // En Comisiones, cada plataforma tiene su cuadro con la comisión del periodo; su cuenta de Finanzas va dentro de él
+            const platformCards = group.type === 'COMISIONES'
+              ? (['booking', 'airbnb', 'expedia'] as const).map(key => ({ key, account: groupAccounts.find(a => a.name.toUpperCase().includes(key.toUpperCase())) }))
+              : [];
+            const plainAccounts = groupAccounts.filter(a => !platformCards.some(c => c.account?.id === a.id));
 
             return (
               <div key={group.type} className="bg-white border border-zinc-200/85 rounded-[32px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
@@ -1740,7 +1745,38 @@ export default function FinanzasPage() {
 
                 {/* Grid of Accounts (2 columns on mobile, 3 columns on tablet/desktop) */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3.5 gap-y-3.5">
-                  {groupAccounts.length === 0 ? (
+                  {platformCards.map(({ key, account }) => (
+                    <div
+                      key={key}
+                      onClick={() => {
+                        setSelectedOta(key);
+                        setShowOtaModal(true);
+                      }}
+                      className="bg-[#fafafa] border border-zinc-200/50 rounded-2xl p-3.5 hover:bg-white hover:border-zinc-350 hover:shadow-sm transition-all cursor-pointer group active:scale-[0.98] flex flex-col justify-between min-h-[90px]"
+                    >
+                      <span className="text-[10px] font-extrabold text-zinc-455 uppercase tracking-wide leading-tight mb-1.5 block group-hover:text-zinc-750 transition-colors">
+                        Comisión {OTA_INFO[key].name}
+                      </span>
+                      <div className="flex flex-col">
+                        <div className="flex items-baseline gap-0.5 min-w-0">
+                          <span className="text-[10px] text-rose-600 font-bold">-$</span>
+                          <span className="text-[15px] font-black text-rose-600 tracking-tight leading-none">
+                            {otaAnalytics[key].totalComision.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                          <span className="text-[8px] text-zinc-455 font-extrabold uppercase ml-0.5">MXN</span>
+                        </div>
+                        <span className="text-[9px] font-bold text-zinc-400 leading-none mt-1.5">
+                          {otaAnalytics[key].filteredCount} res. • {otaPeriodShort[otaPeriodFilter]}
+                        </span>
+                        {account && (
+                          <span className="text-[9px] font-bold text-zinc-400/90 leading-none mt-1.5 pt-1 border-t border-dashed border-zinc-250">
+                            Saldo cuenta ${Math.round(account.balance).toLocaleString('es-MX')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  {groupAccounts.length === 0 && platformCards.length === 0 ? (
                     <div 
                       onClick={() => {
                         setAccGroupType(group.type);
@@ -1755,7 +1791,7 @@ export default function FinanzasPage() {
                       <span className="text-[8px] text-zinc-400 mt-1 font-bold">Crea tu primera cuenta en {group.title}</span>
                     </div>
                   ) : (
-                    groupAccounts.map(acc => (
+                    plainAccounts.map(acc => (
                       <div 
                         key={acc.id} 
                         onClick={() => {
@@ -1785,83 +1821,8 @@ export default function FinanzasPage() {
                     ))
                   )}
 
-                  {/* Card Integrada: LIQUIDACIÓN EXPEDIA (Comisiones + 16% IVA) */}
-                  {group.type === 'COMISIONES' && (
-                    <div 
-                      onClick={() => setShowExpediaModal(true)}
-                      className="bg-gradient-to-br from-amber-50/80 to-white border border-amber-250 hover:border-amber-400 rounded-2xl p-3.5 hover:shadow-sm transition-all cursor-pointer group active:scale-[0.98] flex flex-col justify-between min-h-[90px] relative overflow-hidden"
-                    >
-                      <div className="flex items-center justify-between gap-1 mb-1.5">
-                        <span className="text-[10px] font-extrabold text-amber-900 uppercase tracking-wide truncate group-hover:text-amber-950 transition-colors">
-                          Comisión Expedia
-                        </span>
-                        <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 uppercase shrink-0">
-                          {otaPeriodShort[otaPeriodFilter] || 'Mes'}
-                        </span>
-                      </div>
-                      <div className="flex flex-col">
-                        <div className="flex items-baseline gap-0.5 min-w-0">
-                          <span className="text-[10px] text-rose-600 font-bold">-$</span>
-                          <span className="text-[15px] font-black text-rose-600 tracking-tight leading-none">
-                            {(otaAnalytics.expedia.totalComision || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                          <span className="text-[8px] text-zinc-455 font-extrabold uppercase ml-0.5">MXN</span>
-                        </div>
-                        <span className="text-[8.5px] font-bold text-amber-700/80 leading-none mt-1.5 flex items-center gap-1">
-                          <span>{otaAnalytics.expedia.filteredCount} res. • c/IVA</span>
-                          <span>•</span>
-                          <span className="underline decoration-amber-300">Ver →</span>
-                        </span>
-                      </div>
-                    </div>
-                  )}
                 </div>
 
-                {/* Banner Simplificado de Liquidación Expedia dentro de Comisiones */}
-                {group.type === 'COMISIONES' && (
-                  <div className="mt-3.5 p-3 sm:p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-amber-400/20 text-amber-900 flex items-center justify-center font-black shrink-0 text-xs">
-                        %
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-extrabold text-zinc-900 text-xs truncate">
-                          Liquidación Expedia • {otaPeriodLabels[otaPeriodFilter] || 'Este Mes'}
-                        </p>
-                        <p className="text-[10px] text-zinc-500 font-medium truncate">
-                          Comisión + 16% IVA • Factura: -${(otaAnalytics.expedia.totalComision || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN ({otaAnalytics.expedia.filteredCount} res.)
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
-                      <div className="flex bg-white/80 border border-amber-200/90 p-0.5 rounded-lg gap-0.5">
-                        {[
-                          { id: 'mes_actual', label: 'Este Mes' },
-                          { id: 'mes_anterior', label: 'Mes Ant.' },
-                          { id: 'historico', label: 'Todo' },
-                        ].map(p => (
-                          <button
-                            key={p.id}
-                            onClick={() => setOtaPeriodFilter(p.id as any)}
-                            className={`px-2 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
-                              otaPeriodFilter === p.id
-                                ? 'bg-amber-900 text-white shadow-xs'
-                                : 'text-amber-900/70 hover:text-amber-950'
-                            }`}
-                          >
-                            {p.label}
-                          </button>
-                        ))}
-                      </div>
-                      <button
-                        onClick={() => setShowExpediaModal(true)}
-                        className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-xl text-[11px] shadow-sm transition-all shrink-0 cursor-pointer"
-                      >
-                        Ver Desglose
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             );
           })}
@@ -2078,8 +2039,8 @@ export default function FinanzasPage() {
         </div>
       ) : null}
 
-      {/* MODAL SIMPLIFICADO DE LIQUIDACIÓN EXPEDIA */}
-      {showExpediaModal && (
+      {/* DETALLE DE COMISIONES DE UNA PLATAFORMA */}
+      {showOtaModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-900/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-200">
           <div className="bg-white w-full max-w-4xl rounded-[28px] shadow-2xl border border-zinc-100 flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-200">
             {/* Header */}
@@ -2090,15 +2051,15 @@ export default function FinanzasPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-zinc-900 leading-tight">
-                    Liquidación de Comisiones Expedia
+                    Liquidación de Comisiones {OTA_INFO[selectedOta].name}
                   </h3>
                   <p className="text-[11px] text-zinc-500 font-medium">
-                    Expedia Partner Central • Comisión + 16% IVA • {otaPeriodLabels[otaPeriodFilter] || 'Este Mes'}
+                    {OTA_INFO[selectedOta].invoice} • {otaPeriodLabels[otaPeriodFilter] || 'Este Mes'}
                   </p>
                 </div>
               </div>
               <button 
-                onClick={() => setShowExpediaModal(false)}
+                onClick={() => closeOtaModal()}
                 className="w-8 h-8 rounded-full bg-zinc-200/70 hover:bg-zinc-200 text-zinc-600 flex items-center justify-center cursor-pointer transition-colors"
               >
                 <X size={16} />
@@ -2108,8 +2069,12 @@ export default function FinanzasPage() {
             {/* Content */}
             <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
               {(() => {
-                const currentOtaData = otaAnalytics.expedia;
-                const otaTitle = 'Expedia';
+                const currentOtaData = otaAnalytics[selectedOta];
+                const info = OTA_INFO[selectedOta];
+                const otaTitle = info.name;
+                const isAirbnb = selectedOta === 'airbnb';
+                const estimated = currentOtaData.items.filter(r => r.metrics.source === 'estimada').length;
+                const missing = currentOtaData.items.filter(r => r.metrics.source === 'sin dato').length;
                 const fmtOtaMoney = (val: number) => (Number(val) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
                 return (
@@ -2117,12 +2082,12 @@ export default function FinanzasPage() {
                     {/* KPIs */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                       <div className="bg-amber-50/40 border border-amber-200/70 rounded-2xl p-3.5 space-y-0.5">
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-700">Comisión por Liquidar</span>
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-700">{selectedOta === 'expedia' ? 'Comisión por Liquidar' : 'Comisión del periodo'}</span>
                         <p className="text-xl sm:text-2xl font-black text-rose-600 tracking-tight">
                           -${fmtOtaMoney(currentOtaData.totalComision)}
                           <span className="text-[10px] text-rose-400 ml-1 font-bold">MXN</span>
                         </p>
-                        <p className="text-[10px] text-zinc-500 font-medium">Comisión + 16% IVA (Factura Expedia)</p>
+                        <p className="text-[10px] text-zinc-500 font-medium">{info.formula}</p>
                       </div>
 
                       <div className="bg-zinc-50 border border-zinc-200/80 rounded-2xl p-3.5 space-y-0.5">
@@ -2131,7 +2096,7 @@ export default function FinanzasPage() {
                           ${fmtOtaMoney(currentOtaData.totalBruto)}
                           <span className="text-[10px] text-zinc-400 ml-1 font-bold">MXN</span>
                         </p>
-                        <p className="text-[10px] text-zinc-500 font-medium">{currentOtaData.filteredCount} reservas • {currentOtaData.totalNoches} noches</p>
+                        <p className="text-[10px] text-zinc-500 font-medium">{currentOtaData.filteredCount} {currentOtaData.filteredCount === 1 ? 'reserva' : 'reservas'} • {currentOtaData.totalNoches} {currentOtaData.totalNoches === 1 ? 'noche' : 'noches'}</p>
                       </div>
 
                       <div className="bg-emerald-50/40 border border-emerald-200/70 rounded-2xl p-3.5 space-y-0.5 col-span-2 sm:col-span-1">
@@ -2140,9 +2105,17 @@ export default function FinanzasPage() {
                           +${fmtOtaMoney(currentOtaData.totalNeto)}
                           <span className="text-[10px] text-emerald-500 ml-1 font-bold">MXN</span>
                         </p>
-                        <p className="text-[10px] text-zinc-500 font-medium">Tarifa Base - Comisión</p>
+                        <p className="text-[10px] text-zinc-500 font-medium">{info.netFormula}</p>
                       </div>
                     </div>
+
+                    {(estimated > 0 || missing > 0 || currentOtaData.manualCount > 0) && (
+                      <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        {estimated > 0 && `${estimated} sin comisión en Beds24: se estima. `}
+                        {missing > 0 && `${missing} sin comisión en Beds24: no suman. `}
+                        {currentOtaData.manualCount > 0 && `${currentOtaData.manualCount} anotada(s) a mano como PAGADO A/B: no se incluyen, igual que en Analytics.`}
+                      </p>
+                    )}
 
                     {/* Filtros y CSV */}
                     <div className="bg-zinc-50/80 border border-zinc-200/80 rounded-2xl p-3 space-y-2.5">
@@ -2194,7 +2167,7 @@ export default function FinanzasPage() {
                     <div className="space-y-2">
                       <div className="flex items-center justify-between px-1">
                         <span className="text-[11px] font-extrabold text-zinc-700 uppercase tracking-wider">
-                          Reservas Expedia ({currentOtaData.filteredCount})
+                          Reservas {otaTitle} ({currentOtaData.filteredCount})
                         </span>
                         <span className="text-[11px] font-extrabold text-rose-600">
                           Total Comisiones: -${fmtOtaMoney(currentOtaData.totalComision)} MXN
@@ -2220,7 +2193,7 @@ export default function FinanzasPage() {
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="font-bold text-zinc-900 truncate">
-                                      {r.guest_name || 'Huésped Expedia'}
+                                      {r.guest_name || 'Huésped'}
                                     </span>
                                     <span className="text-[10px] font-mono text-zinc-400">
                                       #{r.beds24_book_id || r.id}
@@ -2230,19 +2203,26 @@ export default function FinanzasPage() {
                                     </span>
                                   </div>
                                   <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
-                                    {inDateStr} → {outDateStr} ({r.nights || 1} {r.nights === 1 ? 'noche' : 'noches'})
+                                    {inDateStr} → {outDateStr} ({r.noches} {r.noches === 1 ? 'noche' : 'noches'})
                                   </p>
+                                  {selectedOta === 'booking' && (
+                                    <p className="text-[10px] text-zinc-400 font-medium mt-0.5">
+                                      Sin IVA: comisión ${fmtOtaMoney(r.metrics.breakdown.bookingBaseCommission)} + pagos ${fmtOtaMoney(r.metrics.breakdown.cardProcessing)}
+                                    </p>
+                                  )}
                                 </div>
 
                                 <div className="flex items-center gap-3 self-end sm:self-center shrink-0">
                                   <div className="text-right">
-                                    <p className="text-[10px] text-zinc-400 font-bold uppercase">Tarifa Base</p>
+                                    <p className="text-[10px] text-zinc-400 font-bold uppercase">{isAirbnb ? 'Total' : 'Tarifa Base'}</p>
                                     <p className="font-bold text-zinc-800">
-                                      ${fmtOtaMoney(r.metrics.breakdown?.roomBase ?? (r.total_payout || 0))}
+                                      ${fmtOtaMoney(isAirbnb ? r.metrics.totalBruto : r.metrics.roomBase)}
                                     </p>
                                   </div>
                                   <div className="text-right bg-rose-50/80 border border-rose-100 px-2.5 py-1 rounded-lg">
-                                    <p className="text-[9px] text-rose-700 font-extrabold uppercase">Comisión c/IVA</p>
+                                    <p className="text-[9px] text-rose-700 font-extrabold uppercase">
+                                      {r.metrics.source === 'estimada' ? 'Estimada' : r.metrics.source === 'sin dato' ? 'Sin dato' : isAirbnb ? 'Comisión' : 'Comisión c/IVA'}
+                                    </p>
                                     <p className="font-black text-rose-600">
                                       -${fmtOtaMoney(r.metrics.commission)}
                                     </p>
@@ -2260,9 +2240,24 @@ export default function FinanzasPage() {
             </div>
 
             {/* Footer */}
-            <div className="p-3.5 sm:p-4 border-t border-zinc-100 bg-zinc-50 flex justify-end shrink-0">
+            <div className="p-3.5 sm:p-4 border-t border-zinc-100 bg-zinc-50 flex justify-end gap-2 shrink-0">
+              {(() => {
+                const account = accounts.find(a => a.group_type === 'COMISIONES' && a.name.toUpperCase().includes(selectedOta.toUpperCase()));
+                return account && (
+                  <button
+                    onClick={() => {
+                      closeOtaModal();
+                      setFilterAccountId(account.id);
+                      setActiveTab('registro');
+                    }}
+                    className="mr-auto px-3 py-2 bg-white hover:bg-zinc-100 text-zinc-800 font-bold text-xs rounded-xl border border-zinc-200 transition-all cursor-pointer"
+                  >
+                    Ver movimientos de la cuenta
+                  </button>
+                );
+              })()}
               <button
-                onClick={() => setShowExpediaModal(false)}
+                onClick={() => closeOtaModal()}
                 className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-extrabold text-xs rounded-xl transition-all cursor-pointer"
               >
                 Cerrar

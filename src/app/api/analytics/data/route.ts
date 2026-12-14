@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { airbnbRetainedTaxes, effectiveOtaCommission } from '@/lib/analytics-metrics';
-import { normalizeChannel } from '@/lib/channels';
+import { normalizeChannel, isManualOtaEntry } from '@/lib/channels';
 import { getUnitName, cleanGuestEmail } from '@/lib/beds24';
 import { isTestGuest } from '@/lib/cancellation-policy';
 import { isTestFinance } from '@/lib/finance-ids';
@@ -70,9 +70,7 @@ export async function GET(req: Request) {
       const rawCommission = Number(b.commission || beds24Info?.commission || 0);
       // Las que el personal metió a mano con "PAGADO A…/PAGADO B…" en el nombre son reservas directas en Beds24; la app las trata como
       // Airbnb/Booking solo para los cobros. Aquí se muestra el canal real de Beds24 para que las noches por canal coincidan con sus informes.
-      const guestNameUpper = String(b.guest_name || '').toUpperCase();
-      const isManualOtaEntry = guestNameUpper.includes('PAGADO A') || guestNameUpper.includes('PAGADO B');
-      const channel = isManualOtaEntry ? 'Directo' : normalizeChannel(b.channel);
+      const channel = isManualOtaEntry(b.guest_name) ? 'Directo' : normalizeChannel(b.channel);
       const price = Number(b.price || b.price_estimate || 0);
       const rateDesc = beds24Info?.rateDescription || b.rate_description || '';
       const commissionVal = effectiveOtaCommission(channel, price, rawCommission, rateDesc);

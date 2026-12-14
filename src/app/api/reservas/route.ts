@@ -484,12 +484,12 @@ export async function GET(req: Request) {
       return NextResponse.json({ success: true, data: combined.filter((b: any) => wanted.has(String(b.id))) });
     }
 
-    // Finanzas solo usa Booking y Expedia (sus comisiones) y las reservas de prueba (para no contarlas). Mandarle las ~2.000 con sus
+    // Finanzas solo usa Booking, Airbnb y Expedia (sus comisiones) y las reservas de prueba (para no contarlas). Mandarle las ~2.000 con sus
     // facturas acercaba la respuesta al tamaño máximo que admite el servidor. Se filtra al final para que los grupos se calculen igual.
     if (financeView) {
       const data = combined.flatMap((b) => {
         if (isTestGuest(b.guest_name)) return [{ id: b.id, guest_name: b.guest_name }]; // solo hace falta saber cuáles son
-        return /booking|expedia/i.test(String(b.channel || '')) ? [b] : [];
+        return /booking|airbnb|expedia/i.test(String(b.channel || '')) ? [b] : [];
       });
       return NextResponse.json({ success: true, data });
     }
