@@ -370,7 +370,7 @@ export default function FinanzasPage() {
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
         // Por páginas: una sola consulta devuelve como máximo 1.000 filas y dejaba fuera los movimientos más antiguos
         fetchAllRows((from, to) => supabase.from('finances').select('*, accounts(name)').order('date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to)),
-        fetch('/api/reservas?includeCancelled=true&t=' + Date.now()).then(r => r.json()).catch(err => {
+        fetch('/api/reservas?vista=finanzas&t=' + Date.now()).then(r => r.json()).catch(err => {
           console.error("Error fetching /api/reservas in Finanzas:", err);
           return null;
         })

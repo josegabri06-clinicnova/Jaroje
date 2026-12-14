@@ -7,6 +7,8 @@ import { withPhoneChangeResend } from '@/lib/resend-last-template';
 import { isBelowFloorError } from '@/lib/price-floors';
 import { CHANNEL_COLLECT_OTAS, keepsOtaPrice, normalizeChannel, WALK_IN_CHANNEL } from '@/lib/channels';
 import { getSessionFromRequest } from '@/lib/session';
+import { fetchAllRows } from '@/lib/fetch-all-rows';
+import { isTestGuest } from '@/lib/cancellation-policy';
 import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment, cleanGuestEmail } from '@/lib/beds24';
 import { parseGroupDeposit, registerGroupDeposit } from '@/lib/group-deposit';
 import { beds24FetchTracked } from '@/lib/beds24-credits';
@@ -107,7 +109,9 @@ async function refreshExpediaFromBeds24(ids: string[]): Promise<void> {
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    const includeCancelled = searchParams.get('includeCancelled') === 'true';
+    // ?vista=finanzas: con canceladas, pero devuelve solo lo que Finanzas usa (ver el final)
+    const financeView = searchParams.get('vista') === 'finanzas';
+    const includeCancelled = financeView || searchParams.get('includeCancelled') === 'true';
     const bypassCache = searchParams.get('bypassCache') === 'true';
     // ?ids=...&live=true (check-in): antes de calcular, se refrescan desde Beds24 las reservas de Expedia pedidas (máx. 5)
     if (searchParams.get('ids') && searchParams.get('live') === 'true') {
@@ -129,23 +133,27 @@ export async function GET(req: Request) {
     // Sin el parámetro no cambia nada: 48 h en Beds24 y 24 h en las habitaciones locales.
     const completedDays = Math.min(30, Math.max(0, Math.floor(Number(searchParams.get('completedDays')) || 0)));
 
-    let query = supabase.from('beds24_reservations').select('*');
-    if (!includeCancelled) {
-      const formatter = new Intl.DateTimeFormat('fr-CA', {
-        timeZone: 'America/Mexico_City',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      });
-      const fortyEightHoursAgoStr = formatter.format(new Date(Date.now() - (completedDays ? completedDays * 24 : 48) * 60 * 60 * 1000));
-      const oneMonthAgoIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      // Traer las no canceladas operativas (checkout en últimas 48h, o en los días pedidos, o futuro)
-      // y las canceladas del último mes (hasta 30 días)
-      query = query.or(`and(status.neq.cancelled,check_out.gte.${fortyEightHoursAgoStr}),and(status.eq.cancelled,updated_at.gte.${oneMonthAgoIso})`);
-    }
-    // Excluir las categorías virtuales locales (500-507: 685542, 601-607: 685543) para evitar duplicados, ya que se asignan localmente
-    query = query.neq('room_id', '685542').neq('room_id', '685543');
-    const { data: dbB24Reservations, error: dbB24Error } = await query;
+    // Se construye de nuevo en cada página
+    const beds24Query = () => {
+      let query = supabase.from('beds24_reservations').select('*');
+      if (!includeCancelled) {
+        const formatter = new Intl.DateTimeFormat('fr-CA', {
+          timeZone: 'America/Mexico_City',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        });
+        const fortyEightHoursAgoStr = formatter.format(new Date(Date.now() - (completedDays ? completedDays * 24 : 48) * 60 * 60 * 1000));
+        const oneMonthAgoIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+        // Traer las no canceladas operativas (checkout en últimas 48h, o en los días pedidos, o futuro)
+        // y las canceladas del último mes (hasta 30 días)
+        query = query.or(`and(status.neq.cancelled,check_out.gte.${fortyEightHoursAgoStr}),and(status.eq.cancelled,updated_at.gte.${oneMonthAgoIso})`);
+      }
+      // Excluir las categorías virtuales locales (500-507: 685542, 601-607: 685543) para evitar duplicados, ya que se asignan localmente
+      return query.neq('room_id', '685542').neq('room_id', '685543').order('id', { ascending: true });
+    };
+    // Por páginas: una sola consulta devuelve como máximo 1.000 filas y, sin filtro de fechas, faltaban cientos de reservas
+    const { data: dbB24Reservations, error: dbB24Error } = await fetchAllRows((from, to) => beds24Query().range(from, to));
     if (dbB24Error) {
       console.error("[Reservas GET] Error al leer beds24_reservations de Supabase:", dbB24Error);
     }
@@ -474,6 +482,16 @@ export async function GET(req: Request) {
     if (idsParam) {
       const wanted = new Set(idsParam.split(',').map(x => x.trim()).filter(Boolean).slice(0, 20));
       return NextResponse.json({ success: true, data: combined.filter((b: any) => wanted.has(String(b.id))) });
+    }
+
+    // Finanzas solo usa Booking y Expedia (sus comisiones) y las reservas de prueba (para no contarlas). Mandarle las ~2.000 con sus
+    // facturas acercaba la respuesta al tamaño máximo que admite el servidor. Se filtra al final para que los grupos se calculen igual.
+    if (financeView) {
+      const data = combined.flatMap((b) => {
+        if (isTestGuest(b.guest_name)) return [{ id: b.id, guest_name: b.guest_name }]; // solo hace falta saber cuáles son
+        return /booking|expedia/i.test(String(b.channel || '')) ? [b] : [];
+      });
+      return NextResponse.json({ success: true, data });
     }
 
     return NextResponse.json({ success: true, data: combined });
