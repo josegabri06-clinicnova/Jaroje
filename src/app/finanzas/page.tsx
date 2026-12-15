@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import EmployeeModal from '@/components/EmployeeModal';
+import TaxSummary from '@/components/TaxSummary';
 import { Employee, validatePinAsync, getActiveEmployee } from '@/lib/auth';
 import { computeOtaSplit } from '@/lib/beds24-pure';
 import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines } from '@/lib/analytics-metrics';
@@ -279,7 +280,7 @@ export default function FinanzasPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [pinLocked, pinInput]);
 
-  const [activeTab, setActiveTab] = useState<'libro' | 'registro'>('libro');
+  const [activeTab, setActiveTab] = useState<'libro' | 'registro' | 'impuestos'>('libro');
   const [showOtaModal, setShowOtaModal] = useState(false);
   const [selectedOta, setSelectedOta] = useState<OtaKey>('expedia');
   
@@ -1685,9 +1686,15 @@ export default function FinanzasPage() {
         >
           Registro
         </button>
+        <button 
+          onClick={() => setActiveTab('impuestos')}
+          className={`flex-1 py-2.5 text-[13.5px] font-bold rounded-xl transition-all ${activeTab === 'impuestos' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'}`}
+        >
+          Impuestos
+        </button>
       </div>
 
-      {isLoading ? (
+      {activeTab === 'impuestos' ? <TaxSummary /> : isLoading ? (
         <div className="p-12 text-center"><div className="w-6 h-6 border-2 border-zinc-200 border-t-zinc-900 rounded-full animate-spin mx-auto" /></div>
       ) : activeTab === 'libro' ? (
         // VISTA LIBRO CONTABLE (Modern SaaS)
