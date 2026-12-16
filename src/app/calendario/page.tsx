@@ -257,6 +257,13 @@ const getUnitDisplay = (roomStr: string) => {
 
 const LEGEND_CHANNELS: ChannelKey[] = ['booking', 'airbnb', 'expedia', 'directo', 'walkin'];
 
+/** Con check-in hecho pero sin bienvenida por WhatsApp: raya naranja con «!» (el signo la distingue en Expedia) */
+function NoWelcomeLine() {
+  return (
+    <span className="absolute inset-y-0 left-0 w-[9px] bg-[#FF8A00] border-r border-white flex items-center justify-center text-[10px] font-black leading-none text-white">!</span>
+  );
+}
+
 /** Línea vertical del día de hoy (atraviesa la columna de arriba abajo) */
 function TodayLine() {
   return <span aria-hidden className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] bg-rose-400/70 z-[2]" />;
@@ -455,14 +462,17 @@ export default function CalendarPage() {
     window.dispatchEvent(new Event('refresh-start'));
     setIsLoading(true);
     try {
-      const [r, chk, acc, psRes] = await Promise.all([
+      const [r, chk, acc, psRes, welcome] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()),
         // La base entrega como mucho 1000 filas: las más recientes primero para que no falte ningún check-in actual
         supabase.from('checkins').select('reservation_id,status,document_url').order('created_at', { ascending: false }),
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
-        supabase.from('settings').select('value').eq('key', 'pricing_unit_settings').maybeSingle()
+        supabase.from('settings').select('value').eq('key', 'pricing_unit_settings').maybeSingle(),
+        // Si falla, el calendario se muestra igual, solo que sin rayas naranjas
+        fetch('/api/reservas/bienvenida', { cache: 'no-store' }).then(res => res.json()).catch(() => null)
       ]);
       const json = await r.json();
+      const withoutWelcome = new Set<string>(welcome?.success ? welcome.pendientes : []);
 
       let checkinMap: Record<string, any> = {};
       if (chk.data) {
@@ -492,6 +502,7 @@ export default function CalendarPage() {
             room: res.room_name || res.room || 'Sin asignar',
             checked_in: isChIn,
             checked_out: isChOut,
+            welcome_missing: isChIn && withoutWelcome.has(resIdStr),
             dni_image: checkinMap[resIdStr]?.document_url,
             deposit: depositVal,
             balance: balanceVal
@@ -1628,7 +1639,15 @@ export default function CalendarPage() {
       })
     }).catch(err => console.error("Error al enviar WhatsApp bienvenida_checkin:", err));
 
-    setReservas(prev => prev.map(r => r.id === selectedReserva.id ? { ...r, checked_in: true, dni_image: finalDniUrl || undefined } : r));
+    const checkedInId = selectedReserva.id;
+    setReservas(prev => prev.map(r => r.id === checkedInId ? { ...r, checked_in: true, welcome_missing: true, dni_image: finalDniUrl || undefined } : r));
+    // La confirmación de entrega tarda unos segundos: se vuelve a preguntar y la raya pasa a violeta
+    setTimeout(async () => {
+      const welcome = await fetch('/api/reservas/bienvenida', { cache: 'no-store' }).then(res => res.json()).catch(() => null);
+      if (!welcome?.success) return;
+      const pending = new Set<string>(welcome.pendientes);
+      setReservas(prev => prev.map(r => r.checked_in ? { ...r, welcome_missing: pending.has(String(r.id).toLowerCase().trim()) } : r));
+    }, 20_000);
 
     if (emp) {
       await fetch('/api/employee-logs', {
@@ -2500,25 +2519,27 @@ export default function CalendarPage() {
                       const done = booking.checked_out || booking.is_checked_out;
                       const inside = booking.checked_in || done;
                       const violetLine = inside && (isArrival || i === 0);
+                      const noWelcome = violetLine && !done && booking.welcome_missing;
                       return (
                         <div
                           key={ds}
                           onClick={() => { router.push(`/reservas?id=${booking.id}`); }}
-                          title={`${booking.guest_name || ''} · ${booking.check_in} → ${booking.check_out}`}
+                          title={`${booking.guest_name || ''} · ${booking.check_in} → ${booking.check_out}${noWelcome ? ' · Sin bienvenida por WhatsApp' : ''}`}
                           className={`relative h-9 py-1 cursor-pointer ${isArrival ? 'pl-0.5' : ''} ${isLastNight ? 'pr-0.5 border-r border-zinc-100 last:border-r-0' : ''}`}
                         >
                           {todayCol && <TodayLine />}
                           <div className={`relative h-full w-full overflow-hidden ${style.solid} ${isArrival ? 'rounded-l-md' : ''} ${isLastNight ? 'rounded-r-md' : ''} ${done ? 'opacity-45' : ''}`}>
                             {isArrival && !inside && <span className="absolute inset-y-0 left-0 w-[5px] bg-black/50" />}
                             {/* El filo blanco separa el violeta de las barras moradas (Walk-in) */}
-                            {violetLine && <span className="absolute inset-y-0 left-0 w-[6px] bg-[#8B00FF] border-r border-white" />}
+                            {violetLine && !noWelcome && <span className="absolute inset-y-0 left-0 w-[6px] bg-[#8B00FF] border-r border-white" />}
+                            {noWelcome && <NoWelcomeLine />}
                             {isLastNight && <span className="absolute inset-y-0 right-0 w-[35%] bg-white/45" />}
                           </div>
                           {showName && firstName && (
                             <span
                               style={{
-                                left: isArrival || violetLine ? '10px' : '5px',
-                                width: `calc(${span * 100}% - ${isArrival || violetLine ? 13 : 8}px)`,
+                                left: noWelcome ? '12px' : isArrival || violetLine ? '10px' : '5px',
+                                width: `calc(${span * 100}% - ${noWelcome ? 15 : isArrival || violetLine ? 13 : 8}px)`,
                               }}
                               className={`pointer-events-none absolute inset-y-1 z-[4] flex items-center text-[10px] font-bold text-white${done ? ' opacity-70' : ''}`}
                             >
@@ -2569,6 +2590,10 @@ export default function CalendarPage() {
         <div className="flex items-center gap-1.5">
           <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 left-0 w-[6px] bg-[#8B00FF] border-r border-white" /></span>
           <span className="text-[11px] font-semibold text-zinc-500">Con check-in</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><NoWelcomeLine /></span>
+          <span className="text-[11px] font-semibold text-zinc-500">Check-in sin bienvenida WhatsApp</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="relative w-4 h-3 rounded-sm overflow-hidden bg-booking"><span className="absolute inset-y-0 right-0 w-1/2 bg-white/45" /></span>
