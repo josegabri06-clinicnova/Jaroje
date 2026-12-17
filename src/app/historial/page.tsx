@@ -293,7 +293,7 @@ const AUDIT_ALLOWED_ACTIONS = new Set([
   'movimiento_financiero', 'payment_received', 'abono_registrado',
   'abono_grupal_registrado', 'payment_reconciled', 'traspaso_fondos',
   'cierre_caja', 'apertura_caja', 'gasto_registrado', 'ingreso_registrado',
-  'nomina_registrada', 'renombrar_cuenta',
+  'nomina_registrada', 'renombrar_cuenta', 'deposito_confirmado',
 ]);
 const AUDIT_FINANCE_MODULES = new Set(['finanzas', 'caja', 'pagos']);
 
@@ -777,6 +777,7 @@ export default function HistorialPage() {
         'ingreso_registrado': 'Ingreso Registrado 📥',
         'nomina_registrada': 'Nómina Registrada 💼',
         'renombrar_cuenta': 'Cuenta Renombrada ✏️',
+        'deposito_confirmado': 'Depósito Confirmado 🏦',
       };
 
       // Para change_room_status, detectar si es programación forzada o limpieza terminada
