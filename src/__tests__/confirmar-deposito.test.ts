@@ -82,7 +82,7 @@ describe('depósitos por confirmar', () => {
   });
 });
 
-// Lo que la pantalla de Finanzas manda al confirmar: tiene que pasar la pasarela real (no solo mi prueba local).
+// Lo que la pantalla de Finanzas manda al confirmar:  tiene que pasar la pasarela real (no solo mi prueba local).
 describe('confirmar depósito: peticiones que acepta la pasarela', () => {
   const call = (method: string, search: string, bodyText: string | null, accept: string | null = null, role = 'admin') =>
     evaluateDbRequest({ role, method, segments: ['rest', 'v1', 'finances'], search: new URLSearchParams(search), accept, prefer: null, bodyText });
