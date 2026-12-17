@@ -22,6 +22,7 @@ import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines } from
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
 import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
+import { needsReconciliation, isReconciled, reconciledEstimate, reconciliation, looksLikeTypo } from '@/lib/card-reconciliation';
 import { isManualOtaEntry } from '@/lib/channels';
  
 type OtaKey = 'booking' | 'airbnb' | 'expedia';
@@ -67,6 +68,7 @@ const cleanDescription = (desc: string, accName?: string, paymentMethod?: string
     .replace(/\[Reserva B24:\s*\d+\]/gi, '')
     .replace(/\[Pending Sync:\s*B24\]/gi, '')
     .replace(/\[Synced:\s*B24\]/gi, '')
+    .replace(/\[Conciliado:[^\]]*\]/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
   cleaned = cleaned.replace(/[-|:\s]+$/, '').trim();
@@ -348,6 +350,10 @@ export default function FinanzasPage() {
   const [syncingRecordId, setSyncingRecordId] = useState<string | null>(null);
   const [showEmployeeModal, setShowEmployeeModal] = useState(false);
   const [recordToSync, setRecordToSync] = useState<FinanceRecord | null>(null);
+  // Conciliar: el movimiento abierto y el importe que escribe el gerente
+  const [reconcileRecord, setReconcileRecord] = useState<FinanceRecord | null>(null);
+  const [reconcileAmount, setReconcileAmount] = useState('');
+  const [reconciling, setReconciling] = useState(false);
   
   // Filter State
   const [filterType, setFilterType] = useState<'todo' | 'mes' | 'semana' | 'hoy'>('mes');
@@ -463,6 +469,7 @@ export default function FinanzasPage() {
       const pendingSyncTag = editingRecord.description?.includes('[Pending Sync: B24]');
       const syncedTag = editingRecord.description?.includes('[Synced: B24]');
 
+      const reconciledTag = editingRecord.description?.match(/\[Conciliado:\s*[\d.]+\]/i);
       let tagsStr = '';
       if (b24TagsMatch) {
         tagsStr += ` ${b24TagsMatch[0]}`;
@@ -473,6 +480,7 @@ export default function FinanzasPage() {
         tagsStr += ` [Synced: B24]`;
       }
       
+      if (reconciledTag) tagsStr += ` ${reconciledTag[0]}`;
       finalDescription = `${formEnvelope ? `${formEnvelope} - ` : ''}${formDescription}${tagsStr}`.trim();
     }
 
@@ -942,7 +950,7 @@ export default function FinanzasPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           bookId: actualBookId,
-          amount: record.amount,
+          amount: reconciledEstimate(record.description) ?? record.amount,
           paymentMethod: record.payment_method || 'efectivo',
           employeeNum: employee.employee_num
         })
@@ -1001,6 +1009,88 @@ export default function FinanzasPage() {
       alert(`⚠️ Error de red al conectar con Beds24:\n${err.message || err}`);
     } finally {
       setSyncingRecordId(null);
+    }
+  };
+
+  // Conciliar: lo estimado ya está sumado al saldo de la cuenta, pero lo que llega al banco es otro importe. Finanzas lo enseña en gris
+  // hasta que el gerente escribe lo recibido. El canal de un movimiento se sabe por su reserva.
+  const channelById = useMemo(() => new Map<string, string>(reservations.map(r => [String(r.id), String(r.channel || '')])), [reservations]);
+  const channelOf = (id: string) => channelById.get(id);
+  const toReconcile = (r: FinanceRecord) => needsReconciliation(r, channelOf);
+
+  const handleReconcile = async () => {
+    if (!reconcileRecord || reconciling) return;
+    const typed = reconcileAmount.replace(/[\s$]/g, '');
+    // "1960,40" (coma decimal) se lee como 1960.40; "1,960.40" (coma de miles) como 1960.40
+    const received = Number(/^\d+,\d{1,2}$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, ''));
+    if (!Number.isFinite(received) || received <= 0 || received > 10_000_000) {
+      alert('Escribe el importe exacto que llegó a tu banco (mayor que cero).');
+      return;
+    }
+    const estimate = Number(reconcileRecord.amount) || 0;
+    if (looksLikeTypo(received, estimate) && !confirm(`⚠️ El importe que escribiste ($${received.toLocaleString('es-MX')}) se aleja mucho de lo que la app calculó para esta reserva ($${estimate.toLocaleString('es-MX')}).\n\n¿Es correcto?`)) {
+      return;
+    }
+    setReconciling(true);
+    try {
+      // Se vuelve a leer: si ya estaba conciliado (otra pantalla, doble toque), no se corrige el saldo dos veces
+      const { data: fresh, error: readErr } = await supabase
+        .from('finances')
+        .select('id, type, amount, category, description, payment_method, date, account_id, accounts(name)')
+        .eq('id', reconcileRecord.id)
+        .maybeSingle();
+      if (readErr || !fresh) throw new Error(readErr?.message || 'No se encontró el movimiento.');
+      const current = fresh as unknown as FinanceRecord;
+      if (!toReconcile(current)) {
+        alert('Este cobro ya estaba conciliado.');
+        setReconcileRecord(null);
+        fetchData();
+        return;
+      }
+
+      const change = reconciliation(current, received);
+      const { data: saved, error: updateErr } = await supabase
+        .from('finances')
+        .update({ amount: change.amount, description: change.description })
+        .eq('id', current.id)
+        .eq('amount', current.amount)
+        .select('id');
+      if (updateErr) throw updateErr;
+      if (!saved?.length) {
+        alert('El movimiento cambió mientras tanto. Ábrelo de nuevo para conciliarlo.');
+        setReconcileRecord(null);
+        fetchData();
+        return;
+      }
+      if (current.account_id && change.balanceChange !== 0) {
+        await addToAccountBalance(supabase, current.account_id, change.balanceChange);
+      }
+
+      try {
+        const activeEmp = getActiveEmployee('recepcion');
+        await fetch('/api/employee-logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            employee_num: activeEmp?.employee_num || '999',
+            employee_name: activeEmp?.full_name || 'Administrador',
+            department: activeEmp?.department || 'recepcion',
+            module: 'finanzas',
+            action: 'cobro_conciliado',
+            details: `Concilió un cobro: llegaron $${change.amount} (estimado $${estimate}) a ${current.accounts?.name || 'la cuenta'}: ${cleanDescription(current.description, current.accounts?.name, current.payment_method)}`
+          })
+        });
+      } catch (logErr) {
+        console.warn('No se pudo registrar la auditoría de la conciliación:', logErr);
+      }
+
+      setReconcileRecord(null);
+      fetchData();
+    } catch (err) {
+      console.error('[Finanzas] Error al conciliar:', err);
+      alert(`⚠️ No se pudo conciliar: ${err instanceof Error ? err.message : 'error desconocido'}. Revisa Finanzas antes de volver a intentarlo.`);
+    } finally {
+      setReconciling(false);
     }
   };
 
@@ -1957,6 +2047,8 @@ export default function FinanzasPage() {
               filteredRecords.map(record => {
                 const isPendingSync = record.description?.includes('[Pending Sync: B24]');
                 const isSynced = record.description?.includes('[Synced: B24]');
+                const pendingBank = toReconcile(record);
+                const reconciled = isReconciled(record.description);
 
                 return (
                   <div 
@@ -2004,6 +2096,16 @@ export default function FinanzasPage() {
                               Sincronizado
                             </span>
                           )}
+                          {pendingBank && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-zinc-100 text-zinc-500 border border-zinc-200 uppercase tracking-wider">
+                              Por conciliar
+                            </span>
+                          )}
+                          {reconciled && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-250/60 uppercase tracking-wider">
+                              Conciliado
+                            </span>
+                          )}
                         </div>
                         <span className="text-[12px] font-medium text-zinc-500 line-clamp-1 max-w-[200px]">
                           {record.accounts?.name || 'Desconocido'} • {cleanDescription(record.description, record.accounts?.name, record.payment_method)}
@@ -2011,9 +2113,9 @@ export default function FinanzasPage() {
                       </div>
                     </div>
                     
-                    <div className="flex items-center gap-3">
+                    <div className={`flex gap-3 ${pendingBank ? 'flex-col items-end gap-1.5' : 'items-center'}`}>
                       <div className="flex flex-col items-end">
-                        <span className={`text-[15px] font-bold whitespace-nowrap ${record.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-900'}`}>
+                        <span className={`text-[15px] font-bold whitespace-nowrap ${pendingBank ? 'text-zinc-400' : record.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-900'}`}>
                           {record.type === 'ingreso' ? '+' : '-'}{formatMoney(record.amount, currencyOf(record.account_id))}
                         </span>
                         <span className="text-[11px] text-zinc-400 font-medium">
@@ -2021,6 +2123,18 @@ export default function FinanzasPage() {
                         </span>
                       </div>
                       
+                      {pendingBank && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setReconcileRecord(record);
+                            setReconcileAmount('');
+                          }}
+                          className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 active:scale-95 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-xl transition-all shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
+                        >
+                          Conciliar banco
+                        </button>
+                      )}
                       {isPendingSync && (
                         <button
                           onClick={(e) => {
@@ -2033,7 +2147,7 @@ export default function FinanzasPage() {
                         >
                           {syncingRecordId === record.id ? (
                             <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                          ) : 'Conciliar'}
+                          ) : 'Enviar a B24'}
                         </button>
                       )}
                     </div>
@@ -2755,6 +2869,55 @@ export default function FinanzasPage() {
             >
               Cancelar
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Conciliar el cobro con lo que llegó al banco */}
+      {reconcileRecord && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-4">
+          <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-2xl animate-in zoom-in-95 duration-300">
+            <h3 className="text-xl font-bold text-zinc-900">Conciliar con el banco</h3>
+            <p className="text-[12px] font-bold text-zinc-500 mt-1 leading-snug">
+              {reconcileRecord.accounts?.name || 'Cuenta'} • {cleanDescription(reconcileRecord.description, reconcileRecord.accounts?.name, reconcileRecord.payment_method)}
+            </p>
+            <p className="text-[12px] font-bold text-zinc-400 mt-2">
+              La app calculó {formatMoney(reconcileRecord.amount, currencyOf(reconcileRecord.account_id))}
+            </p>
+            <label className="block mt-4 text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">
+              Importe exacto que llegó a tu cuenta
+            </label>
+            <div className="relative mt-1.5">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-zinc-400">$</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                autoFocus
+                value={reconcileAmount}
+                onChange={e => setReconcileAmount(e.target.value)}
+                placeholder="0.00"
+                className="w-full bg-zinc-50 border border-zinc-200 rounded-xl py-3 pl-8 pr-3 outline-none font-extrabold text-[17px] text-zinc-900 focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white"
+              />
+            </div>
+            <p className="text-[11px] text-zinc-400 font-medium mt-2 leading-snug">
+              El movimiento pasará a este importe, el saldo de la cuenta se corregirá por la diferencia y dejará de verse en gris.
+            </p>
+            <div className="flex gap-3 mt-5">
+              <button
+                onClick={() => setReconcileRecord(null)}
+                disabled={reconciling}
+                className="flex-1 py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold rounded-xl text-[13px] cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleReconcile}
+                disabled={reconciling || !reconcileAmount.trim()}
+                className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl text-[13px] cursor-pointer active:scale-[0.97] disabled:opacity-40"
+              >
+                {reconciling ? 'Guardando…' : 'Conciliar'}
+              </button>
+            </div>
           </div>
         </div>
       )}
