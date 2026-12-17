@@ -22,6 +22,8 @@ import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines } from
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
 import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
+import { isHeldDeposit, isConfirmedDeposit, confirmedEstimate, depositConfirmation, looksLikeTypo, heldByAccount } from '@/lib/deposit-confirmation';
+import { hotelDate } from '@/lib/hotel-date';
 import { isManualOtaEntry } from '@/lib/channels';
  
 type OtaKey = 'booking' | 'airbnb' | 'expedia';
@@ -67,6 +69,7 @@ const cleanDescription = (desc: string, accName?: string, paymentMethod?: string
     .replace(/\[Reserva B24:\s*\d+\]/gi, '')
     .replace(/\[Pending Sync:\s*B24\]/gi, '')
     .replace(/\[Synced:\s*B24\]/gi, '')
+    .replace(/\[Depósito confirmado:[^\]]*\]/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
   cleaned = cleaned.replace(/[-|:\s]+$/, '').trim();
@@ -348,6 +351,10 @@ export default function FinanzasPage() {
   const [syncingRecordId, setSyncingRecordId] = useState<string | null>(null);
   const [showEmployeeModal, setShowEmployeeModal] = useState(false);
   const [recordToSync, setRecordToSync] = useState<FinanceRecord | null>(null);
+  // Depósito por confirmar: el movimiento abierto y el importe que escribe el administrador
+  const [depositRecord, setDepositRecord] = useState<FinanceRecord | null>(null);
+  const [depositAmount, setDepositAmount] = useState('');
+  const [confirmingDeposit, setConfirmingDeposit] = useState(false);
   
   // Filter State
   const [filterType, setFilterType] = useState<'todo' | 'mes' | 'semana' | 'hoy'>('mes');
@@ -942,7 +949,7 @@ export default function FinanzasPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           bookId: actualBookId,
-          amount: record.amount,
+          amount: confirmedEstimate(record.description) ?? record.amount,
           paymentMethod: record.payment_method || 'efectivo',
           employeeNum: employee.employee_num
         })
@@ -1001,6 +1008,115 @@ export default function FinanzasPage() {
       alert(`⚠️ Error de red al conectar con Beds24:\n${err.message || err}`);
     } finally {
       setSyncingRecordId(null);
+    }
+  };
+
+  // Abre el movimiento para editarlo (el mismo que se abre al pulsar un movimiento de la lista)
+  const openRecordEditor = (record: FinanceRecord) => {
+            setEditingRecord(record);
+            setFormType(record.type);
+            setFormAmount(record.amount.toString());
+            setFormCategory(record.category);
+            
+            const envelopeMatch = record.description?.match(/^(S\d{2})\b/);
+            if (envelopeMatch && envelopeMatch[1]) {
+              setFormEnvelope(envelopeMatch[1]);
+              const cleanDesc = record.description.replace(/^(S\d{2})\s*[-:]*\s*/, '');
+              setFormDescription(cleanDescription(cleanDesc));
+            } else {
+              setFormEnvelope('');
+              setFormDescription(cleanDescription(record.description || ''));
+            }
+            
+            setFormAccountId(record.account_id || '');
+            setFormDate(record.date);
+            setShowMoveModal(true);
+  };
+
+  // Depósitos por confirmar: lo estimado ya está sumado al saldo de la cuenta, pero no ha llegado al banco, así que Finanzas lo enseña aparte
+  // Un movimiento de Expedia no dice «Expedia»: se sabe por la reserva a la que pertenece
+  const expediaIds = useMemo(
+    () => new Set<string>(reservations.filter(r => String(r.channel || '').toLowerCase().includes('expedia')).map(r => String(r.id))),
+    [reservations]
+  );
+  const heldMap = useMemo(() => heldByAccount(records, expediaIds), [records, expediaIds]);
+  const shownAccounts = useMemo(
+    () => accounts.map(a => ({ ...a, balance: Math.round(((Number(a.balance) || 0) - (heldMap.get(a.id) || 0)) * 100) / 100 })),
+    [accounts, heldMap]
+  );
+  const isHeld = (r: FinanceRecord) => isHeldDeposit(r, r.accounts?.name, expediaIds);
+
+  const handleConfirmDeposit = async () => {
+    if (!depositRecord || confirmingDeposit) return;
+    const received = Number(depositAmount.replace(/[\s$,]/g, ''));
+    if (!Number.isFinite(received) || received <= 0 || received > 10_000_000) {
+      alert('Escribe el importe exacto que llegó a tu banco (mayor que cero).');
+      return;
+    }
+    const estimate = Number(depositRecord.amount) || 0;
+    if (looksLikeTypo(received, estimate) && !confirm(`⚠️ El importe que escribiste ($${received.toLocaleString('es-MX')}) se aleja mucho de lo que la app calculó para esta reserva ($${estimate.toLocaleString('es-MX')}).\n\n¿Es correcto?`)) {
+      return;
+    }
+    setConfirmingDeposit(true);
+    try {
+      // Se vuelve a leer: si ya estaba confirmado (otra pantalla, doble toque), no se suma dos veces
+      const { data: fresh, error: readErr } = await supabase
+        .from('finances')
+        .select('id, type, amount, category, description, payment_method, date, account_id, accounts(name)')
+        .eq('id', depositRecord.id)
+        .maybeSingle();
+      if (readErr || !fresh) throw new Error(readErr?.message || 'No se encontró el movimiento.');
+      const current = fresh as unknown as FinanceRecord;
+      if (!isHeld(current)) {
+        alert('Este depósito ya estaba confirmado.');
+        setDepositRecord(null);
+        fetchData();
+        return;
+      }
+
+      const change = depositConfirmation(current, received, hotelDate());
+      const { data: saved, error: updateErr } = await supabase
+        .from('finances')
+        .update({ amount: change.amount, date: change.date, description: change.description })
+        .eq('id', current.id)
+        .eq('amount', current.amount)
+        .select('id');
+      if (updateErr) throw updateErr;
+      if (!saved?.length) {
+        alert('El movimiento cambió mientras tanto. Ábrelo de nuevo para confirmarlo.');
+        setDepositRecord(null);
+        fetchData();
+        return;
+      }
+      if (current.account_id && change.balanceChange !== 0) {
+        await addToAccountBalance(supabase, current.account_id, change.balanceChange);
+      }
+
+      try {
+        const activeEmp = getActiveEmployee('recepcion');
+        await fetch('/api/employee-logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            employee_num: activeEmp?.employee_num || '999',
+            employee_name: activeEmp?.full_name || 'Administrador',
+            department: activeEmp?.department || 'recepcion',
+            module: 'finanzas',
+            action: 'deposito_confirmado',
+            details: `Confirmó el depósito recibido de $${change.amount} (estimado $${estimate}) en ${current.accounts?.name || 'la cuenta'}: ${cleanDescription(current.description, current.accounts?.name, current.payment_method)}`
+          })
+        });
+      } catch (logErr) {
+        console.warn('No se pudo registrar la auditoría del depósito:', logErr);
+      }
+
+      setDepositRecord(null);
+      fetchData();
+    } catch (err) {
+      console.error('[Finanzas] Error al confirmar el depósito:', err);
+      alert(`⚠️ No se pudo confirmar el depósito: ${err instanceof Error ? err.message : 'error desconocido'}. Revisa Finanzas antes de volver a intentarlo.`);
+    } finally {
+      setConfirmingDeposit(false);
     }
   };
 
@@ -1532,7 +1648,7 @@ export default function FinanzasPage() {
     document.body.removeChild(link);
   };
 
-  const totalGeneral = accounts
+  const totalGeneral = shownAccounts
     .filter(curr => curr.group_type !== 'COMISIONES')
     .reduce((acc, curr) => acc + convertToMXN(curr.balance, curr.currency), 0);
 
@@ -1719,7 +1835,7 @@ export default function FinanzasPage() {
 
           {/* Cuadrículas Agrupadas de Cuentas Contables */}
           {financeGroups.map(group => {
-            const groupAccounts = sortAccounts(accounts).filter(a => a.group_type === group.type);
+            const groupAccounts = sortAccounts(shownAccounts).filter(a => a.group_type === group.type);
             const total = groupAccounts.reduce((sum, curr) => sum + convertToMXN(curr.balance, curr.currency), 0);
             const IconComponent = group.icon;
             // En Comisiones, cada plataforma tiene su cuadro con la comisión del periodo; su cuenta de Finanzas va dentro de él
@@ -1957,29 +2073,19 @@ export default function FinanzasPage() {
               filteredRecords.map(record => {
                 const isPendingSync = record.description?.includes('[Pending Sync: B24]');
                 const isSynced = record.description?.includes('[Synced: B24]');
+                const held = isHeld(record);
+                const confirmedDeposit = isConfirmedDeposit(record.description);
 
                 return (
                   <div 
                     key={record.id} 
                     onClick={() => {
-                      setEditingRecord(record);
-                      setFormType(record.type);
-                      setFormAmount(record.amount.toString());
-                      setFormCategory(record.category);
-                      
-                      const envelopeMatch = record.description?.match(/^(S\d{2})\b/);
-                      if (envelopeMatch && envelopeMatch[1]) {
-                        setFormEnvelope(envelopeMatch[1]);
-                        const cleanDesc = record.description.replace(/^(S\d{2})\s*[-:]*\s*/, '');
-                        setFormDescription(cleanDescription(cleanDesc));
+                      if (held) {
+                        setDepositRecord(record);
+                        setDepositAmount('');
                       } else {
-                        setFormEnvelope('');
-                        setFormDescription(cleanDescription(record.description || ''));
+                        openRecordEditor(record);
                       }
-                      
-                      setFormAccountId(record.account_id || '');
-                      setFormDate(record.date);
-                      setShowMoveModal(true);
                     }}
                     className="p-4 flex items-center justify-between hover:bg-zinc-50 transition-colors cursor-pointer"
                   >
@@ -2004,6 +2110,11 @@ export default function FinanzasPage() {
                               Sincronizado
                             </span>
                           )}
+                          {confirmedDeposit && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-250/60 uppercase tracking-wider">
+                              Depósito confirmado
+                            </span>
+                          )}
                         </div>
                         <span className="text-[12px] font-medium text-zinc-500 line-clamp-1 max-w-[200px]">
                           {record.accounts?.name || 'Desconocido'} • {cleanDescription(record.description, record.accounts?.name, record.payment_method)}
@@ -2011,16 +2122,28 @@ export default function FinanzasPage() {
                       </div>
                     </div>
                     
-                    <div className="flex items-center gap-3">
+                    <div className={`flex gap-3 ${held ? 'flex-col items-end gap-1.5' : 'items-center'}`}>
                       <div className="flex flex-col items-end">
-                        <span className={`text-[15px] font-bold whitespace-nowrap ${record.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-900'}`}>
-                          {record.type === 'ingreso' ? '+' : '-'}{formatMoney(record.amount, currencyOf(record.account_id))}
+                        <span className={`${held ? 'text-[13px]' : 'text-[15px]'} font-bold whitespace-nowrap ${held ? 'text-amber-600' : record.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-900'}`}>
+                          {held ? 'Por depositar' : <>{record.type === 'ingreso' ? '+' : '-'}{formatMoney(record.amount, currencyOf(record.account_id))}</>}
                         </span>
                         <span className="text-[11px] text-zinc-400 font-medium">
                           {format(new Date((record.date || '').substring(0, 10) + 'T12:00:00Z'), 'd MMM', { locale: es })}
                         </span>
                       </div>
                       
+                      {held && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDepositRecord(record);
+                            setDepositAmount('');
+                          }}
+                          className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 active:scale-95 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-xl transition-all shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
+                        >
+                          Confirmar
+                        </button>
+                      )}
                       {isPendingSync && (
                         <button
                           onClick={(e) => {
@@ -2323,7 +2446,7 @@ export default function FinanzasPage() {
                 {/* REAL-TIME PREVIEW FOR FORM AMOUNT & CALCULATOR */}
                 {(() => {
                   const evalAmount = evaluateMath(formAmount);
-                  const selectedAcc = accounts.find(a => a.id === formAccountId);
+                  const selectedAcc = shownAccounts.find(a => a.id === formAccountId);
                   if (formAmount && evalAmount > 0 && selectedAcc) {
                     return (
                       <div className="mt-3 p-3.5 bg-zinc-50 border border-zinc-200 rounded-2xl space-y-2 animate-in slide-in-from-top-2 duration-300">
@@ -2376,7 +2499,7 @@ export default function FinanzasPage() {
 
               {/* DETALLES DE CUENTA DINÁMICOS */}
               {(() => {
-                const selectedAcc = accounts.find(a => a.id === formAccountId);
+                const selectedAcc = shownAccounts.find(a => a.id === formAccountId);
                 if (!selectedAcc) return null;
                 return (
                   <div className="space-y-4 animate-in fade-in duration-300">
@@ -2462,7 +2585,7 @@ export default function FinanzasPage() {
 
               {/* SELECT ENVELOPE FOR CASH ACCOUNT */}
               {(() => {
-                const selectedAcc = accounts.find(a => a.id === formAccountId);
+                const selectedAcc = shownAccounts.find(a => a.id === formAccountId);
                 const isCash = selectedAcc?.group_type === 'EFECTIVO';
                 if (!isCash) return null;
                 return (
@@ -2500,7 +2623,7 @@ export default function FinanzasPage() {
 
               {/* ÚLTIMOS MOVIMIENTOS DINÁMICOS DE LA CUENTA */}
               {(() => {
-                const selectedAcc = accounts.find(a => a.id === formAccountId);
+                const selectedAcc = shownAccounts.find(a => a.id === formAccountId);
                 if (!selectedAcc) return null;
                 const accRecords = records.filter(r => r.account_id === selectedAcc.id);
                 return (
@@ -2519,7 +2642,7 @@ export default function FinanzasPage() {
                                 <span className="text-[10px] text-zinc-450 font-medium block truncate">{cleanDescription(r.description) || 'Sin comentario'}</span>
                               </div>
                               <span className={`font-extrabold whitespace-nowrap ${r.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-700'}`}>
-                                {r.type === 'ingreso' ? '+' : '-'}{formatMoney(r.amount, currencyOf(r.account_id))}
+                                {isHeld(r) ? 'Por depositar' : <>{r.type === 'ingreso' ? '+' : '-'}{formatMoney(r.amount, currencyOf(r.account_id))}</>}
                               </span>
                             </div>
                           ))
@@ -2759,6 +2882,59 @@ export default function FinanzasPage() {
         </div>
       )}
 
+      {/* Confirmar el depósito de un cobro de plataforma o de tarjeta */}
+      {depositRecord && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-4">
+          <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-2xl animate-in zoom-in-95 duration-300">
+            <h3 className="text-xl font-bold text-zinc-900">Confirmar depósito</h3>
+            <p className="text-[12px] font-bold text-zinc-500 mt-1 leading-snug">
+              {depositRecord.accounts?.name || 'Cuenta'} • {cleanDescription(depositRecord.description, depositRecord.accounts?.name, depositRecord.payment_method)}
+            </p>
+            <label className="block mt-5 text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">
+              Importe exacto que llegó a tu cuenta
+            </label>
+            <div className="relative mt-1.5">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-zinc-400">$</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                autoFocus
+                value={depositAmount}
+                onChange={e => setDepositAmount(e.target.value)}
+                placeholder="0.00"
+                className="w-full bg-zinc-50 border border-zinc-200 rounded-xl py-3 pl-8 pr-3 outline-none font-extrabold text-[17px] text-zinc-900 focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white"
+              />
+            </div>
+            <p className="text-[11px] text-zinc-400 font-medium mt-2 leading-snug">
+              Se anotará este importe en la cuenta con la fecha de hoy y dejará de aparecer como pendiente.
+            </p>
+            <div className="flex gap-3 mt-5">
+              <button
+                onClick={() => setDepositRecord(null)}
+                disabled={confirmingDeposit}
+                className="flex-1 py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold rounded-xl text-[13px] cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleConfirmDeposit}
+                disabled={confirmingDeposit || !depositAmount.trim()}
+                className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl text-[13px] cursor-pointer active:scale-[0.97] disabled:opacity-40"
+              >
+                {confirmingDeposit ? 'Guardando…' : 'Confirmar'}
+              </button>
+            </div>
+            <button
+              onClick={() => { const r = depositRecord; setDepositRecord(null); openRecordEditor(r); }}
+              disabled={confirmingDeposit}
+              className="w-full mt-3 text-[11px] font-bold text-zinc-400 hover:text-zinc-600 cursor-pointer"
+            >
+              Editar o eliminar este movimiento
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Modal de Vista Previa del Reporte Contable */}
       {showPreviewReportModal && (
         <div className="fixed inset-0 z-[130] flex items-center justify-center bg-zinc-950/70 backdrop-blur-md p-4 transition-all duration-300 animate-in fade-in">
@@ -2822,7 +2998,7 @@ export default function FinanzasPage() {
                         <td className={`p-3 whitespace-nowrap text-right font-black ${
                           r.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-800'
                         }`}>
-                          {r.type === 'ingreso' ? '+' : '-'}{formatMoney(r.amount, currencyOf(r.account_id))}
+                          {isHeld(r) ? 'Por depositar' : <>{r.type === 'ingreso' ? '+' : '-'}{formatMoney(r.amount, currencyOf(r.account_id))}</>}
                         </td>
                         <td className="p-3 whitespace-nowrap font-bold text-zinc-650">
                           {r.accounts?.name || 'N/A'}
@@ -2893,7 +3069,7 @@ export default function FinanzasPage() {
                   className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none font-bold text-[13px] focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white text-zinc-900 cursor-pointer transition-all duration-300"
                 >
                   <option value="">Selecciona origen...</option>
-                  {sortAccounts(accounts).map(acc => (
+                  {sortAccounts(shownAccounts).map(acc => (
                     <option key={acc.id} value={acc.id}>{acc.name} (${Math.round(acc.balance).toLocaleString('es-MX')} {acc.currency})</option>
                   ))}
                 </select>
@@ -2908,7 +3084,7 @@ export default function FinanzasPage() {
                   className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none font-bold text-[13px] focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white text-zinc-900 cursor-pointer transition-all duration-300"
                 >
                   <option value="">Selecciona destino...</option>
-                  {sortAccounts(accounts).map(acc => (
+                  {sortAccounts(shownAccounts).map(acc => (
                     <option key={acc.id} value={acc.id}>{acc.name} (${Math.round(acc.balance).toLocaleString('es-MX')} {acc.currency})</option>
                   ))}
                 </select>
