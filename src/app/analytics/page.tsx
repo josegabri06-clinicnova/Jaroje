@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { StatTile } from '@/components/ui/StatTile';
 import { CHANNEL_HEX, channelKey } from '@/lib/channels';
-import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, isBeds24Room, isBlock, isOperatingExpense, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
+import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, guestsOfStay, isBeds24Room, isBlock, isCheckinInPeriod, isOperatingExpense, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
 import { DEFAULT_RATES, fetchExchangeRates, stayInMXN, toMXN, type ExchangeRates } from '@/lib/currency';
 
 // Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
@@ -263,7 +263,7 @@ export default function AnalyticsPage() {
 
   // Estados de navegación y filtros
   const [activeTab, setActiveTab] = useState<'cantidades' | 'graficas'>('cantidades');
-  const [sortField, setSortField] = useState<'roomName' | 'occupiedNights' | 'occupancyRate' | 'revenue' | 'adr'>('roomName');
+  const [sortField, setSortField] = useState<'roomName' | 'occupiedNights' | 'checkins' | 'guests' | 'occupancyRate' | 'revenue' | 'adr'>('roomName');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
   // Inicializar rango de fechas por defecto: primer día del mes actual al último día del mes actual
@@ -392,10 +392,12 @@ export default function AnalyticsPage() {
       alert("No hay datos de rendimiento por habitación para exportar.");
       return;
     }
-    const headers = ['Habitacion', 'Noches Ocupadas', 'Ocupacion %', 'Ingresos Proporcionales (MXN)', 'ADR (MXN)'];
+    const headers = ['Habitacion', 'Noches Ocupadas', 'Check-ins', 'Huespedes', 'Ocupacion %', 'Ingresos Proporcionales (MXN)', 'ADR (MXN)'];
     const rows = roomPerformanceData.map(r => [
       r.roomName,
       r.occupiedNights,
+      r.checkins,
+      r.guests,
       `${r.occupancyRate}%`,
       r.revenue,
       r.adr
@@ -535,11 +537,11 @@ export default function AnalyticsPage() {
       '401', '402'
     ];
 
-    const statsMap: Record<string, { roomName: string; occupiedNights: number; revenue: number }> = {};
+    const statsMap: Record<string, { roomName: string; occupiedNights: number; checkins: number; guests: number; revenue: number }> = {};
     coreRooms.forEach(roomName => {
-      statsMap[roomName] = { roomName, occupiedNights: 0, revenue: 0 };
+      statsMap[roomName] = { roomName, occupiedNights: 0, checkins: 0, guests: 0, revenue: 0 };
     });
-    statsMap['Sin asignar'] = { roomName: 'Sin asignar', occupiedNights: 0, revenue: 0 };
+    statsMap['Sin asignar'] = { roomName: 'Sin asignar', occupiedNights: 0, checkins: 0, guests: 0, revenue: 0 };
 
     channelFilteredReservas.forEach(r => {
       if (!isSoldStay(r)) return;
@@ -552,10 +554,14 @@ export default function AnalyticsPage() {
       }
 
       if (!statsMap[roomKey]) {
-        statsMap[roomKey] = { roomName: roomKey, occupiedNights: 0, revenue: 0 };
+        statsMap[roomKey] = { roomName: roomKey, occupiedNights: 0, checkins: 0, guests: 0, revenue: 0 };
       }
 
       statsMap[roomKey].occupiedNights += overlapNights;
+      if (isCheckinInPeriod(r, period.start, period.end)) {
+        statsMap[roomKey].checkins += 1;
+        statsMap[roomKey].guests += guestsOfStay(r);
+      }
       statsMap[roomKey].revenue += getStayRevenueInPeriod(r, period.start, period.end);
     });
 
@@ -569,6 +575,8 @@ export default function AnalyticsPage() {
       return {
         roomName: s.roomName,
         occupiedNights: s.occupiedNights,
+        checkins: s.checkins,
+        guests: s.guests,
         occupancyRate,
         revenue: Math.round(s.revenue),
         adr
@@ -1324,6 +1332,32 @@ export default function AnalyticsPage() {
                     </th>
                     <th 
                       onClick={() => {
+                        if (sortField === 'checkins') {
+                          setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
+                        } else {
+                          setSortField('checkins');
+                          setSortDirection('desc');
+                        }
+                      }}
+                      className="p-4 text-[10px] font-black uppercase text-zinc-400 tracking-wider cursor-pointer hover:bg-zinc-100/80 transition-colors"
+                    >
+                      Check-ins {sortField === 'checkins' && (sortDirection === 'asc' ? '↑' : '↓')}
+                    </th>
+                    <th 
+                      onClick={() => {
+                        if (sortField === 'guests') {
+                          setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
+                        } else {
+                          setSortField('guests');
+                          setSortDirection('desc');
+                        }
+                      }}
+                      className="p-4 text-[10px] font-black uppercase text-zinc-400 tracking-wider cursor-pointer hover:bg-zinc-100/80 transition-colors"
+                    >
+                      Huéspedes {sortField === 'guests' && (sortDirection === 'asc' ? '↑' : '↓')}
+                    </th>
+                    <th 
+                      onClick={() => {
                         if (sortField === 'occupancyRate') {
                           setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
                         } else {
@@ -1366,13 +1400,13 @@ export default function AnalyticsPage() {
                 <tbody className="divide-y divide-zinc-100 text-[13px] font-semibold text-zinc-700">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={5} className="p-8 text-center text-zinc-400 animate-pulse uppercase text-[11px] font-black tracking-widest">
+                      <td colSpan={7} className="p-8 text-center text-zinc-400 animate-pulse uppercase text-[11px] font-black tracking-widest">
                         Cargando métricas de unidades...
                       </td>
                     </tr>
                   ) : sortedRoomPerformance.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="p-8 text-center text-zinc-400 font-medium">
+                      <td colSpan={7} className="p-8 text-center text-zinc-400 font-medium">
                         No hay reservas activas en este periodo para las habitaciones.
                       </td>
                     </tr>
@@ -1383,6 +1417,12 @@ export default function AnalyticsPage() {
                       </td>
                       <td className="p-4">
                         {r.occupiedNights} noches
+                      </td>
+                      <td className="p-4 tabular-nums">
+                        {r.checkins}
+                      </td>
+                      <td className="p-4 tabular-nums">
+                        {r.guests}
                       </td>
                       <td className="p-4">
                         <div className="flex items-center gap-2">
