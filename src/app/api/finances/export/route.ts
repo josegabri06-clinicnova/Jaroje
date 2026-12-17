@@ -6,7 +6,6 @@ import { format } from 'date-fns';
 import { authorizeExportRequest } from '@/lib/session';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { hotelToday } from '@/lib/hotel-date';
-import { isHeldDeposit } from '@/lib/deposit-confirmation';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,19 +38,12 @@ export async function GET(req: Request) {
       .range(from, to));
     if (error) throw error;
     const testIds = await getTestReservationIds();
-    // Un cobro de Expedia no dice «Expedia»: se sabe por la reserva a la que pertenece
-    const { data: expediaRows, error: expediaErr } = await fetchAllRows((from, to) => supabase
-      .from('beds24_reservations').select('id').ilike('channel', '%expedia%').order('id').range(from, to));
-    if (expediaErr) console.error('[finances/export] No se pudieron leer las reservas de Expedia:', expediaErr);
-    const expediaIds = new Set<string>((expediaRows || []).map(r => String(r.id)));
 
     // 2. Filtrar los movimientos por rango de tiempo, por rango de fechas y por búsqueda de texto
     const todayStr = hotelToday();
     const weekAgoStr = hotelToday(-7);
     const filtered = (records || []).filter(r => {
       if (isTestFinance(r.description, testIds)) return false;
-      // Depósito por confirmar: todavía no tiene el importe que llegó al banco
-      if (isHeldDeposit(r, (r.accounts as { name?: string } | null)?.name, expediaIds)) return false;
       // Filtrar por tiempo (días del hotel: el servidor está en UTC)
       let matchTime = true;
       if (timeFilter !== 'todo') {
