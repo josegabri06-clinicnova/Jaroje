@@ -48,6 +48,23 @@ export function amountInPeriod(r: AnalyticsStay, amount: unknown, start: string,
   return nights > 0 ? (Number(amount || 0) / stayNights(r)) * nights : 0;
 }
 
+/** Huéspedes de una reserva: adultos y niños juntos (una reserva siempre lleva al menos un adulto) */
+export function guestsOfStay(r: { num_adult?: unknown; num_child?: unknown }): number {
+  const adults = Math.max(1, Math.floor(Number(r.num_adult) || 0));
+  const children = Math.max(0, Math.floor(Number(r.num_child) || 0));
+  return adults + children;
+}
+
+/**
+ * ¿Esta estancia es un check-in del periodo? Solo cuenta la que LLEGA dentro del periodo (y tiene noches en él). Una estancia que llegó
+ * antes y sigue en el periodo suma sus noches, pero no un check-in ni sus huéspedes: así no se cuentan dos veces al sumar periodos.
+ */
+export function isCheckinInPeriod(r: AnalyticsStay, start: string, end: string): boolean {
+  if (!r.check_in || !start || !end) return false;
+  const arrival = r.check_in.slice(0, 10);
+  return arrival >= start.slice(0, 10) && arrival <= end.slice(0, 10) && nightsInPeriod(r, start, end) > 0;
+}
+
 export const daysInPeriod = (start: string, end: string) =>
   start && end ? Math.max(1, dayNumber(end) - dayNumber(start) + 1) : 0;
 
