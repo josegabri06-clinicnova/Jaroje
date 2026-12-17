@@ -66,7 +66,8 @@ describe('sesiones del personal', () => {
     const [h, p, sig] = token.split('.');
     const admin = Buffer.from(JSON.stringify({ role: 'admin', iat: 1, exp: 9999999999 })).toString('base64url');
     expect(await s.verifySessionToken(`${h}.${admin}.${sig}`)).toBeNull(); // cambiar el rol rompe la firma
-    expect(await s.verifySessionToken(`${h}.${p}.${sig.slice(0, -2)}xx`)).toBeNull();
+    // Se cambia el PRIMER carácter de la firma: los últimos bits de un base64 no cuentan y a veces el cambio no alteraba nada (prueba intermitente)
+    expect(await s.verifySessionToken(`${h}.${p}.${sig[0] === 'A' ? 'B' : 'A'}${sig.slice(1)}`)).toBeNull();
     expect(await s.verifySessionToken(`${h}.${p}`)).toBeNull();
     expect(await s.verifySessionToken('')).toBeNull();
     expect(await s.verifySessionToken('basura')).toBeNull();
