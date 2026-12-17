@@ -42,7 +42,7 @@ export async function GET(req: Request) {
     // Un cobro de Expedia no dice «Expedia»: se sabe por la reserva a la que pertenece
     const { data: expediaRows, error: expediaErr } = await fetchAllRows((from, to) => supabase
       .from('beds24_reservations').select('id').ilike('channel', '%expedia%').order('id').range(from, to));
-    if (expediaErr) throw expediaErr;
+    if (expediaErr) console.error('[finances/export] No se pudieron leer las reservas de Expedia:', expediaErr);
     const expediaIds = new Set<string>((expediaRows || []).map(r => String(r.id)));
 
     // 2. Filtrar los movimientos por rango de tiempo, por rango de fechas y por búsqueda de texto

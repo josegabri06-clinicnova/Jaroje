@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   isHeldDeposit, depositConfirmation, confirmedEstimate, looksLikeTypo, heldByAccount, DEPOSIT_START,
 } from '@/lib/deposit-confirmation';
+import { evaluateDbRequest } from '@/lib/db-gateway';
 
 const OTA = 'Ana López (ID: 97000001) - Hab 205 - Cobro Check-in (Operado por: X) | Ingreso Neto (sin comisión Airbnb) [Pending Sync: B24]';
 const CARD = 'Luis Pérez (ID: 97000002) - Hab 206 - Cobro Check-in (Operado por: X) [Pending Sync: B24]';
@@ -78,5 +79,26 @@ describe('depósitos por confirmar', () => {
     expect(held.get('a')).toBe(1500.5);
     expect(held.get('b')).toBe(1000);
     expect(held.has('c')).toBe(false);
+  });
+});
+
+// Lo que la pantalla de Finanzas manda al confirmar: tiene que pasar la pasarela real (no solo mi prueba local).
+describe('confirmar depósito: peticiones que acepta la pasarela', () => {
+  const call = (method: string, search: string, bodyText: string | null, accept: string | null = null, role = 'admin') =>
+    evaluateDbRequest({ role, method, segments: ['rest', 'v1', 'finances'], search: new URLSearchParams(search), accept, prefer: null, bodyText });
+
+  it('lee el movimiento con su cuenta (una sola fila)', () => {
+    const r = call('GET', 'select=id,type,amount,category,description,payment_method,date,account_id,accounts(name)&id=eq.123&limit=1', null, 'application/vnd.pgrst.object+json');
+    expect(r.ok).toBe(true);
+  });
+
+  it('actualiza importe, fecha y descripción solo si el importe sigue igual', () => {
+    const body = JSON.stringify({ amount: 1960.4, date: '2026-12-18', description: 'Ana López (ID: 97000001) [Depósito confirmado: 2000.00]' });
+    expect(call('PATCH', 'id=eq.123&amount=eq.2000&select=id', body).ok).toBe(true);
+  });
+
+  it('sin rol válido no pasa (recepción sí puede escribir en finances por los cobros; el botón solo existe en Finanzas, que es del gerente)', () => {
+    const body = JSON.stringify({ amount: 1 });
+    expect(call('PATCH', 'id=eq.123&select=id', body, null, 'nadie').ok).toBe(false);
   });
 });

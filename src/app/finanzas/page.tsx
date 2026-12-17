@@ -470,6 +470,7 @@ export default function FinanzasPage() {
       const pendingSyncTag = editingRecord.description?.includes('[Pending Sync: B24]');
       const syncedTag = editingRecord.description?.includes('[Synced: B24]');
 
+      const confirmedTag = editingRecord.description?.match(/\[Depósito confirmado:\s*[\d.]+\]/i);
       let tagsStr = '';
       if (b24TagsMatch) {
         tagsStr += ` ${b24TagsMatch[0]}`;
@@ -480,6 +481,7 @@ export default function FinanzasPage() {
         tagsStr += ` [Synced: B24]`;
       }
       
+      if (confirmedTag) tagsStr += ` ${confirmedTag[0]}`;
       finalDescription = `${formEnvelope ? `${formEnvelope} - ` : ''}${formDescription}${tagsStr}`.trim();
     }
 
@@ -1048,7 +1050,9 @@ export default function FinanzasPage() {
 
   const handleConfirmDeposit = async () => {
     if (!depositRecord || confirmingDeposit) return;
-    const received = Number(depositAmount.replace(/[\s$,]/g, ''));
+    const typed = depositAmount.replace(/[\s$]/g, '');
+    // "1960,40" (coma decimal) se lee como 1960.40; "1,960.40" (coma de miles) como 1960.40
+    const received = Number(/^\d+,\d{1,2}$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, ''));
     if (!Number.isFinite(received) || received <= 0 || received > 10_000_000) {
       alert('Escribe el importe exacto que llegó a tu banco (mayor que cero).');
       return;
