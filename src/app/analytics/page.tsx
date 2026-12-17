@@ -541,17 +541,15 @@ export default function AnalyticsPage() {
     coreRooms.forEach(roomName => {
       statsMap[roomName] = { roomName, occupiedNights: 0, checkins: 0, guests: 0, revenue: 0 };
     });
-    statsMap['Sin asignar'] = { roomName: 'Sin asignar', occupiedNights: 0, checkins: 0, guests: 0, revenue: 0 };
 
     channelFilteredReservas.forEach(r => {
       if (!isSoldStay(r)) return;
       const overlapNights = nightsInPeriod(r, period.start, period.end);
       if (overlapNights === 0) return;
 
-      let roomKey = String(r.room || '').trim();
-      if (!roomKey || roomKey === '0') {
-        roomKey = 'Sin asignar';
-      }
+      // Una reserva sin habitación no es de ninguna unidad: no sale en esta tabla (sigue contando en los totales de arriba)
+      const roomKey = String(r.room || '').trim();
+      if (!roomKey || roomKey === '0') return;
 
       if (!statsMap[roomKey]) {
         statsMap[roomKey] = { roomName: roomKey, occupiedNights: 0, checkins: 0, guests: 0, revenue: 0 };
@@ -566,8 +564,7 @@ export default function AnalyticsPage() {
     });
 
     return Object.values(statsMap).map(s => {
-      const isUnassigned = s.roomName === 'Sin asignar';
-      const occupancyRate = (rangeDays > 0 && !isUnassigned)
+      const occupancyRate = rangeDays > 0
         ? Math.min(100, Math.round((s.occupiedNights / rangeDays) * 100))
         : 0;
       const adr = s.occupiedNights > 0 ? Math.round(s.revenue / s.occupiedNights) : 0;
