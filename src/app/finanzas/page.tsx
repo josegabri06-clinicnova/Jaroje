@@ -349,7 +349,6 @@ export default function FinanzasPage() {
     }
   }, [accounts, accountsOrder]);
 
-  const [syncingRecordId, setSyncingRecordId] = useState<string | null>(null);
   // Conciliar: el movimiento abierto y el importe que escribe el gerente
   const [reconcileRecord, setReconcileRecord] = useState<FinanceRecord | null>(null);
   const [reconcileAmount, setReconcileAmount] = useState('');
@@ -927,88 +926,6 @@ export default function FinanzasPage() {
       alert("⚠️ Error de red al intentar restablecer las finanzas: " + err.message);
     } finally {
       setIsResetting(false);
-    }
-  };
-
-  const handleSyncWithBeds24 = async (record: FinanceRecord, employee: Employee) => {
-    if (syncingRecordId) return;
-    
-    // Parse actualBookId
-    const bookIdMatch = record.description?.match(/\[Reserva B24:\s*(\d+)\]/);
-    const actualBookId = bookIdMatch ? bookIdMatch[1] : null;
-    
-    if (!actualBookId) {
-      alert("No se encontró el ID de reserva de Beds24 en la descripción del registro.");
-      return;
-    }
-
-    setSyncingRecordId(record.id);
-
-    try {
-      const response = await fetch('/api/reservas/payment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bookId: actualBookId,
-          amount: reconciledEstimate(record.description) ?? record.amount,
-          paymentMethod: record.payment_method || 'efectivo',
-          employeeNum: employee.employee_num
-        })
-      });
-
-      const data = await response.json();
-
-      if (response.ok && data.success) {
-        // Update local database description tag
-        const updatedDesc = record.description
-          .replace('[Pending Sync: B24]', '[Synced: B24]');
-
-        const { error: updateErr } = await supabase
-          .from('finances')
-          .update({ description: updatedDesc })
-          .eq('id', record.id);
-
-        if (updateErr) {
-          console.error("Error al actualizar estado en Supabase:", updateErr);
-          alert("Sincronizado con Beds24 con éxito, pero falló la actualización local en Supabase.");
-        } else {
-          // Log de conciliación manual
-          try {
-            await fetch('/api/employee-logs', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                employee_num: employee.employee_num,
-                employee_name: employee.full_name,
-                department: employee.department,
-                module: 'recepcion',
-                action: 'payment_reconciled',
-                details: JSON.stringify({
-                  text: `Reserva (B24 ID: ${actualBookId}) - Concilió manualmente pago pendiente a Beds24 de $${record.amount} (Registro ID: ${record.id}).`,
-                  finance: {
-                    type: 'reconciled',
-                    amount: record.amount,
-                    bookingId: actualBookId,
-                    description: `Conciliación Beds24 - Registro ID: ${record.id}`
-                  }
-                })
-              })
-            });
-          } catch (logErr) {
-            console.error("Error registrando log de conciliación:", logErr);
-          }
-
-          alert("✅ Sincronización exitosa con Beds24 y conciliación completada localmente.");
-          fetchData();
-        }
-      } else {
-        alert(`❌ Falló la conciliación con Beds24:\n${data.error || 'Error desconocido'}`);
-      }
-    } catch (err: any) {
-      console.error("Error de conexión durante la conciliación:", err);
-      alert(`⚠️ Error de red al conectar con Beds24:\n${err.message || err}`);
-    } finally {
-      setSyncingRecordId(null);
     }
   };
 
@@ -2132,24 +2049,6 @@ export default function FinanzasPage() {
                           className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 active:scale-95 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-xl transition-all shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
                         >
                           Conciliar banco
-                        </button>
-                      )}
-                      {isPendingSync && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            // Finanzas es solo del administrador: confirma y firma él, sin códigos de empleados
-                            const paid = reconciledEstimate(record.description) ?? Number(record.amount);
-                            if (confirm(`¿Anotar en Beds24 el cobro de $${paid.toLocaleString('es-MX')}?\n\nComprueba antes que ese pago no esté ya en Beds24, o quedará dos veces.`)) {
-                              handleSyncWithBeds24(record, ADMIN_SIGNATURE);
-                            }
-                          }}
-                          disabled={syncingRecordId === record.id}
-                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-xl transition-all shadow-sm flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                        >
-                          {syncingRecordId === record.id ? (
-                            <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                          ) : 'Enviar a B24'}
                         </button>
                       )}
                     </div>
