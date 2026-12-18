@@ -17,7 +17,7 @@ import Link from 'next/link';
 import TaxSummary from '@/components/TaxSummary';
 import { Employee, validatePinAsync, getActiveEmployee } from '@/lib/auth';
 import { computeOtaSplit } from '@/lib/beds24-pure';
-import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines } from '@/lib/analytics-metrics';
+import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines, bookingRetainedTaxes } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
 import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
@@ -30,7 +30,7 @@ const ADMIN_SIGNATURE: Employee = { employee_num: '999', full_name: 'Administrad
 type OtaKey = 'booking' | 'airbnb' | 'expedia';
 
 const OTA_INFO: Record<OtaKey, { name: string; invoice: string; formula: string; netFormula: string }> = {
-  booking: { name: 'Booking', invoice: 'Comisión y servicio de pagos + 16% IVA', formula: 'Comisión + 16% IVA', netFormula: 'Tarifa Base - Comisión' },
+  booking: { name: 'Booking', invoice: 'Comisión y servicio de pagos + 16% IVA', formula: 'Comisión + 16% IVA', netFormula: 'Total - Comisión - Retención 12%' },
   airbnb: { name: 'Airbnb', invoice: 'La comisión que indica Beds24', formula: 'Según Beds24', netFormula: 'Total - Comisión' },
   expedia: { name: 'Expedia', invoice: 'Comisión + 16% IVA', formula: 'Comisión + 16% IVA', netFormula: 'Tarifa Base - Comisión' },
 };
@@ -1313,7 +1313,8 @@ export default function FinanzasPage() {
       const lines = bookingCommissionLines(rateDesc);
       const bookingBaseCommission = lines ? lines.room : Math.min(preVat, Number((roomBase * 0.18).toFixed(2)));
       const cardProcessing = lines ? lines.payment : Number(Math.max(0, preVat - bookingBaseCommission).toFixed(2));
-      const netRevenue = Number((roomBase - commission).toFixed(2));
+      const retention = bookingRetainedTaxes('Booking.com', totalBruto, rateDesc);
+      const netRevenue = Number((totalBruto - commission - retention).toFixed(2));
       const commissionPct = totalBruto > 0 ? ((commission / totalBruto) * 100).toFixed(2) : '21.15';
 
       return {
@@ -1329,6 +1330,7 @@ export default function FinanzasPage() {
           cardProcessing,
           roomBase,
           totalTaxes,
+          retention,
           totalPct: Number(commissionPct)
         }
       };
@@ -1473,7 +1475,7 @@ export default function FinanzasPage() {
           "ID Reserva", "Huesped", "Canal", "Habitacion", "Check-in", "Check-out", "Noches", 
           "Total Bruto (MXN)", "Tarifa Base Habitación (MXN)", "Impuestos 19% IVA+ISH (MXN)", 
           "Comisión Booking 18% Base (MXN)", "Procesamiento Tarjeta 3.1% (MXN)", 
-          "Total Comisión Factura Booking c/IVA (MXN)", "% Comisión Efectivo", "Neto Hotel Real (MXN)", "Estado", "Telefono"
+          "Total Comisión Factura Booking c/IVA (MXN)", "% Comisión Efectivo", "Retención IVA+ISR 12% (MXN)", "Neto Hotel Real (MXN)", "Estado", "Telefono"
         ]
       : [
           "ID Reserva", "Huesped", "Canal", "Habitacion", "Check-in", "Check-out", "Noches", 
@@ -1502,6 +1504,7 @@ export default function FinanzasPage() {
           item.metrics?.breakdown?.cardProcessing?.toFixed(2) || '0.00',
           item.metrics?.commission?.toFixed(2) || '0.00',
           `${item.metrics?.commissionPct || '18.2'}%`,
+          item.metrics?.breakdown?.retention?.toFixed(2) || '0.00',
           item.metrics?.netRevenue?.toFixed(2) || '0.00',
           item.status || '',
           `"${(item.guest_phone || '').replace(/"/g, '""')}"`

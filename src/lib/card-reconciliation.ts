@@ -1,9 +1,9 @@
 import { extractBookingIdsFromDescription } from './finance-ids';
 
 /**
- * Conciliación de cobros con tarjeta y de plataformas.
+ * Conciliación de cobros con tarjeta.
  *
- * El dinero que llega por tarjeta de crédito, o por Airbnb y Booking, entra al banco unos días después y con comisiones, así que el
+ * El dinero cobrado con tarjeta de crédito entra al banco unos días después y con comisiones, así que el
  * importe que anota la app al cobrar es una estimación. Estos cobros se anotan como siempre (con su importe y sumados al saldo de la
  * cuenta) y Finanzas los enseña en gris con el botón «Conciliar», hasta que el gerente escribe lo que de verdad llegó al banco.
  *
@@ -45,11 +45,8 @@ export const isReconciled = (description?: string | null) => reconciledEstimate(
 const isAirbnbOrBooking = (channel?: string | null) => /airbnb|booking/i.test(channel || '');
 
 /**
- * ¿Este cobro está por conciliar?
- *  - el ingreso de un check-in de una reserva de Airbnb o Booking (es el depósito de la plataforma, aunque la app lo anote como
- *    transferencia), o
- *  - cualquier cobro de una reserva pagado con tarjeta (directa, Expedia, Google…), en la cuenta que sea.
- * Transferencia y efectivo nunca. Los movimientos anotados a mano en Finanzas (sin «(ID: …)» de una reserva) tampoco.
+ * ¿Este cobro está por conciliar? Cualquier cobro de una reserva pagado con tarjeta (directa, Expedia, Google…), en la cuenta
+ * que sea. El depósito de un check-in de Airbnb o Booking no. Transferencia y efectivo nunca. Los movimientos anotados a mano en Finanzas (sin «(ID: …)» de una reserva) tampoco.
  *
  * Un movimiento no dice de qué canal es: hay que pasar el canal de su reserva (`channelOf`).
  */
@@ -65,8 +62,9 @@ export function needsReconciliation(
   const ids = extractBookingIdsFromDescription(description);
   if (ids.length === 0) return false;
 
-  if (norm(record.payment_method) === 'TARJETA') return true;
-  return OTA_PAYOUT.test(description) && ids.some(id => isAirbnbOrBooking(channelOf(String(id))));
+  // El depósito de Airbnb y Booking se anota ya neto: no se concilia
+  if (norm(record.payment_method) !== 'TARJETA') return false;
+  return !(OTA_PAYOUT.test(description) && ids.some(id => isAirbnbOrBooking(channelOf(String(id)))));
 }
 
 /** Lo que cambia al conciliar: el importe recibido y la diferencia que hay que aplicar al saldo de la cuenta */

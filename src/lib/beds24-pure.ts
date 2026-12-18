@@ -6,6 +6,7 @@
  */
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 import { isVirtualPhone } from '@/lib/virtual-phone';
+import { BOOKING_RETENTION_RATE } from '@/lib/analytics-metrics';
 import { isDummyOrInvalidEmail, cleanGuestEmail } from '@/lib/guest-email';
 
 export { isDummyOrInvalidEmail, cleanGuestEmail };
@@ -832,8 +833,9 @@ export function computeOtaSplit(
       // Sin impuestos en el precio se redondea antes del IVA, como en effectiveOtaCommission: así coinciden al centavo
       const fees = bookingBaseComm + cardProcessing;
       commission = Number(((priceWithoutTax ? Math.round(fees * 100) / 100 : fees) * 1.16).toFixed(2));
-      taxesRetained = Number((totalAmount - roomRate).toFixed(2));
-      netRevenue = Number((roomRate - commission).toFixed(2));
+      // Booking deposita lo que paga el huésped menos sus cargos y la retención (12% de la tarifa), no menos todo el 19%
+      taxesRetained = priceWithoutTax ? 0 : Number(((totalAmount / 1.19) * BOOKING_RETENTION_RATE).toFixed(2));
+      netRevenue = Number((totalAmount - commission - taxesRetained).toFixed(2));
     } else {
       // Airbnb sin sus cifras (reservas anotadas a mano): proporciones reales de 76 reservas que sí las traen. Del total,
       // Airbnb deposita el 70,61 % y cobra el 15,34 % de comisión (71,80 % y 15,59 % en la Habitación Doble, 301 a 306);

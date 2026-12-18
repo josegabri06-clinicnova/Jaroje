@@ -6,13 +6,18 @@ import { effectiveOtaCommission } from '@/lib/analytics-metrics';
 const split = (total: number, channel: string, deposit = 0) => computeOtaSplit(total, channel, 'Habitación 101', '2026-12-10', '2026-12-12', [], 2, 0, deposit);
 
 describe('reparto de una reserva de plataforma (computeOtaSplit)', () => {
-  it('Booking.com: separa IVA+ISH (19%), comisión 18% + 3,1% tarjeta + 16% IVA sobre comisión', () => {
+  it('Booking.com: retiene el 12% de la tarifa, comisión 18% + 3,1% tarjeta + 16% IVA sobre comisión', () => {
     const r = split(1190, 'Booking.com');
     expect(r.isOTA).toBe(true);
     expect(r.channelLabel).toBe('Booking.com');
-    expect(r.taxesRetained).toBe(190);      // 1190 - 1000
+    expect(r.taxesRetained).toBe(120);      // 12% de 1000
     expect(r.commission).toBe(251.59);      // (180 + 36.89) * 1.16 (incluye 16% IVA de factura)
-    expect(r.netRevenue).toBe(748.41);      // 1000 - 251.59
+    expect(r.netRevenue).toBe(818.41);      // 1190 - 251.59 - 120
+  });
+
+  it('Booking.com: el depósito real del 24-sep-2026 (66.52 → 45.75)', () => {
+    const r = split(66.52, 'Booking.com');
+    expect([r.commission, r.taxesRetained, r.netRevenue]).toEqual([14.06, 6.71, 45.75]);
   });
 
   it('Booking.com: lo retenido + la comisión + el neto siempre suman el total (a un centavo)', () => {

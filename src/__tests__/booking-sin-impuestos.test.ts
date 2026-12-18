@@ -21,7 +21,7 @@ describe('Booking.com sin impuestos en el precio', () => {
     expect(bookingPriceExcludesTax('Booking.com', 3427.2, conLineas)).toBe(false);
     expect(bookingPriceExcludesTax('Booking.com', 2880, '')).toBe(false);
     expect(bookingPriceExcludesTax('Airbnb', 2880, sinImpuestos)).toBe(false);
-    expect(bookingRetainedTaxes('Booking.com', 3427.2, conLineas)).toBe(547.2);
-    expect(split(3427.2, false).taxesRetained).toBe(547.2);
+    expect(bookingRetainedTaxes('Booking.com', 3427.2, conLineas)).toBe(345.6);
+    expect(split(3427.2, false).taxesRetained).toBe(345.6);
   });
 });

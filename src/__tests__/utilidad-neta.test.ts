@@ -43,9 +43,9 @@ describe('gasto operativo y apuntes de comisiones', () => {
 
 describe('impuestos retenidos por Booking', () => {
   const nights = '2026-11-01 (1) MXN 1000.00\n2026-11-02 (2) MXN 1000.00';
-  it('saca el 19% incluido en el precio', () => {
-    expect(bookingRetainedTaxes('Booking.com', 2380, nights)).toBe(380);
-    expect(bookingRetainedTaxes('Booking.com', 2380, '')).toBe(380);
+  it('retiene el 12% de la tarifa sin impuestos', () => {
+    expect(bookingRetainedTaxes('Booking.com', 2380, nights)).toBe(240);
+    expect(bookingRetainedTaxes('Booking.com', 2380, '')).toBe(240);
   });
   it('0 si el precio no los lleva, o si no es de Booking', () => {
     expect(bookingRetainedTaxes('Booking.com', 2000, nights)).toBe(0);

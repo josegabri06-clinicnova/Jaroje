@@ -19,7 +19,7 @@ describe('resumen de impuestos por mes', () => {
       row({ channel: 'Airbnb', price: 2930.58, invoice_items: meta(airbnbRate, 449.58) }),
       row({ channel: 'Booking.com', price: 1190 }),
     ], '2026-11');
-    expect(r.retained).toEqual({ airbnb: 411.76, booking: 190 });
+    expect(r.retained).toEqual({ airbnb: 411.76, booking: 120 });
     expect(r.due.direct.total + r.due.expedia.total).toBe(0);
   });
 

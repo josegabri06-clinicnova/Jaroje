@@ -122,10 +122,13 @@ export function bookingPriceExcludesTax(channel: unknown, price: number, rateDes
   return rateSum > 0 && Math.abs(price / rateSum - 1) < 0.03;
 }
 
-/** Impuestos que Booking.com retiene: el 19% (16% IVA + 3% ISH) incluido en el precio; 0 si el precio no los lleva */
+/** Lo que Booking.com retiene antes de depositar, sobre la tarifa sin impuestos: IVA e ISR */
+export const BOOKING_RETENTION_RATE = 0.12;
+
+/** Retención de Booking.com sobre un precio con el 19% incluido (16% IVA + 3% ISH); 0 si el precio no los lleva */
 export function bookingRetainedTaxes(channel: unknown, price: number, rateDescription: unknown): number {
   if (!/booking/i.test(String(channel || '')) || !(price > 0) || bookingPriceExcludesTax(channel, price, rateDescription)) return 0;
-  return Math.round((price - price / 1.19) * 100) / 100;
+  return Math.round((price / 1.19) * BOOKING_RETENTION_RATE * 100) / 100;
 }
 
 /**

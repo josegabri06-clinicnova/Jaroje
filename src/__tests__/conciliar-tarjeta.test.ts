@@ -13,9 +13,11 @@ const d = (id: string, extra = '') => `Ana López (ID: ${id}) - Hab 205 - Cobro 
 const OTA = (id: string, ch: string) => `Ana López (ID: ${id}) - Hab 205 - Cobro Check-in Automático (${ch}) (Operado por: X) | Ingreso Neto (sin comisión ${ch}) [Pending Sync: B24]`;
 
 describe('qué cobros se concilian', () => {
-  it('Airbnb y Booking siempre, aunque la app los anote como transferencia', () => {
-    expect(needsReconciliation({ ...base, payment_method: 'transferencia', description: OTA('97000001', 'Airbnb') }, channelOf)).toBe(true);
-    expect(needsReconciliation({ ...base, payment_method: 'transferencia', description: OTA('88000002', 'Booking.com') }, channelOf)).toBe(true);
+  it('el depósito de Airbnb y Booking no se concilia', () => {
+    for (const payment_method of ['transferencia', 'tarjeta']) {
+      expect(needsReconciliation({ ...base, payment_method, description: OTA('97000001', 'Airbnb') }, channelOf)).toBe(false);
+      expect(needsReconciliation({ ...base, payment_method, description: OTA('88000002', 'Booking.com') }, channelOf)).toBe(false);
+    }
   });
 
   it('un abono en efectivo de una reserva de Airbnb no se concilia', () => {

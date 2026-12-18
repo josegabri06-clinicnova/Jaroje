@@ -80,7 +80,7 @@ export default function TaxSummary() {
           <div className="space-y-1 border-t border-zinc-100 pt-3">
             <p className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Lo retienen las plataformas (informativo)</p>
             <Line label="Airbnb" value={retained.airbnb} />
-            <Line label="Booking.com" value={retained.booking} />
+            <Line label="Booking.com (12%: IVA e ISR)" value={retained.booking} />
             <Line label="Total" value={retained.airbnb + retained.booking} strong />
           </div>
 
