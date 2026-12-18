@@ -402,6 +402,28 @@ export async function upsertConversationMessage(opts: {
   }
 }
 
+/**
+ * Meta acepta la plantilla del conmutador y después avisa de que no se entregó. La llamada que la disparó quedó como
+ * 'plantilla_enviada': se pasa a 'plantilla_fallida' (con el motivo) para que el personal la atienda a mano.
+ */
+async function markConmutadorTemplateFailed(recipient: string, failedAtIso: string, errorCode: unknown, errorMessage: string | null): Promise<void> {
+  try {
+    const canonical = normalizePhone(recipient);
+    const last10 = canonical ? canonical.replace(/\D/g, '').slice(-10) : '';
+    if (last10.length !== 10) return;
+    const since = new Date(Date.parse(failedAtIso) - 24 * 60 * 60 * 1000).toISOString();
+    const reason = [errorCode ? `Meta ${errorCode}` : '', errorMessage || ''].filter(Boolean).join(': ').slice(0, 300);
+    await supabase
+      .from('conmutador_calls')
+      .update({ status: 'plantilla_fallida', notes: `La plantilla no se entregó (${reason || 'sin motivo'}). Contactar al cliente por otra vía.` })
+      .eq('status', 'plantilla_enviada')
+      .ilike('phone', `%${last10}`)
+      .gte('template_sent_at', since);
+  } catch (err) {
+    console.warn('[WhatsApp Status Webhook] No se pudo marcar la llamada del conmutador como fallida:', err);
+  }
+}
+
 export async function updateWhatsAppDeliveryStatus(st: {
   id?: string;
   status?: string;
@@ -531,6 +553,11 @@ export async function updateWhatsAppDeliveryStatus(st: {
           matchedLog = true;
         }
       }
+    }
+
+    // Llamada del conmutador cuya plantilla Meta aceptó pero no pudo entregar: la llamada deja de figurar como "plantilla enviada"
+    if (nextStatus === 'failed' && matchedTemplateName && rawRecipient && /^bienvenido_cliente_llamada/.test(matchedTemplateName)) {
+      await markConmutadorTemplateFailed(rawRecipient, statusIso, errorCode, errorMessage);
     }
 
     // "No entregable": si el número lo trajo una OTA y ya falló dos veces, se deja de usar y se le pide el suyo al huésped
