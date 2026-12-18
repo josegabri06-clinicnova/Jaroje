@@ -1488,15 +1488,17 @@ function ReservasListInner() {
 
             const envelope = paymentMethod === 'efectivo' ? paymentEnvelope : '';
             const finFields = getFinanceAccountFields(paymentReference, '', netDesc);
-            const { error: finErr } = await supabase.from('finances').insert([{
+            const incomeDesc = [envelope, paymentDescription, finFields.description].filter(Boolean).join(' - ');
+            const { data: incomeRows, error: finErr } = await supabase.from('finances').insert([{
               type: 'ingreso',
               amount: finalIncome,
               category: 'Alojamiento',
-              description: `${[envelope, paymentDescription, finFields.description].filter(Boolean).join(' - ')} [Pending Sync: B24]`,
+              description: `${incomeDesc} [Pending Sync: B24]`,
               payment_method: paymentMethod,
               account_id: finFields.accountId,
               date: todayStr
-            }]);
+            }]).select();
+            const incomeId = incomeRows?.[0]?.id;
 
             if (!finErr) {
               if (finFields.accountId) {
@@ -1560,7 +1562,7 @@ function ReservasListInner() {
             }).then(async (b24Res) => {
               if (b24Res.ok) {
                 try {
-                  fetch('/api/reservas/payment', {
+                  const b24PayRes = await fetch('/api/reservas/payment', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -1572,6 +1574,15 @@ function ReservasListInner() {
                       currentDeposit: room.deposit || 0
                     })
                   });
+                  const payData = await b24PayRes.json();
+                  // Beds24 ya lo tiene: se quita la etiqueta de pendiente. Solo si el movimiento sigue igual (no pisar una conciliación)
+                  if (b24PayRes.ok && payData.success && incomeId) {
+                    const { error: syncErr } = await supabase.from('finances')
+                      .update({ description: `${incomeDesc} [Synced: B24]` })
+                      .eq('id', incomeId)
+                      .eq('description', `${incomeDesc} [Pending Sync: B24]`);
+                    if (syncErr) console.error("Error al marcar el cobro como sincronizado:", syncErr);
+                  }
                 } catch (e) { console.error("Error registrando pago en log Beds24:", e); }
               }
             }).catch(e => console.error("Error al actualizar depósito en Beds24 para pago directo:", e));
