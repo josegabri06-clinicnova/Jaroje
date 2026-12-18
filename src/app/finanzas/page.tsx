@@ -14,7 +14,6 @@ import {
   FileSpreadsheet, AlertCircle, Sparkles, Receipt
 } from 'lucide-react';
 import Link from 'next/link';
-import EmployeeModal from '@/components/EmployeeModal';
 import TaxSummary from '@/components/TaxSummary';
 import { Employee, validatePinAsync, getActiveEmployee } from '@/lib/auth';
 import { computeOtaSplit } from '@/lib/beds24-pure';
@@ -24,6 +23,9 @@ import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRat
 import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
 import { needsReconciliation, isReconciled, reconciledEstimate, reconciliation, looksLikeTypo } from '@/lib/card-reconciliation';
 import { isManualOtaEntry } from '@/lib/channels';
+
+/** Firma de las acciones que solo puede hacer el administrador (Finanzas exige su sesión y su PIN) */
+const ADMIN_SIGNATURE: Employee = { employee_num: '999', full_name: 'Administrador', department: 'recepcion' };
  
 type OtaKey = 'booking' | 'airbnb' | 'expedia';
 
@@ -348,8 +350,6 @@ export default function FinanzasPage() {
   }, [accounts, accountsOrder]);
 
   const [syncingRecordId, setSyncingRecordId] = useState<string | null>(null);
-  const [showEmployeeModal, setShowEmployeeModal] = useState(false);
-  const [recordToSync, setRecordToSync] = useState<FinanceRecord | null>(null);
   // Conciliar: el movimiento abierto y el importe que escribe el gerente
   const [reconcileRecord, setReconcileRecord] = useState<FinanceRecord | null>(null);
   const [reconcileAmount, setReconcileAmount] = useState('');
@@ -1067,14 +1067,13 @@ export default function FinanzasPage() {
       }
 
       try {
-        const activeEmp = getActiveEmployee('recepcion');
         await fetch('/api/employee-logs', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            employee_num: activeEmp?.employee_num || '999',
-            employee_name: activeEmp?.full_name || 'Administrador',
-            department: activeEmp?.department || 'recepcion',
+            employee_num: ADMIN_SIGNATURE.employee_num,
+            employee_name: ADMIN_SIGNATURE.full_name,
+            department: ADMIN_SIGNATURE.department,
             module: 'finanzas',
             action: 'cobro_conciliado',
             details: `Concilió un cobro: llegaron $${change.amount} (estimado $${estimate}) a ${current.accounts?.name || 'la cuenta'}: ${cleanDescription(current.description, current.accounts?.name, current.payment_method)}`
@@ -2139,8 +2138,11 @@ export default function FinanzasPage() {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            setRecordToSync(record);
-                            setShowEmployeeModal(true);
+                            // Finanzas es solo del administrador: confirma y firma él, sin códigos de empleados
+                            const paid = reconciledEstimate(record.description) ?? Number(record.amount);
+                            if (confirm(`¿Anotar en Beds24 el cobro de $${paid.toLocaleString('es-MX')}?\n\nComprueba antes que ese pago no esté ya en Beds24, o quedará dos veces.`)) {
+                              handleSyncWithBeds24(record, ADMIN_SIGNATURE);
+                            }
                           }}
                           disabled={syncingRecordId === record.id}
                           className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-xl transition-all shadow-sm flex items-center gap-1 cursor-pointer disabled:opacity-50"
@@ -2767,23 +2769,6 @@ export default function FinanzasPage() {
           </div>
         </div>
       )}
-
-      {/* Modal de Firma de Empleado para Autorizar Conciliación */}
-      <EmployeeModal
-        isOpen={showEmployeeModal}
-        onClose={() => {
-          setShowEmployeeModal(false);
-          setRecordToSync(null);
-        }}
-        module="recepcion"
-        title="Autorización de Conciliación"
-        description="Ingresa tu código de recepcionista para sincronizar este cobro con Beds24."
-        onSuccess={(employee) => {
-          if (recordToSync) {
-            handleSyncWithBeds24(recordToSync, employee);
-          }
-        }}
-      />
 
       {/* Modal de Opciones de Exportación */}
       {showExportChoiceModal && (
