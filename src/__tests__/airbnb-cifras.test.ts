@@ -13,7 +13,7 @@ function checkIn(price: number, commission: number, rate: string) {
 
 describe('cifras de Airbnb', () => {
   it('solo ISH retenido', () => {
-    expect(checkIn(54768.23, 8400.81, detail(45263, 7242.08, 2263.15, 8400.81, 44104.27))).toEqual([44104.27, 8400.81, 2263.15]);
+    expect(checkIn(54768.23, 8400.81, detail(45263, 7242.08, 2263.15, 8400.81, 44104.27))).toEqual([38672.71, 8400.81, 7694.71]); // Beds24 lo manda sin la retención: Airbnb deposita 38,672.71
   });
   it('ISH y además el 12% de la tarifa retenido', () => {
     expect(checkIn(3907.09, 599.3, detail(3229, 516.64, 161.45, 599.3, 2758.86))).toEqual([2758.86, 599.3, 548.93]);

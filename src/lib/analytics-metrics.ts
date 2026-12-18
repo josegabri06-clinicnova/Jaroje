@@ -81,10 +81,25 @@ export function periodBounds(stays: AnalyticsStay[], start: string, end: string)
 /** Aviso del check-in cuando una reserva de Airbnb no trae sus cifras y hay que estimarlas */
 export const AIRBNB_SIN_CIFRAS = '⚠️ Esta reserva de Airbnb no trae las cifras de Beds24. La comisión y los impuestos se han estimado: revísalos en Finanzas.';
 
-/** Lo que Airbnb dice que depositará ("Expected Payout Amount"), solo si viene en pesos; 0 si no está */
+/** IVA que Airbnb entrega al hotel con la tarifa y lo que le retiene de IVA (8%) e ISR (4%) */
+const AIRBNB_VAT_RATE = 0.16;
+const AIRBNB_RETENTION_RATE = 0.12;
+
+/**
+ * Lo que Airbnb depositará ("Expected Payout Amount"), solo si viene en pesos; 0 si no está. En algunas reservas Beds24
+ * manda esa cifra sin descontar la retención (tarifa + IVA - comisión, exacto): entonces se descuenta aquí.
+ */
 function airbnbPayout(rateDescription: unknown): number {
-  const match = /Expected Payout Amount\s+([\d,]+(?:\.\d+)?)\s*MXN/i.exec(String(rateDescription || ''));
-  return match ? Number(match[1].replace(/,/g, '')) : 0;
+  const desc = String(rateDescription || '');
+  const amount = (label: string) => {
+    const match = new RegExp(`${label}\\s+-?([\\d,]+(?:\\.\\d+)?)\\s*MXN`, 'i').exec(desc);
+    return match ? Number(match[1].replace(/,/g, '')) : 0;
+  };
+  const payout = amount('Expected Payout Amount');
+  const base = amount('Base Price');
+  const fee = amount('Host Fee');
+  const withoutRetention = base > 0 && fee > 0 && Math.abs(payout - (base * (1 + AIRBNB_VAT_RATE) - fee)) < 2;
+  return withoutRetention ? Math.round((payout - base * AIRBNB_RETENTION_RATE) * 100) / 100 : payout;
 }
 
 /**
@@ -103,7 +118,7 @@ export function airbnbFigures(channel: unknown, price: number, commission: numbe
 
 /**
  * Impuestos que Airbnb retiene antes de pagar: lo que pagó el huésped, menos la comisión, menos lo que Airbnb dice que
- * entregará ("Expected Payout Amount", tal como llega de Beds24). Sin ese dato, o si viene en otra moneda (los precios de
+ * entregará ("Expected Payout Amount", ya con la retención descontada, ver airbnbPayout). Sin ese dato, o si viene en otra moneda (los precios de
  * la app están en pesos), no se inventa nada: 0.
  */
 export function airbnbRetainedTaxes(channel: unknown, price: number, commission: number, rateDescription: unknown): number {
