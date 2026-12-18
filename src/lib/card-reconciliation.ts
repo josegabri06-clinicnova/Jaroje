@@ -18,7 +18,7 @@ export const RECONCILE_START = '2026-12-18';
 const RECONCILED_TAG = /\[Conciliado:\s*(-?\d+(?:\.\d+)?)\]/i;
 
 /** Cobros de una estancia (no ajustes, traspasos ni cargos de procesamiento) */
-const STAY_CATEGORIES = new Set(['CHECK IN', 'ALOJAMIENTO', 'WALK IN']);
+const STAY_CATEGORIES = new Set(['CHECK IN', 'ALOJAMIENTO', 'WALK IN', 'RESERVA DIRECTA']);
 
 /** El ingreso que la app anota solo en un check-in de Airbnb o Booking: «Cobro Check-in Automático (Airbnb) … | Ingreso Neto» */
 const OTA_PAYOUT = /Cobro Check-in Autom[aá]tico|Ingreso Neto/i;

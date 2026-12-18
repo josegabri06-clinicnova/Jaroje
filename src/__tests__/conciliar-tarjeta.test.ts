@@ -35,6 +35,8 @@ describe('qué cobros se concilian', () => {
   it('tarjeta también en abonos y walk-in', () => {
     expect(needsReconciliation({ ...base, category: 'Alojamiento', payment_method: 'tarjeta', description: d('20000005') }, channelOf)).toBe(true);
     expect(needsReconciliation({ ...base, category: 'Walk In', payment_method: 'tarjeta', description: d('20000005') }, channelOf)).toBe(true);
+    // El anticipo que se cobra al crear la reserva desde «Nueva reserva»
+    expect(needsReconciliation({ ...base, category: 'Reserva Directa', payment_method: 'tarjeta', description: d('20000005') }, channelOf)).toBe(true);
   });
 
   it('no aplica a gastos, a movimientos a mano ni a cobros anteriores al 18 de diciembre', () => {
