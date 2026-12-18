@@ -21,7 +21,7 @@ import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines, booki
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
 import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
-import { needsReconciliation, isReconciled, reconciledEstimate, reconciliation, looksLikeTypo } from '@/lib/card-reconciliation';
+import { needsReconciliation, isReconciled, reconciliation, looksLikeTypo, parseAmount, netAfterCardFee } from '@/lib/card-reconciliation';
 import { isManualOtaEntry } from '@/lib/channels';
 
 /** Firma de las acciones que solo puede hacer el administrador (Finanzas exige su sesión y su PIN) */
@@ -352,6 +352,8 @@ export default function FinanzasPage() {
   // Conciliar: el movimiento abierto y el importe que escribe el gerente
   const [reconcileRecord, setReconcileRecord] = useState<FinanceRecord | null>(null);
   const [reconcileAmount, setReconcileAmount] = useState('');
+  const [reconcileGross, setReconcileGross] = useState('');
+  const [reconcileFee, setReconcileFee] = useState('');
   const [reconciling, setReconciling] = useState(false);
   
   // Filter State
@@ -935,11 +937,19 @@ export default function FinanzasPage() {
   const channelOf = (id: string) => channelById.get(id);
   const toReconcile = (r: FinanceRecord) => needsReconciliation(r, channelOf);
 
+  // Al escribir el bruto o el % se calcula el neto; el neto se puede corregir a mano si el banco abonó otra cifra
+  const applyCardFee = (gross: string, fee: string) => {
+    setReconcileGross(gross);
+    setReconcileFee(fee);
+    const net = netAfterCardFee(parseAmount(gross), parseAmount(fee));
+    if (net !== null) setReconcileAmount(net.toFixed(2));
+    // Sin porcentaje, un neto escrito a mano se respeta; si se acaba de borrar el porcentaje, el calculado ya no vale
+    else if (reconcileFee.trim()) setReconcileAmount('');
+  };
+
   const handleReconcile = async () => {
     if (!reconcileRecord || reconciling) return;
-    const typed = reconcileAmount.replace(/[\s$]/g, '');
-    // "1960,40" (coma decimal) se lee como 1960.40; "1,960.40" (coma de miles) como 1960.40
-    const received = Number(/^\d+,\d{1,2}$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, ''));
+    const received = parseAmount(reconcileAmount);
     if (!Number.isFinite(received) || received <= 0 || received > 10_000_000) {
       alert('Escribe el importe exacto que llegó a tu banco (mayor que cero).');
       return;
@@ -2048,6 +2058,8 @@ export default function FinanzasPage() {
                             e.stopPropagation();
                             setReconcileRecord(record);
                             setReconcileAmount('');
+                            setReconcileGross(String(record.amount));
+                            setReconcileFee('');
                           }}
                           className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 active:scale-95 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-xl transition-all shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
                         >
@@ -2771,15 +2783,39 @@ export default function FinanzasPage() {
             <p className="text-[12px] font-bold text-zinc-400 mt-2">
               La app calculó {formatMoney(reconcileRecord.amount, currencyOf(reconcileRecord.account_id))}
             </p>
-            <label className="block mt-4 text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">
-              Importe exacto que llegó a tu cuenta
+            <div className="grid grid-cols-2 items-end gap-3 mt-4">
+              <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">
+                Cobro bruto
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={reconcileGross}
+                  onChange={e => applyCardFee(e.target.value, reconcileFee)}
+                  placeholder="0.00"
+                  className="w-full mt-1.5 bg-zinc-50 border border-zinc-200 rounded-xl py-3 px-3 outline-none font-extrabold text-[15px] text-zinc-900 focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white"
+                />
+              </label>
+              <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">
+                % comisión tarjeta
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  value={reconcileFee}
+                  onChange={e => applyCardFee(reconcileGross, e.target.value)}
+                  placeholder="Ej. 3.5"
+                  className="w-full mt-1.5 bg-zinc-50 border border-zinc-200 rounded-xl py-3 px-3 outline-none font-extrabold text-[15px] text-zinc-900 focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white"
+                />
+              </label>
+            </div>
+            <label className="block mt-3 text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">
+              Neto que llega a tu cuenta
             </label>
             <div className="relative mt-1.5">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-zinc-400">$</span>
               <input
                 type="text"
                 inputMode="decimal"
-                autoFocus
                 value={reconcileAmount}
                 onChange={e => setReconcileAmount(e.target.value)}
                 placeholder="0.00"

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  needsReconciliation, reconciliation, reconciledEstimate, isReconciled, looksLikeTypo, RECONCILE_START,
+  needsReconciliation, reconciliation, reconciledEstimate, isReconciled, looksLikeTypo, RECONCILE_START, parseAmount, netAfterCardFee,
 } from '@/lib/card-reconciliation';
 import { evaluateDbRequest } from '@/lib/db-gateway';
 
@@ -70,6 +70,14 @@ describe('conciliar', () => {
 
   it('si llegó más de lo estimado, el saldo sube', () => {
     expect(reconciliation(rec, 1010.25).balanceChange).toBe(10.25);
+  });
+
+  it('calcula el neto quitando el % de la tarjeta al bruto', () => {
+    expect(netAfterCardFee(4000, 3.5)).toBe(3860);
+    expect(netAfterCardFee(1234.56, parseAmount('2,9%'))).toBe(1198.76);
+    expect(netAfterCardFee(1000, 0)).toBe(1000);
+    for (const [gross, fee] of [[1000, NaN], [NaN, 3], [1000, -1], [1000, 100]]) expect(netAfterCardFee(gross, fee)).toBeNull();
+    expect([parseAmount('1,960.40'), parseAmount('1960,40'), parseAmount('$ 500')]).toEqual([1960.4, 1960.4, 500]);
   });
 
   it('avisa de importes que se alejan mucho (error al teclear)', () => {

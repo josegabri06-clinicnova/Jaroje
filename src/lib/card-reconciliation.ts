@@ -67,6 +67,19 @@ export function needsReconciliation(
   return !(OTA_PAYOUT.test(description) && ids.some(id => isAirbnbOrBooking(channelOf(String(id)))));
 }
 
+/** Lee lo que se teclea: "1960,40" (coma decimal) y "1,960.40" (coma de miles) son 1960.40; NaN si no es un número */
+export function parseAmount(text: string): number {
+  const typed = text.replace(/[\s$%]/g, '');
+  if (!typed) return NaN;
+  return Number(/^\d+,\d{1,2}$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, ''));
+}
+
+/** Neto de un cobro con tarjeta: el bruto menos el % de comisión, al centavo. null si falta un dato o no tiene sentido */
+export function netAfterCardFee(gross: number, percent: number): number | null {
+  if (!(gross > 0) || !(percent >= 0 && percent < 100)) return null;
+  return Math.round(gross * (100 - percent)) / 100;
+}
+
 /** Lo que cambia al conciliar: el importe recibido y la diferencia que hay que aplicar al saldo de la cuenta */
 export function reconciliation(record: ReconcileRecord, received: number) {
   const estimate = Number(record.amount) || 0;
