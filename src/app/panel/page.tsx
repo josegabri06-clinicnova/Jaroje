@@ -1142,6 +1142,14 @@ export default function AdminDashboard() {
               <p className="text-[11px] font-medium text-amber-500 mt-0.5">Stock de Consumibles</p>
             </div>
           </Link>
+          {/* ASISTENCIA */}
+          <Link href="/asistencia" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-sm flex flex-col gap-3 hover:border-zinc-300 active:scale-[0.98] transition-all">
+            <Clock size={20} className="text-zinc-700" />
+            <div>
+              <p className="text-[14px] font-bold text-zinc-900 tracking-tight">ASISTENCIA</p>
+              <p className="text-[11px] font-medium text-zinc-400 mt-0.5">Entradas · Horas</p>
+            </div>
+          </Link>
           {/* ANALYTICS */}
           <Link href="/analytics" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-sm flex flex-col gap-3 hover:border-zinc-300 active:scale-[0.98] transition-all">
             <BarChart3 size={20} className="text-zinc-700" />

@@ -60,3 +60,8 @@ logs_output.txt
 
 # copia local del script de migración de fotos de tareas
 task-photos-backup-*.json
+
+# configuración y registro del programa del checador (la configuración lleva claves)
+/tools/checador/checador.ini
+/tools/checador/checador_estado.json
+/tools/checador/checador.log*

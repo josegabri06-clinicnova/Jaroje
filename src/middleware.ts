@@ -16,6 +16,8 @@ function isPublicPath(pathname: string): boolean {
     pathname === '/login' ||
     pathname === '/favicon.ico' ||
     pathname === '/api/health' ||
+    // Fichajes del checador: sin sesión; la ruta exige su propia clave (CHECADOR_KEY)
+    pathname === '/api/checador/sync' ||
     // Tarjeta de visita pública de Rolando (archivos estáticos de public/tarjeta) y su service worker
     pathname === '/tarjeta' ||
     pathname.startsWith('/tarjeta/') ||
@@ -155,6 +157,8 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/ajustes') ||
     pathname.startsWith('/panel') ||
     pathname.startsWith('/analytics') ||
+    pathname.startsWith('/asistencia') ||
+    pathname.startsWith('/api/checador') ||
     pathname.startsWith('/api/analytics') ||
     pathname.startsWith('/api/beds24-auth') ||
     pathname === '/api/admin/rates-sync' ||

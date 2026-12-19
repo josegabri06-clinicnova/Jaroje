@@ -4,7 +4,7 @@ import React from 'react';
 import { usePathname } from 'next/navigation';
 
 // Pantallas de gestión que en tablet/escritorio aprovechan el ancho extra (en móvil no cambia nada)
-const WIDE_ROUTES = ['/panel', '/calendario', '/precios', '/analytics', '/finanzas', '/historial', '/inventario', '/equipo', '/mantenimiento'];
+const WIDE_ROUTES = ['/panel', '/calendario', '/precios', '/analytics', '/finanzas', '/historial', '/inventario', '/equipo', '/mantenimiento', '/asistencia'];
 
 export function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
