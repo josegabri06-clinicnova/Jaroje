@@ -28,6 +28,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { format, addDays } from 'date-fns';
+import { hotelToday, portalDates } from '@/lib/hotel-date';
 import { es } from 'date-fns/locale';
 import { DEFAULT_FALLBACK_PHOTO } from '@/lib/room-photos';
 import { MyStayCard, type MyStay } from '@/components/MyStayCard';
@@ -97,13 +98,12 @@ function ReservarContent() {
 
   const [lang, setLang] = useState<'es' | 'en'>(langParam === 'en' ? 'en' : 'es');
 
-  // Fechas por defecto: mañana a 1 día después (1 noche por defecto)
-  const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
-  const defaultCheckIn = useMemo(() => format(addDays(new Date(), 1), 'yyyy-MM-dd'), []);
-  const defaultCheckOut = useMemo(() => format(addDays(new Date(), 2), 'yyyy-MM-dd'), []);
+  // Fechas por defecto: mañana a 1 día después (1 noche por defecto).
+  // "Hoy" es el de México, no el del teléfono: un huésped en España ya está en el día siguiente cuando en el hotel todavía es hoy
+  const dates = useMemo(() => portalDates(), []);
+  const { today: todayStr, checkIn: defaultCheckIn, checkOut: defaultCheckOut } = dates;
   // Beds24 solo permite reservar noches hasta 365 días desde hoy (última noche: hoy+365, salida: hoy+366)
-  const maxCheckInStr = useMemo(() => format(addDays(new Date(), 365), 'yyyy-MM-dd'), []);
-  const maxCheckOutStr = useMemo(() => format(addDays(new Date(), 366), 'yyyy-MM-dd'), []);
+  const { maxCheckIn: maxCheckInStr, maxCheckOut: maxCheckOutStr } = dates;
 
   const [checkIn, setCheckIn] = useState(() => checkInParam || defaultCheckIn);
   const [checkOut, setCheckOut] = useState(() => {
@@ -120,12 +120,12 @@ function ReservarContent() {
 
   // Fecha mínima permitida de check-out (al menos 1 día después de check-in)
   const minCheckOut = useMemo(() => {
-    if (!checkIn) return format(addDays(new Date(), 1), 'yyyy-MM-dd');
+    if (!checkIn) return hotelToday(1);
     try {
       const d = new Date(checkIn + 'T12:00:00');
       return format(addDays(d, 1), 'yyyy-MM-dd');
     } catch {
-      return format(addDays(new Date(), 1), 'yyyy-MM-dd');
+      return hotelToday(1);
     }
   }, [checkIn]);
 

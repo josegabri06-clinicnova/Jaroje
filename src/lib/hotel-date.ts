@@ -23,7 +23,20 @@ export function isBeforeHotelToday(date: unknown): boolean {
  */
 export const isPastPick = (date: unknown) => String(date ?? '') >= '2000-01-01' && isBeforeHotelToday(date);
 
+/**
+ * Fechas que usa el portal público de reservas: siempre las de México, no las del teléfono del huésped (alguien en España ya está
+ * en el día siguiente mientras en el hotel todavía es hoy, y el portal le quitaba la noche de hoy).
+ */
+export function portalDates() {
+  const today = hotelDate(); // se lee una sola vez: si cada fecha leyera la hora por su cuenta, a medianoche podrían salir de días distintos
+  return { today, checkIn: shiftDay(today, 1), checkOut: shiftDay(today, 2), maxCheckIn: shiftDay(today, 365), maxCheckOut: shiftDay(today, 366) };
+}
+
 /** Hoy en el hotel, más o menos los días indicados (aritmética de calendario, sin horas). */
 export function hotelToday(offsetDays = 0): string {
-  return new Date(Date.parse(`${hotelDate()}T00:00:00Z`) + offsetDays * 86_400_000).toISOString().slice(0, 10);
+  return shiftDay(hotelDate(), offsetDays);
 }
+
+/** Un día aaaa-mm-dd más o menos los días indicados (aritmética de calendario, sin horas). */
+const shiftDay = (day: string, offsetDays: number): string =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + offsetDays * 86_400_000).toISOString().slice(0, 10);
