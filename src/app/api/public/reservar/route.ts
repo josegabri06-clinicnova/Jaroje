@@ -353,7 +353,8 @@ export async function POST(req: Request) {
       .from('beds24_reservations')
       .select('id, created_at')
       .gte('created_at', fiveMinutesAgo)
-      .or(`phone.like.%${last10}%,guest_phone.like.%${last10}%`)
+      // Solo existe `guest_phone`: con una columna `phone` inexistente la consulta daba error y el candado nunca frenaba nada
+      .like('guest_phone', `%${last10}%`)
       .limit(1);
 
     if (recentCreated && recentCreated.length > 0) {
