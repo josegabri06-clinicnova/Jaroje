@@ -21,7 +21,7 @@ import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines, booki
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
 import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
-import { needsReconciliation, isReconciled, reconciliation, looksLikeTypo, parseAmount, netAfterCardFee } from '@/lib/card-reconciliation';
+import { needsReconciliation, isReconciled, reconciliation, looksLikeTypo, parseAmount, netAfterCardFee, heldByAccount, shownBalance } from '@/lib/card-reconciliation';
 import { isManualOtaEntry } from '@/lib/channels';
 
 /** Firma de las acciones que solo puede hacer el administrador (Finanzas exige su sesión y su PIN) */
@@ -936,6 +936,9 @@ export default function FinanzasPage() {
   const channelById = useMemo(() => new Map<string, string>(reservations.map(r => [String(r.id), String(r.channel || '')])), [reservations]);
   const channelOf = (id: string) => channelById.get(id);
   const toReconcile = (r: FinanceRecord) => needsReconciliation(r, channelOf);
+  // El saldo guardado de la cuenta ya suma los cobros por conciliar; Finanzas enseña el saldo real, sin ellos
+  const heldMap = useMemo(() => heldByAccount(records, id => channelById.get(id)), [records, channelById]);
+  const shownAccounts = useMemo(() => accounts.map(a => ({ ...a, balance: shownBalance(a.balance, heldMap.get(a.id) || 0) })), [accounts, heldMap]);
 
   // Al escribir el bruto o el % se calcula el neto; el neto se puede corregir a mano si el banco abonó otra cifra
   const applyCardFee = (gross: string, fee: string) => {
@@ -1551,7 +1554,7 @@ export default function FinanzasPage() {
     document.body.removeChild(link);
   };
 
-  const totalGeneral = accounts
+  const totalGeneral = shownAccounts
     .filter(curr => curr.group_type !== 'COMISIONES')
     .reduce((acc, curr) => acc + convertToMXN(curr.balance, curr.currency), 0);
 
@@ -1738,7 +1741,7 @@ export default function FinanzasPage() {
 
           {/* Cuadrículas Agrupadas de Cuentas Contables */}
           {financeGroups.map(group => {
-            const groupAccounts = sortAccounts(accounts).filter(a => a.group_type === group.type);
+            const groupAccounts = sortAccounts(shownAccounts).filter(a => a.group_type === group.type);
             const total = groupAccounts.reduce((sum, curr) => sum + convertToMXN(curr.balance, curr.currency), 0);
             const IconComponent = group.icon;
             // En Comisiones, cada plataforma tiene su cuadro con la comisión del periodo; su cuenta de Finanzas va dentro de él
@@ -1836,6 +1839,11 @@ export default function FinanzasPage() {
                             </span>
                             <span className="text-[8px] text-zinc-455 font-extrabold uppercase ml-0.5">{acc.currency}</span>
                           </div>
+                          {(heldMap.get(acc.id) || 0) > 0 && (
+                            <span className="text-[9px] font-bold text-zinc-400 leading-tight mt-1.5">
+                              Por conciliar ${Math.round(heldMap.get(acc.id) || 0).toLocaleString('es-MX')}
+                            </span>
+                          )}
                           {acc.currency !== 'MXN' && (
                             <span className="text-[9px] font-bold text-zinc-400/90 leading-none mt-1.5 pt-1 border-t border-dashed border-zinc-250">
                               ≈${Math.round(convertToMXN(acc.balance, acc.currency)).toLocaleString('es-MX', { maximumFractionDigits: 0 })}
@@ -2353,7 +2361,7 @@ export default function FinanzasPage() {
                 {/* REAL-TIME PREVIEW FOR FORM AMOUNT & CALCULATOR */}
                 {(() => {
                   const evalAmount = evaluateMath(formAmount);
-                  const selectedAcc = accounts.find(a => a.id === formAccountId);
+                  const selectedAcc = shownAccounts.find(a => a.id === formAccountId);
                   if (formAmount && evalAmount > 0 && selectedAcc) {
                     return (
                       <div className="mt-3 p-3.5 bg-zinc-50 border border-zinc-200 rounded-2xl space-y-2 animate-in slide-in-from-top-2 duration-300">
@@ -2406,7 +2414,7 @@ export default function FinanzasPage() {
 
               {/* DETALLES DE CUENTA DINÁMICOS */}
               {(() => {
-                const selectedAcc = accounts.find(a => a.id === formAccountId);
+                const selectedAcc = shownAccounts.find(a => a.id === formAccountId);
                 if (!selectedAcc) return null;
                 return (
                   <div className="space-y-4 animate-in fade-in duration-300">
@@ -2416,6 +2424,9 @@ export default function FinanzasPage() {
                       <p className="text-3xl font-black text-zinc-900 tracking-tight">
                         ${Math.round(selectedAcc.balance).toLocaleString('es-MX')} <span className="text-xs text-zinc-400 font-bold">{selectedAcc.currency || 'MXN'}</span>
                       </p>
+                      {(heldMap.get(selectedAcc.id) || 0) > 0 && (
+                        <p className="text-[10px] font-bold text-zinc-400 mt-1">Sin contar ${Math.round(heldMap.get(selectedAcc.id) || 0).toLocaleString('es-MX')} por conciliar</p>
+                      )}
                     </div>
                   </div>
                 );
@@ -2979,7 +2990,7 @@ export default function FinanzasPage() {
                   className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none font-bold text-[13px] focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white text-zinc-900 cursor-pointer transition-all duration-300"
                 >
                   <option value="">Selecciona origen...</option>
-                  {sortAccounts(accounts).map(acc => (
+                  {sortAccounts(shownAccounts).map(acc => (
                     <option key={acc.id} value={acc.id}>{acc.name} (${Math.round(acc.balance).toLocaleString('es-MX')} {acc.currency})</option>
                   ))}
                 </select>
@@ -2994,7 +3005,7 @@ export default function FinanzasPage() {
                   className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none font-bold text-[13px] focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white text-zinc-900 cursor-pointer transition-all duration-300"
                 >
                   <option value="">Selecciona destino...</option>
-                  {sortAccounts(accounts).map(acc => (
+                  {sortAccounts(shownAccounts).map(acc => (
                     <option key={acc.id} value={acc.id}>{acc.name} (${Math.round(acc.balance).toLocaleString('es-MX')} {acc.currency})</option>
                   ))}
                 </select>

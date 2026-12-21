@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  needsReconciliation, reconciliation, reconciledEstimate, isReconciled, looksLikeTypo, RECONCILE_START, parseAmount, netAfterCardFee,
+  needsReconciliation, reconciliation, heldByAccount, shownBalance, reconciledEstimate, isReconciled, looksLikeTypo, RECONCILE_START, parseAmount, netAfterCardFee,
 } from '@/lib/card-reconciliation';
 import { evaluateDbRequest } from '@/lib/db-gateway';
 
@@ -99,5 +99,54 @@ describe('conciliar: peticiones que acepta la pasarela', () => {
   it('actualiza importe y descripción solo si el importe sigue igual', () => {
     const body = JSON.stringify({ amount: 960.4, description: 'Ana (ID: 20000005) [Conciliado: 1000.00]' });
     expect(call('PATCH', 'id=eq.123&amount=eq.1000&select=id', body).ok).toBe(true);
+  });
+});
+
+describe('saldo real de las cuentas (sin lo que está por conciliar)', () => {
+  const card = (id: string, account_id: string, amount: number, extra: Record<string, unknown> = {}) =>
+    ({ ...base, id, account_id, amount, payment_method: 'tarjeta', description: d('20000005'), ...extra });
+
+  it('suma por cuenta solo los cobros por conciliar', () => {
+    const held = heldByAccount([
+      card('a', 'hsbc', 1000.5),
+      card('b', 'hsbc', 2000),
+      card('c', 'mp', 300),
+      card('d', 'hsbc', 999, { payment_method: 'transferencia' }),                       // transferencia: cuenta siempre
+      card('e', 'hsbc', 999, { date: '2026-12-17' }),                                    // anterior al 18: cuenta siempre
+      card('f', 'hsbc', 999, { description: d('20000005') + ' [Conciliado: 999.00]' }),  // ya conciliado
+      card('g', 'hsbc', 999, { type: 'gasto' }),
+      card('h', null as unknown as string, 999),                                         // sin cuenta
+    ], channelOf);
+    expect(held.get('hsbc')).toBe(3000.5);
+    expect(held.get('mp')).toBe(300);
+    expect(held.size).toBe(2);
+  });
+
+  it('sin cobros por conciliar no resta nada', () => {
+    expect(heldByAccount([], channelOf).size).toBe(0);
+  });
+
+  it('el saldo enseñado es el guardado menos lo pendiente, al centavo', () => {
+    expect(shownBalance(10000, 3000.5)).toBe(6999.5);
+    expect(shownBalance('10000.10', 0.1)).toBe(10000);
+    expect(shownBalance(null, 0)).toBe(0);
+  });
+
+  it('al conciliar, el saldo enseñado sube justo lo que llegó al banco', () => {
+    const stored = 10000;                                   // ya incluye el cobro estimado de 1000
+    const record = card('a', 'hsbc', 1000);
+    const before = shownBalance(stored, heldByAccount([record], channelOf).get('hsbc') || 0);
+    expect(before).toBe(9000);
+    const c = reconciliation(record, 960.4);
+    const storedAfter = stored + c.balanceChange;           // el saldo guardado se corrige por la diferencia
+    const after = shownBalance(storedAfter, heldByAccount([{ ...record, amount: c.amount, description: c.description }], channelOf).get('hsbc') || 0);
+    expect(after).toBe(9960.4);                             // 9000 + lo recibido
+  });
+
+  it('borrar un cobro pendiente no cambia el saldo enseñado (nunca estuvo contando)', () => {
+    const record = card('a', 'hsbc', 1000);
+    const before = shownBalance(10000, heldByAccount([record], channelOf).get('hsbc') || 0);
+    const after = shownBalance(10000 - 1000, heldByAccount([], channelOf).get('hsbc') || 0); // se borra: el saldo guardado baja 1000
+    expect(after).toBe(before);
   });
 });
