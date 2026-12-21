@@ -67,6 +67,25 @@ export function needsReconciliation(
   return !(OTA_PAYOUT.test(description) && ids.some(id => isAirbnbOrBooking(channelOf(String(id)))));
 }
 
+/**
+ * Lo que cada cuenta tiene sumado por cobros todavía sin conciliar (id de cuenta → importe). El saldo guardado de la cuenta sí los
+ * incluye; Finanzas los resta al mostrarlo para enseñar el saldo real, y al conciliar pasan a contar con lo que de verdad llegó.
+ */
+export function heldByAccount(
+  records: Array<ReconcileRecord & { account_id?: string | null }>,
+  channelOf: (reservationId: string) => string | undefined,
+): Map<string, number> {
+  const held = new Map<string, number>();
+  for (const r of records) {
+    if (!r.account_id || !needsReconciliation(r, channelOf)) continue;
+    held.set(r.account_id, Math.round(((held.get(r.account_id) || 0) + (Number(r.amount) || 0)) * 100) / 100);
+  }
+  return held;
+}
+
+/** Saldo que se enseña de una cuenta: el guardado menos lo que está por conciliar, al centavo */
+export const shownBalance = (stored: unknown, held: number) => Math.round(((Number(stored) || 0) - held) * 100) / 100;
+
 /** Lee lo que se teclea: "1960,40" (coma decimal) y "1,960.40" (coma de miles) son 1960.40; NaN si no es un número */
 export function parseAmount(text: string): number {
   const typed = text.replace(/[\s$%]/g, '');
