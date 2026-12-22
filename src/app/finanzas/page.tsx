@@ -2841,7 +2841,7 @@ export default function FinanzasPage() {
               <p className={`text-[12px] font-extrabold mt-2 ${Number.isFinite(reconcileValue) ? 'text-emerald-600' : 'text-rose-500'}`}>
                 {Number.isFinite(reconcileValue)
                   ? `= $${reconcileValue.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                  : 'No entiendo la cuenta. Usa números con + - * / y paréntesis'}
+                  : 'No entiendo la cuenta. Usa números con + - * / % y paréntesis'}
               </p>
             )}
             <p className="text-[11px] text-zinc-400 font-medium mt-2 leading-snug">
