@@ -83,3 +83,21 @@ export async function readBeds24BookingsFromMirror(): Promise<ReturnType<typeof 
   }
   return data.map(mirrorRowToBooking);
 }
+
+/**
+ * Reservas (no canceladas) de la copia de Supabase cuya SALIDA fue ese día. A diferencia de `readBeds24BookingsFromMirror`, no se limita
+ * a los últimos 180 días: sirve para escribir a huéspedes que salieron hace casi un año. Lanza el error si la lectura falla.
+ */
+export async function readBeds24BookingsCheckingOutOn(day: string): Promise<ReturnType<typeof mirrorRowToBooking>[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('Fecha de salida no válida');
+  const { data, error } = await fetchAllRows<MirrorRow>((a, b) => supabase
+    .from('beds24_reservations')
+    .select(COLUMNS)
+    .neq('status', 'cancelled')
+    .not('room_id', 'in', `(${LOCAL_ROOM_IDS.join(',')})`)
+    .eq('check_out', day)
+    .order('id', { ascending: true })
+    .range(a, b));
+  if (error) throw new Error((error as Error)?.message || String(error));
+  return (data || []).map(mirrorRowToBooking);
+}

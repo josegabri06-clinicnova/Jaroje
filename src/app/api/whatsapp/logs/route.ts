@@ -53,6 +53,7 @@ const TEMPLATE_LABELS: Record<string, string> = {
   recibimiento_nuevamente_v2: 'Seguimiento post-estancia',
   recibimiento_nuevamente_5m: 'Seguimiento post-estancia',
   recibimiento_nuevamente_10m: 'Seguimiento post-estancia',
+  recibimiento_nuevamente_11m: 'Seguimiento post-estancia',
   pago_anticipo_recibido: 'Confirmación de anticipo / pago',
   comprobante_anticipo_recibido: 'Comprobante recibido (50%)',
   comprobante_anticipo_recibido_v2: 'Comprobante de anticipo recibido',

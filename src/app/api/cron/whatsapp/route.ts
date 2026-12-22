@@ -3,7 +3,9 @@ import crypto from 'crypto';
 import { getBeds24Bookings, getBeds24Token, clearBeds24Cache, areBookingsInSameGroup, extractPhoneFromBookingData, updateBeds24BookingPhone } from '@/lib/beds24';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { deleteCancelledReservationFinances } from '@/lib/finances';
-import { readBeds24BookingsFromMirror } from '@/lib/beds24-mirror';
+import { readBeds24BookingsCheckingOutOn, readBeds24BookingsFromMirror } from '@/lib/beds24-mirror';
+import { LOYALTY_DAYS_AFTER_CHECKOUT, LOYALTY_LOG_KEY, isLoyaltyDue, isLoyaltyHour } from '@/lib/loyalty-followup';
+import { isTestGuest } from '@/lib/cancellation-policy';
 import {
   normalizePhone,
   sendTemplate1_SolicitudRecibida,
@@ -382,8 +384,8 @@ export async function GET(req: Request) {
     } catch (otaLogErr) {
       console.warn('[Cron WhatsApp] No se pudo precargar ota_messages_log:', otaLogErr);
     }
-    // La fidelización (5 y 10 meses) va solo por WhatsApp: pasado tanto tiempo las OTAs ya no permiten escribir en el chat
-    const WHATSAPP_ONLY_TEMPLATES = new Set(['recibimiento_nuevamente_5m', 'recibimiento_nuevamente_10m']);
+    // La fidelización (11 meses tras el check-out) va solo por WhatsApp: pasado tanto tiempo las OTAs ya no permiten escribir en el chat
+    const WHATSAPP_ONLY_TEMPLATES = new Set([LOYALTY_LOG_KEY]);
 
     // --- PRECARGA PARA CANCELACIÓN DE 3 HORAS ---
     // Obtener logs de 'ultimo_aviso' y reactivaciones en los últimos 7 días
@@ -456,14 +458,27 @@ export async function GET(req: Request) {
     const tomorrowStr = getMexicoDateStr(1);
     const yesterdayStr = getMexicoDateStr(-1);
     
-    // Rango de fechas para fidelización Mensaje 10 (5 meses = 150 días, 10 meses = 300 días)
-    const fiveMonthsAgoCheckinStr = getMexicoDateStr(-150);
-    const tenMonthsAgoCheckinStr = getMexicoDateStr(-300);
+    // Fidelización Mensaje 10: a los 11 meses del check-OUT (330 días). Ya no se envía a los 5 ni a los 10 meses del check-in
+    const elevenMonthsAgoCheckoutStr = getMexicoDateStr(-LOYALTY_DAYS_AFTER_CHECKOUT);
+
+    // Quienes salieron hace 11 meses ya no están en `allBookings` (solo trae check-ins de los últimos 180 días): se leen aparte, solo en
+    // la franja de envío, y únicamente para este mensaje. Nunca pasan por las demás reglas (confirmaciones, avisos, cancelaciones…)
+    const loyaltyOnly = new Set<object>();
+    if (isLoyaltyHour(currentHour)) {
+      try {
+        const known = new Set(allBookings.map(b => String(b.id)));
+        for (const old of await readBeds24BookingsCheckingOutOn(elevenMonthsAgoCheckoutStr)) {
+          if (!known.has(String(old.id))) loyaltyOnly.add(old);
+        }
+      } catch (loyaltyErr) {
+        console.warn('[Cron WhatsApp] No se pudieron leer las reservas con salida hace 11 meses:', (loyaltyErr as Error)?.message);
+      }
+    }
 
     const reports: string[] = [];
 
     // 6. Recorrer reservaciones y aplicar reglas de Floren
-    for (const booking of allBookings) {
+    for (const booking of [...allBookings, ...loyaltyOnly] as typeof allBookings) {
       try {
         const bookingIdStr = String(booking.id);
         const rawPhone = booking.phone || booking.mobile || booking.guest_phone;
@@ -519,7 +534,7 @@ export async function GET(req: Request) {
             const res = await waSender();
             if (res.success) {
               // sendWhatsAppTemplate ya registra/actualiza whatsapp_logs con templateName.
-              // Solo agregamos registro extra cuando logKey difiere de templateName (ej. recibimiento_nuevamente_5m / _10m).
+              // Solo agregamos registro extra cuando logKey difiere de templateName (ej. recibimiento_nuevamente_11m).
               if (logKey !== templateName && !res.data?.deduplicated) {
                 await supabase.from('whatsapp_logs').insert([{
                   reservation_id: bookingIdStr,
@@ -550,6 +565,18 @@ export async function GET(req: Request) {
             }
           }
         };
+
+        // Fidelización a los 11 meses de la salida. Solo estancias confirmadas: no las pendientes, solicitudes ni bloqueos de habitación;
+        // y las reservas de prueba nunca lo reciben
+        const sendLoyalty11 = async () => {
+          if (booking.status !== 'confirmed' || isTestGuest(booking.guest_name) || isTemplateSentToGroup(LOYALTY_LOG_KEY)) return;
+          await dispatchTemplate('recibimiento_nuevamente', () => sendTemplate10_RecibimientoNuevamente(booking), 'Mensaje 10 (Fidelización 11 meses tras la salida)', LOYALTY_LOG_KEY);
+        };
+        // Las que solo se leyeron para este mensaje no siguen con ninguna otra regla
+        if (loyaltyOnly.has(booking)) {
+          if (isLoyaltyHour(currentHour) && isLoyaltyDue(booking.check_out, elevenMonthsAgoCheckoutStr)) await sendLoyalty11();
+          continue;
+        }
 
         // --- REGLA: Cancelación Automática 3h tras Último Aviso enviado desde la app (Solo Reservas Directas/Locales con anticipo pendiente, NUNCA OTAs prepagadas Airbnb/Booking/Vrbo/Expedia) ---
         const isCancelled = booking.status === 'cancelled' || String(booking.status) === '0';
@@ -907,17 +934,9 @@ export async function GET(req: Request) {
           }
         }
 
-        // --- MENSAJE 10: ¡Nos encantará recibirte nuevamente! (5 y 10 meses posteriores al Check-In) ---
-        if (currentHour >= 10 && currentHour < 14) {
-          if (cleanCheckIn === fiveMonthsAgoCheckinStr) {
-            if (!isTemplateSentToGroup('recibimiento_nuevamente_5m')) {
-              await dispatchTemplate('recibimiento_nuevamente', () => sendTemplate10_RecibimientoNuevamente(booking), 'Mensaje 10 (Fidelización 5 meses)', 'recibimiento_nuevamente_5m');
-            }
-          } else if (cleanCheckIn === tenMonthsAgoCheckinStr) {
-            if (!isTemplateSentToGroup('recibimiento_nuevamente_10m')) {
-              await dispatchTemplate('recibimiento_nuevamente', () => sendTemplate10_RecibimientoNuevamente(booking), 'Mensaje 10 (Fidelización 10 meses)', 'recibimiento_nuevamente_10m');
-            }
-          }
+        // --- MENSAJE 10: ¡Nos encantará recibirte nuevamente! (11 meses después del Check-Out) ---
+        if (isLoyaltyHour(currentHour) && isLoyaltyDue(cleanCheckOut, elevenMonthsAgoCheckoutStr)) {
+          await sendLoyalty11();
         }
       } catch (bookingErr: any) {
         console.error(`[Cron WhatsApp] Error procesando reserva ${booking.id}:`, bookingErr);
