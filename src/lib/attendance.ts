@@ -84,12 +84,14 @@ export function buildShifts(punches: Punch[], now: string): Shift[] {
   return shifts.map((s, i) => (s.status === 'en_curso' && i < shifts.length - 1 ? { ...s, status: 'revisar' as const } : s));
 }
 
+/** Días que abarca un rango aaaa-mm-dd, ambos extremos incluidos */
+export const daysBetween = (from: string, to: string) => Math.round((ms(`${to}T00:00:00`) - ms(`${from}T00:00:00`)) / 86_400_000) + 1;
+
 /**
- * Semana (lunes a domingo) de todos los empleados. `punches` debe traer también el día anterior y el siguiente,
+ * Horas de todos los empleados entre dos días (ambos incluidos). `punches` debe traer también el día anterior y el siguiente,
  * para emparejar los turnos que cruzan la medianoche.
  */
-export function buildWeek(punches: Punch[], monday: string, now: string): EmployeeWeek[] {
-  const sunday = addDays(monday, 6);
+export function buildRange(punches: Punch[], from: string, to: string, now: string): EmployeeWeek[] {
   const byEmployee = new Map<string, Punch[]>();
   for (const p of punches) {
     const list = byEmployee.get(p.employee_num);
@@ -99,10 +101,10 @@ export function buildWeek(punches: Punch[], monday: string, now: string): Employ
   const week: EmployeeWeek[] = [];
   for (const [employee_num, list] of byEmployee) {
     const all = buildShifts(list, now);
-    const shifts = all.filter(s => s.date >= monday && s.date <= sunday);
+    const shifts = all.filter(s => s.date >= from && s.date <= to);
     const last = all[all.length - 1];
     const presence: Presence = last?.out ? 'salio' : last?.status === 'en_curso' ? 'trabajando' : 'revisar';
-    // Quien sigue dentro de un turno que empezó la semana anterior (noche del domingo) también sale, aunque aún no tenga horas esta semana
+    // Quien sigue dentro de un turno que empezó antes del rango (noche anterior) también sale, aunque aún no tenga horas en él
     if (shifts.length === 0 && presence !== 'trabajando') continue;
     week.push({
       employee_num,
@@ -116,3 +118,6 @@ export function buildWeek(punches: Punch[], monday: string, now: string): Employ
   }
   return week.sort((a, b) => Number(a.employee_num) - Number(b.employee_num));
 }
+
+/** Semana (lunes a domingo) de todos los empleados */
+export const buildWeek = (punches: Punch[], monday: string, now: string) => buildRange(punches, monday, addDays(monday, 6), now);

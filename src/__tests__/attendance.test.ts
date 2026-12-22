@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildShifts, buildWeek, mondayOf, type Punch } from '@/lib/attendance';
+import { buildRange, buildShifts, buildWeek, daysBetween, mondayOf, type Punch } from '@/lib/attendance';
 
 const p = (at: string, punch: number, employee_num = '103'): Punch => ({ employee_num, punched_at: at, punch, device_name: '103 INES' });
 const NOW = '2026-12-18 12:00:00';
@@ -93,5 +93,48 @@ describe('semáforo: trabajando o ya fichó la salida', () => {
 
   it('quien ya salió y no tiene turnos esta semana no aparece', () => {
     expect(buildWeek([p('2026-12-20T22:00:00', 0), p('2026-12-21T05:00:00', 1)], '2026-12-21', '2026-12-21 09:00:00')).toEqual([]);
+  });
+});
+
+describe('rango de fechas libre', () => {
+  const day = (d: number, hin = '08:00:00', hout = '16:00:00', num = '103') => [
+    p(`2026-12-${String(d).padStart(2, '0')}T${hin}`, 0, num), p(`2026-12-${String(d).padStart(2, '0')}T${hout}`, 1, num),
+  ];
+  const NOW_RANGE = '2026-12-31 12:00:00';
+
+  it('cuenta los días de un rango con ambos extremos', () => {
+    expect(daysBetween('2026-12-15', '2026-12-30')).toBe(16);
+    expect(daysBetween('2026-12-15', '2026-12-15')).toBe(1);
+    expect(daysBetween('2026-12-14', '2026-12-20')).toBe(7);
+  });
+
+  it('del 15 al 30 suma solo esos días, aunque cruce dos semanas', () => {
+    const punches = [...day(13), ...day(15), ...day(21), ...day(30), ...day(31)];
+    const [ines] = buildRange(punches, '2026-12-15', '2026-12-30', NOW_RANGE);
+    expect(ines.shifts.map(s => s.date)).toEqual(['2026-12-15', '2026-12-21', '2026-12-30']);
+    expect(ines.minutes).toBe(3 * 480);
+  });
+
+  it('un rango de un solo día funciona', () => {
+    const [ines] = buildRange([...day(14), ...day(15), ...day(16)], '2026-12-15', '2026-12-15', NOW_RANGE);
+    expect(ines.shifts).toHaveLength(1);
+    expect(ines.minutes).toBe(480);
+  });
+
+  it('el turno de noche del último día del rango cuenta entero y el del día anterior al inicio no', () => {
+    const punches = [p('2026-12-14T22:00:00', 0), p('2026-12-15T06:00:00', 1), p('2026-12-30T22:00:00', 0), p('2026-12-31T06:00:00', 1)];
+    const [ines] = buildRange(punches, '2026-12-15', '2026-12-30', NOW_RANGE);
+    expect(ines.shifts.map(s => s.date)).toEqual(['2026-12-30']);
+    expect(ines.minutes).toBe(480);
+  });
+
+  it('buildWeek es lo mismo que el rango lunes a domingo', () => {
+    const punches = [...day(14), ...day(20), ...day(21)];
+    expect(buildWeek(punches, '2026-12-14', NOW_RANGE)).toEqual(buildRange(punches, '2026-12-14', '2026-12-20', NOW_RANGE));
+  });
+
+  it('cada empleado suma solo lo suyo en el rango', () => {
+    const list = buildRange([...day(16), ...day(17, '09:00:00', '13:00:00', '110')], '2026-12-15', '2026-12-30', NOW_RANGE);
+    expect(list.map(e => [e.employee_num, e.minutes])).toEqual([['103', 480], ['110', 240]]);
   });
 });
