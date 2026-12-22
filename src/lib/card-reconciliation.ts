@@ -94,16 +94,17 @@ export function parseAmount(text: string): number {
 }
 
 /** ¿Lo tecleado es una cuenta (`6000 - 250 - 17`) y no un importe suelto? Un signo al inicio ("-5") no cuenta */
-export const isExpression = (text: string) => /[\d)\s][+\-*/×÷x][\s\d(.,$-]/i.test(text.replace(/^[\s=]+/, '').trim());
+export const isExpression = (text: string) => /%/.test(text) || /[\d)\s][+\-*/×÷x][\s\d(.,$-]/i.test(text.replace(/^[\s=]+/, '').trim());
 
 /**
  * Importe que escribe el gerente, con cuentas: `6000 - 250 - 17` → 5733. Admite + − × ÷ (también * / x), paréntesis y decimales.
- * Sin porcentajes. Un importe suelto se lee igual que parseAmount ("1,960.40", "1960,40"). NaN si no se entiende o sale infinito.
+ * El % es sobre el número anterior: `6000 - 350 - 17%` = 6000 − 350 − 59.50. Un importe suelto se lee igual que parseAmount ("1,960.40", "1960,40"). NaN si no se entiende o sale infinito.
  * Es un analizador propio: no usa eval ni Function con lo que escribe la persona.
  */
 export function evaluateAmount(text: string): number {
   // Sin la x: Number() entiende "0x10" como 16 y aquí la x es un por
-  const plain = /x/i.test(text) ? NaN : parseAmount(text);
+  // Con % es siempre una cuenta (parseAmount se come el signo)
+  const plain = /[x%]/i.test(text) ? NaN : parseAmount(text);
   if (Number.isFinite(plain)) return plain;
 
   const src = text
@@ -114,20 +115,39 @@ export function evaluateAmount(text: string): number {
     .replace(/[×x]/gi, '*')
     .replace(/÷/g, '/')
     .replace(/[−–]/g, '-');
-  if (!src || !/^[\d+\-*/().]+$/.test(src) || src.length > 80) return NaN;
+  if (!src || !/^[\d+\-*/().%]+$/.test(src) || src.length > 80) return NaN;
 
   let pos = 0;
   const peek = () => src[pos];
-  // expresión := término (('+'|'-') término)*   término := factor (('*'|'/') factor)*   factor := '-' factor | número | '(' expresión ')'
+  // expresión := término (('+'|'-') término)*   término := factor ['%'] (('*'|'/') factor ['%'])*   factor := '-' factor | número | '(' expresión ')'
+  // Un término que es solo "N%" (sin * ni /) es el N% del término anterior: 6000 - 350 - 17% → 17% de 350
+  type Term = { value: number; percent: boolean };
   const expression = (): number => {
-    let value = term();
-    while (peek() === '+' || peek() === '-') value = src[pos++] === '+' ? value + term() : value - term();
+    const first = term();
+    if (first.percent) return NaN; // un % sin número antes
+    let value = first.value;
+    let previous = first.value;
+    while (peek() === '+' || peek() === '-') {
+      const sign = src[pos++] === '+' ? 1 : -1;
+      const next = term();
+      const amount = next.percent ? (previous * next.value) / 100 : next.value;
+      value += sign * amount;
+      previous = amount;
+    }
     return value;
   };
-  const term = (): number => {
+  const term = (): Term => {
     let value = factor();
-    while (peek() === '*' || peek() === '/') value = src[pos++] === '*' ? value * factor() : value / factor();
-    return value;
+    let percent = false;
+    if (peek() === '%') { pos++; percent = true; }
+    while (peek() === '*' || peek() === '/') {
+      if (percent) { value /= 100; percent = false; } // 17% * 2: aquí el % es 0.17
+      const times = src[pos++] === '*';
+      let operand = factor();
+      if (peek() === '%') { pos++; operand /= 100; }
+      value = times ? value * operand : value / operand;
+    }
+    return { value, percent };
   };
   const factor = (): number => {
     if (peek() === '-') { pos++; return -factor(); }
