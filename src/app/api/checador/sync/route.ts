@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { timingSafeEqualString } from '@/lib/session';
+import { guardarAsistencia } from '@/lib/attendance-backup';
+import { addDays } from '@/lib/attendance';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +56,14 @@ export async function POST(req: Request) {
   if (error) {
     console.error('[Checador] Error al guardar fichajes:', error.message);
     return NextResponse.json({ success: false, error: 'No se pudieron guardar los fichajes.' }, { status: 500 });
+  }
+
+  // Respaldo de los turnos para Excel. Si falla (p. ej. la tabla aún no existe) solo se avisa en el registro: los fichajes ya están guardados
+  try {
+    const days = rows.map(r => r.punched_at.slice(0, 10)).sort();
+    await guardarAsistencia([...new Set(rows.map(r => r.employee_num))], addDays(days[0], -1), days[days.length - 1]);
+  } catch (err) {
+    console.error('[Checador] No se pudo actualizar la tabla asistencia:', (err as Error).message);
   }
   return NextResponse.json({ success: true, received: rows.length, added: data?.length || 0, skipped });
 }

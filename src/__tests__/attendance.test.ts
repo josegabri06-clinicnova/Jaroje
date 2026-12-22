@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildRange, buildShifts, buildWeek, daysBetween, mondayOf, type Punch } from '@/lib/attendance';
+import { buildAsistencia, buildRange, buildShifts, buildWeek, daysBetween, mondayOf, type Punch } from '@/lib/attendance';
 
 const p = (at: string, punch: number, employee_num = '103'): Punch => ({ employee_num, punched_at: at, punch, device_name: '103 INES' });
 const NOW = '2026-12-18 12:00:00';
@@ -136,5 +136,44 @@ describe('rango de fechas libre', () => {
   it('cada empleado suma solo lo suyo en el rango', () => {
     const list = buildRange([...day(16), ...day(17, '09:00:00', '13:00:00', '110')], '2026-12-15', '2026-12-30', NOW_RANGE);
     expect(list.map(e => [e.employee_num, e.minutes])).toEqual([['103', 480], ['110', 240]]);
+  });
+});
+
+describe('filas de la tabla asistencia', () => {
+  const NOW_A = '2026-12-22 12:00:00';
+
+  it('un turno completo guarda día, entrada, salida y minutos', () => {
+    const [row] = buildAsistencia([p('2026-12-21T07:56:00', 0), p('2026-12-21T16:15:00', 1)], '2026-12-21', '2026-12-21', NOW_A);
+    expect(row).toEqual({
+      clave: '103|2026-12-21|E07:56', employee_num: '103', employee_name: 'INES', work_date: '2026-12-21',
+      entry_time: '07:56', exit_date: '2026-12-21', exit_time: '16:15', minutes: 499, status: 'completo',
+    });
+  });
+
+  it('el turno de noche termina al día siguiente y conserva la misma clave al completarse', () => {
+    const open = buildAsistencia([p('2026-12-21T22:00:00', 0)], '2026-12-21', '2026-12-21', '2026-12-21 23:00:00')[0];
+    const done = buildAsistencia([p('2026-12-21T22:00:00', 0), p('2026-12-22T06:00:00', 1)], '2026-12-21', '2026-12-22', NOW_A)[0];
+    expect(open).toMatchObject({ status: 'en_curso', exit_time: null, exit_date: null, minutes: 0 });
+    expect(done).toMatchObject({ status: 'completo', exit_date: '2026-12-22', exit_time: '06:00', minutes: 480 });
+    expect(done.clave).toBe(open.clave);
+  });
+
+  it('solo devuelve los turnos de los días pedidos', () => {
+    const punches = [p('2026-12-19T08:00:00', 0), p('2026-12-19T16:00:00', 1), p('2026-12-21T08:00:00', 0), p('2026-12-21T16:00:00', 1)];
+    expect(buildAsistencia(punches, '2026-12-21', '2026-12-22', NOW_A).map(r => r.work_date)).toEqual(['2026-12-21']);
+  });
+
+  it('una salida suelta se guarda con su propia clave, y una entrada olvidada queda por revisar', () => {
+    const lone = buildAsistencia([p('2026-12-21T16:00:00', 1)], '2026-12-21', '2026-12-21', NOW_A)[0];
+    expect(lone).toMatchObject({ clave: '103|2026-12-21|S16:00', entry_time: null, exit_time: '16:00', status: 'revisar' });
+    const forgot = buildAsistencia([p('2026-12-19T08:00:00', 0)], '2026-12-19', '2026-12-19', NOW_A)[0];
+    expect(forgot.status).toBe('revisar');
+  });
+
+  it('separa a cada empleado y las claves no se repiten', () => {
+    const punches = [p('2026-12-21T08:00:00', 0), p('2026-12-21T16:00:00', 1), p('2026-12-21T08:00:00', 0, '110'), p('2026-12-21T16:00:00', 1, '110')];
+    const rows = buildAsistencia(punches, '2026-12-21', '2026-12-21', NOW_A);
+    expect(rows.map(r => r.employee_num).sort()).toEqual(['103', '110']);
+    expect(new Set(rows.map(r => r.clave)).size).toBe(2);
   });
 });

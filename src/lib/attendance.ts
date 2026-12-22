@@ -84,6 +84,19 @@ export function buildShifts(punches: Punch[], now: string): Shift[] {
   return shifts.map((s, i) => (s.status === 'en_curso' && i < shifts.length - 1 ? { ...s, status: 'revisar' as const } : s));
 }
 
+/** El checador guarda algunos nombres con el número delante ("103 INES") */
+const employeeName = (list: Punch[], employee_num: string) =>
+  (list.find(p => p.device_name)?.device_name || '').replace(new RegExp(`^${employee_num}\\s+`), '') || `Empleado ${employee_num}`;
+
+const groupByEmployee = (punches: Punch[]) => {
+  const byEmployee = new Map<string, Punch[]>();
+  for (const p of punches) {
+    const list = byEmployee.get(p.employee_num);
+    if (list) list.push(p); else byEmployee.set(p.employee_num, [p]);
+  }
+  return byEmployee;
+};
+
 /** Días que abarca un rango aaaa-mm-dd, ambos extremos incluidos */
 export const daysBetween = (from: string, to: string) => Math.round((ms(`${to}T00:00:00`) - ms(`${from}T00:00:00`)) / 86_400_000) + 1;
 
@@ -92,14 +105,8 @@ export const daysBetween = (from: string, to: string) => Math.round((ms(`${to}T0
  * para emparejar los turnos que cruzan la medianoche.
  */
 export function buildRange(punches: Punch[], from: string, to: string, now: string): EmployeeWeek[] {
-  const byEmployee = new Map<string, Punch[]>();
-  for (const p of punches) {
-    const list = byEmployee.get(p.employee_num);
-    if (list) list.push(p); else byEmployee.set(p.employee_num, [p]);
-  }
-
   const week: EmployeeWeek[] = [];
-  for (const [employee_num, list] of byEmployee) {
+  for (const [employee_num, list] of groupByEmployee(punches)) {
     const all = buildShifts(list, now);
     const shifts = all.filter(s => s.date >= from && s.date <= to);
     const last = all[all.length - 1];
@@ -108,8 +115,7 @@ export function buildRange(punches: Punch[], from: string, to: string, now: stri
     if (shifts.length === 0 && presence !== 'trabajando') continue;
     week.push({
       employee_num,
-      // El checador guarda algunos nombres con el número delante ("103 INES")
-      name: (list.find(p => p.device_name)?.device_name || '').replace(new RegExp(`^${employee_num}\\s+`), '') || `Empleado ${employee_num}`,
+      name: employeeName(list, employee_num),
       minutes: shifts.reduce((sum, s) => sum + s.minutes, 0),
       toReview: shifts.filter(s => s.status === 'revisar').length,
       presence,
@@ -121,3 +127,44 @@ export function buildRange(punches: Punch[], from: string, to: string, now: stri
 
 /** Semana (lunes a domingo) de todos los empleados */
 export const buildWeek = (punches: Punch[], monday: string, now: string) => buildRange(punches, monday, addDays(monday, 6), now);
+
+/** Un turno tal como se guarda en la tabla `asistencia` (respaldo para Excel) */
+export type AsistenciaRow = {
+  clave: string;
+  employee_num: string;
+  employee_name: string;
+  work_date: string;
+  entry_time: string | null;
+  exit_date: string | null;
+  exit_time: string | null;
+  minutes: number;
+  status: Shift['status'];
+};
+
+/**
+ * Turnos de todos los empleados cuya fecha (la de la entrada) cae entre `from` y `to`, listos para guardar.
+ * `clave` identifica el turno por su entrada (o por su salida, si no la tiene): al llegar la salida de un turno "en curso"
+ * se actualiza la misma fila en vez de crear otra.
+ */
+export function buildAsistencia(punches: Punch[], from: string, to: string, now: string): AsistenciaRow[] {
+  const rows: AsistenciaRow[] = [];
+  for (const [employee_num, list] of groupByEmployee(punches)) {
+    const employee_name = employeeName(list, employee_num);
+    for (const s of buildShifts(list, now)) {
+      if (s.date < from || s.date > to) continue;
+      rows.push({
+        clave: `${employee_num}|${s.date}|${s.in ? `E${s.in}` : `S${s.out}`}`,
+        employee_num,
+        employee_name,
+        work_date: s.date,
+        entry_time: s.in,
+        // El turno de noche termina al día siguiente: la salida "06:00" de una entrada a las 22:00
+        exit_date: s.out ? (s.in && s.out < s.in ? addDays(s.date, 1) : s.date) : null,
+        exit_time: s.out,
+        minutes: s.minutes,
+        status: s.status,
+      });
+    }
+  }
+  return rows;
+}

@@ -228,6 +228,21 @@ export const REPORTES: Record<string, Report> = {
       columns: ['created_at', 'employee_num', 'employee_name', 'department', 'module', 'action', 'room', texto('details')],
     }],
   },
+  asistencia: {
+    descripcion: 'Asistencia de los empleados: un turno por fila, con hora de entrada y de salida (filtra por fecha de la entrada)',
+    columns: ['fecha', 'codigo', 'empleado', 'entrada', 'fecha_salida', 'salida', 'minutos', 'horas', 'estado'],
+    sources: [{
+      table: 'asistencia',
+      select: 'id,work_date,employee_num,employee_name,entry_time,exit_date,exit_time,minutes,status',
+      order: ['work_date', 'employee_num', 'id'],
+      date: { column: 'work_date', type: 'date' },
+      columns: [
+        'work_date', 'employee_num', 'employee_name', 'entry_time', 'exit_date', 'exit_time', 'minutes',
+        (row) => (row.status === 'completo' ? Math.round((Number(row.minutes) / 60) * 100) / 100 : null),
+        (row) => ({ completo: 'Completo', en_curso: 'Trabajando', revisar: 'Por revisar' } as Record<string, string>)[String(row.status)] ?? row.status,
+      ],
+    }],
+  },
   nomina: {
     descripcion: 'Pagos de nómina',
     columns: ['empleado', 'telefono', 'monto', 'tipo', 'periodo', 'notas', 'enviado_por_whatsapp', 'enlace', 'registrado'],

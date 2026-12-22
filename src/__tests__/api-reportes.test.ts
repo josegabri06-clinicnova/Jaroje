@@ -245,4 +245,19 @@ describe('qué sale y qué no', () => {
     expect((await leer('reservas', '?desde=2026-02-30')).status).toBe(400);
     expect((await leer('reservas', '?hasta=ayer')).status).toBe(400);
   });
+
+  it('asistencia: un turno por fila con entrada, salida, horas y estado, filtrado por día de la entrada', async () => {
+    h.db.asistencia = [
+      { id: 1, work_date: '2026-12-21', employee_num: '103', employee_name: 'INES', entry_time: '07:56:00', exit_date: '2026-12-21', exit_time: '16:15:00', minutes: 499, status: 'completo' },
+      { id: 2, work_date: '2026-12-22', employee_num: '103', employee_name: 'INES', entry_time: '07:50:00', exit_date: null, exit_time: null, minutes: 0, status: 'en_curso' },
+      { id: 3, work_date: '2026-12-10', employee_num: '110', employee_name: 'LUIS', entry_time: '08:00:00', exit_date: null, exit_time: null, minutes: 0, status: 'revisar' },
+    ];
+    const todo = await filas('asistencia');
+    expect(todo.filas).toBe(3);
+    const rango = await filas('asistencia', '?desde=2026-12-21&hasta=2026-12-22');
+    expect(rango.datos).toEqual([
+      { fecha: '2026-12-21', codigo: '103', empleado: 'INES', entrada: '07:56:00', fecha_salida: '2026-12-21', salida: '16:15:00', minutos: 499, horas: 8.32, estado: 'Completo' },
+      { fecha: '2026-12-22', codigo: '103', empleado: 'INES', entrada: '07:50:00', fecha_salida: null, salida: null, minutos: 0, horas: null, estado: 'Trabajando' },
+    ]);
+  });
 });
