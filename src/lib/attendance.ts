@@ -20,7 +20,13 @@ export type Shift = {
   status: 'completo' | 'en_curso' | 'revisar';
 };
 
-export type EmployeeWeek = { employee_num: string; name: string; minutes: number; toReview: number; shifts: Shift[] };
+/**
+ * Dónde está ahora el empleado según su último fichaje: 'trabajando' (entró y aún no ha fichado la salida), 'salio' (ya fichó la
+ * salida) o 'revisar' (una entrada sin salida de hace demasiado tiempo: seguramente olvidó fichar, no se sabe si sigue dentro).
+ */
+export type Presence = 'trabajando' | 'salio' | 'revisar';
+
+export type EmployeeWeek = { employee_num: string; name: string; minutes: number; toReview: number; presence: Presence; shifts: Shift[] };
 
 const ms = (at: string) => Date.parse(`${at.slice(0, 19).replace(' ', 'T')}Z`);
 // Del checador: 0 entrada, 3 vuelta de descanso, 4 entrada extra. Los demás (1, 2, 5) son salidas
@@ -92,14 +98,19 @@ export function buildWeek(punches: Punch[], monday: string, now: string): Employ
 
   const week: EmployeeWeek[] = [];
   for (const [employee_num, list] of byEmployee) {
-    const shifts = buildShifts(list, now).filter(s => s.date >= monday && s.date <= sunday);
-    if (shifts.length === 0) continue;
+    const all = buildShifts(list, now);
+    const shifts = all.filter(s => s.date >= monday && s.date <= sunday);
+    const last = all[all.length - 1];
+    const presence: Presence = last?.out ? 'salio' : last?.status === 'en_curso' ? 'trabajando' : 'revisar';
+    // Quien sigue dentro de un turno que empezó la semana anterior (noche del domingo) también sale, aunque aún no tenga horas esta semana
+    if (shifts.length === 0 && presence !== 'trabajando') continue;
     week.push({
       employee_num,
       // El checador guarda algunos nombres con el número delante ("103 INES")
       name: (list.find(p => p.device_name)?.device_name || '').replace(new RegExp(`^${employee_num}\\s+`), '') || `Empleado ${employee_num}`,
       minutes: shifts.reduce((sum, s) => sum + s.minutes, 0),
       toReview: shifts.filter(s => s.status === 'revisar').length,
+      presence,
       shifts,
     });
   }

@@ -1,11 +1,17 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
-import { addDays, type EmployeeWeek } from '@/lib/attendance';
+import { addDays, type EmployeeWeek, type Presence } from '@/lib/attendance';
 
-type Week = { monday: string; lastReceived: string | null; employees: EmployeeWeek[] };
+type Week = { monday: string; current: boolean; lastReceived: string | null; employees: EmployeeWeek[] };
+
+const PRESENCE: Record<Presence, { dot: string; label: string }> = {
+  trabajando: { dot: 'bg-emerald-500', label: 'Trabajando: aún no ha fichado la salida' },
+  salio: { dot: 'bg-rose-500', label: 'Ya fichó la salida' },
+  revisar: { dot: 'bg-zinc-300', label: 'Por revisar: una entrada sin salida de hace muchas horas' },
+};
 
 const hours = (minutes: number) => `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
 const dayLabel = (day: string, options: Intl.DateTimeFormatOptions) =>
@@ -17,16 +23,20 @@ export default function AsistenciaPage() {
   const [error, setError] = useState('');
   const [open, setOpen] = useState('');
 
+  // Quién está trabajando cambia con cada fichaje: en la semana en curso se vuelve a leer cada minuto, sin avisos si falla un intento
+  const live = useRef(false);
   useEffect(() => {
     let current = true;
-    fetch(`/api/checador/week?day=${day}`, { cache: 'no-store' })
+    const load = (silent: boolean) => fetch(`/api/checador/week?day=${day}`, { cache: 'no-store' })
       .then(res => res.json())
       .then(data => {
         if (!current) return;
-        if (data.success) { setWeek(data); setError(''); } else setError(data.error || 'No se pudo cargar.');
+        if (data.success) { live.current = !!data.current; setWeek(data); setError(''); } else if (!silent) setError(data.error || 'No se pudo cargar.');
       })
-      .catch(() => current && setError('No se pudo cargar. Revisa la conexión.'));
-    return () => { current = false; };
+      .catch(() => { if (current && !silent) setError('No se pudo cargar. Revisa la conexión.'); });
+    load(false);
+    const timer = setInterval(() => { if (live.current && document.visibilityState === 'visible') load(true); }, 60_000);
+    return () => { current = false; live.current = false; clearInterval(timer); };
   }, [day]);
 
   return (
@@ -46,6 +56,16 @@ export default function AsistenciaPage() {
         </div>
       )}
 
+      {week?.current && week.employees.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold text-zinc-500">
+          <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />Trabajando</span>
+          <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-rose-500" />Ya fichó la salida</span>
+          {week.employees.some(e => e.presence === 'revisar') && (
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-zinc-300" />Por revisar</span>
+          )}
+        </p>
+      )}
+
       {error && <p className="text-[12px] font-bold text-rose-600">{error}</p>}
       {!week && !error && <p className="text-[12px] text-zinc-400">Cargando…</p>}
       {week && week.employees.length === 0 && <p className="text-[12px] text-zinc-500">No hay fichajes en esta semana.</p>}
@@ -57,7 +77,12 @@ export default function AsistenciaPage() {
             aria-expanded={open === employee.employee_num}
             className="w-full flex items-center justify-between gap-3 p-4 text-left cursor-pointer"
           >
-            <span className="text-[13px] font-bold text-zinc-900">{employee.employee_num} · {employee.name}</span>
+            <span className="flex items-center gap-2 text-[13px] font-bold text-zinc-900">
+              {week.current && (
+                <span role="img" aria-label={PRESENCE[employee.presence].label} title={PRESENCE[employee.presence].label} className={`w-2.5 h-2.5 rounded-full shrink-0 ${PRESENCE[employee.presence].dot}`} />
+              )}
+              {employee.employee_num} · {employee.name}
+            </span>
             <span className="text-right shrink-0">
               <span className="block text-[14px] font-black text-zinc-900">{hours(employee.minutes)}</span>
               {employee.toReview > 0 && <span className="block text-[10px] font-bold text-amber-600">{employee.toReview} por revisar</span>}

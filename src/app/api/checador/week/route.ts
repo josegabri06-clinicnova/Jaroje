@@ -31,6 +31,8 @@ export async function GET(req: Request) {
   return NextResponse.json({
     success: true,
     monday,
+    // El semáforo (trabajando / salió) solo tiene sentido en la semana en curso
+    current: monday === mondayOf(hotelToday()),
     lastReceived: latest.data?.[0]?.created_at || null,
     employees: buildWeek(punches.data || [], monday, now),
   });
