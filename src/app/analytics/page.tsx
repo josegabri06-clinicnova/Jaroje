@@ -20,6 +20,24 @@ const getStayRetainedInPeriod = (r: any, start: string, end: string) =>
 /** Fecha local "aaaa-mm-dd" (toISOString cambia de día en zonas horarias por delante de UTC) */
 const localDate = (d: Date) => d.toLocaleDateString('sv-SE');
 
+type QuickRange = 'this_month' | 'last_month' | 'this_year' | 'all';
+const QUICK_RANGES: { id: QuickRange; label: string }[] = [
+  { id: 'this_month', label: 'Este Mes' },
+  { id: 'last_month', label: 'Mes Anterior' },
+  { id: 'this_year', label: 'Año Actual' },
+  { id: 'all', label: 'Todo' },
+];
+
+/** Desde y hasta de cada botón rápido; "Todo" va sin fechas */
+function quickRangeDates(type: QuickRange, now: Date): [string, string] {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  if (type === 'this_month') return [localDate(new Date(y, m, 1)), localDate(new Date(y, m + 1, 0))];
+  if (type === 'last_month') return [localDate(new Date(y, m - 1, 1)), localDate(new Date(y, m, 0))];
+  if (type === 'this_year') return [localDate(new Date(y, 0, 1)), localDate(new Date(y, 11, 31))];
+  return ['', ''];
+}
+
 // ── COMPONENTE: GRÁFICA COMPARATIVA DE DOBLE COLUMNA (YoY) ──────────────────
 function DoubleBarChart({
   title,
@@ -364,28 +382,17 @@ export default function AnalyticsPage() {
   }, []);
 
   // ── PRESETS DE FECHAS RÁPIDOS ─────────────────────────────────────────────
-  const setQuickRange = (type: 'this_month' | 'last_month' | 'this_year' | 'all') => {
-    const now = new Date();
-    if (type === 'this_month') {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      setStartDate(localDate(start));
-      setEndDate(localDate(end));
-    } else if (type === 'last_month') {
-      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const end = new Date(now.getFullYear(), now.getMonth(), 0);
-      setStartDate(localDate(start));
-      setEndDate(localDate(end));
-    } else if (type === 'this_year') {
-      const start = new Date(now.getFullYear(), 0, 1);
-      const end = new Date(now.getFullYear(), 11, 31);
-      setStartDate(localDate(start));
-      setEndDate(localDate(end));
-    } else if (type === 'all') {
-      setStartDate('');
-      setEndDate('');
-    }
+  const setQuickRange = (type: QuickRange) => {
+    const [start, end] = quickRangeDates(type, new Date());
+    setStartDate(start);
+    setEndDate(end);
   };
+
+  // Botón rápido marcado: el que coincide con las fechas puestas (se desmarca solo si se escriben otras a mano)
+  const activeQuickRange = QUICK_RANGES.find(t => {
+    const [start, end] = quickRangeDates(t.id, new Date());
+    return start === startDate && end === endDate;
+  })?.id;
 
   const exportRoomPerformanceCSV = () => {
     if (roomPerformanceData.length === 0) {
@@ -944,30 +951,18 @@ export default function AnalyticsPage() {
 
               {/* Presets Rápidos */}
               <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  onClick={() => setQuickRange('this_month')}
-                  className="px-2.5 py-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-lg text-[10px] font-extrabold uppercase transition-all"
-                >
-                  Este Mes
-                </button>
-                <button
-                  onClick={() => setQuickRange('last_month')}
-                  className="px-2.5 py-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-lg text-[10px] font-extrabold uppercase transition-all"
-                >
-                  Mes Anterior
-                </button>
-                <button
-                  onClick={() => setQuickRange('this_year')}
-                  className="px-2.5 py-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-lg text-[10px] font-extrabold uppercase transition-all"
-                >
-                  Año Actual
-                </button>
-                <button
-                  onClick={() => setQuickRange('all')}
-                  className="px-2.5 py-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-lg text-[10px] font-extrabold uppercase transition-all"
-                >
-                  Todo
-                </button>
+                {QUICK_RANGES.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    onClick={() => setQuickRange(id)}
+                    aria-pressed={activeQuickRange === id}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold uppercase transition-all ${
+                      activeQuickRange === id ? 'bg-zinc-900 text-white' : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
 

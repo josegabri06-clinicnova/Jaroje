@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // El envío del checador guarda los turnos en `asistencia` sin poner nunca en riesgo el guardado de los fichajes.
 type Row = Record<string, any>;
@@ -66,6 +66,13 @@ beforeEach(() => {
   h.failAsistencia = false;
   process.env.CHECADOR_KEY = KEY;
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  // Fecha fija: un turno sin salida es "en curso" solo durante unas horas, y los datos del test son del 21-22 dic
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-22T08:00:00'));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('respaldo de asistencia en cada envío del checador', () => {
