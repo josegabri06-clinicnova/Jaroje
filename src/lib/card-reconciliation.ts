@@ -93,6 +93,62 @@ export function parseAmount(text: string): number {
   return Number(/^\d+,\d{1,2}$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, ''));
 }
 
+/** ¿Lo tecleado es una cuenta (`6000 - 250 - 17`) y no un importe suelto? Un signo al inicio ("-5") no cuenta */
+export const isExpression = (text: string) => /[\d)\s][+\-*/×÷x][\s\d(.,$-]/i.test(text.replace(/^[\s=]+/, '').trim());
+
+/**
+ * Importe que escribe el gerente, con cuentas: `6000 - 250 - 17` → 5733. Admite + − × ÷ (también * / x), paréntesis y decimales.
+ * Sin porcentajes. Un importe suelto se lee igual que parseAmount ("1,960.40", "1960,40"). NaN si no se entiende o sale infinito.
+ * Es un analizador propio: no usa eval ni Function con lo que escribe la persona.
+ */
+export function evaluateAmount(text: string): number {
+  // Sin la x: Number() entiende "0x10" como 16 y aquí la x es un por
+  const plain = /x/i.test(text) ? NaN : parseAmount(text);
+  if (Number.isFinite(plain)) return plain;
+
+  const src = text
+    .replace(/^[\s=]+/, '')
+    .replace(/[$\s]/g, '')
+    .replace(/(\d),(?=\d{3}(?!\d))/g, '$1') // coma de miles
+    .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2') // coma decimal
+    .replace(/[×x]/gi, '*')
+    .replace(/÷/g, '/')
+    .replace(/[−–]/g, '-');
+  if (!src || !/^[\d+\-*/().]+$/.test(src) || src.length > 80) return NaN;
+
+  let pos = 0;
+  const peek = () => src[pos];
+  // expresión := término (('+'|'-') término)*   término := factor (('*'|'/') factor)*   factor := '-' factor | número | '(' expresión ')'
+  const expression = (): number => {
+    let value = term();
+    while (peek() === '+' || peek() === '-') value = src[pos++] === '+' ? value + term() : value - term();
+    return value;
+  };
+  const term = (): number => {
+    let value = factor();
+    while (peek() === '*' || peek() === '/') value = src[pos++] === '*' ? value * factor() : value / factor();
+    return value;
+  };
+  const factor = (): number => {
+    if (peek() === '-') { pos++; return -factor(); }
+    if (peek() === '(') {
+      pos++;
+      const value = expression();
+      if (peek() !== ')') return NaN;
+      pos++;
+      return value;
+    }
+    const match = /^\d+(\.\d+)?|^\.\d+/.exec(src.slice(pos));
+    if (!match) return NaN;
+    pos += match[0].length;
+    return Number(match[0]);
+  };
+
+  const result = expression();
+  if (pos !== src.length || !Number.isFinite(result)) return NaN;
+  return Math.round(result * 100) / 100;
+}
+
 /** Neto de un cobro con tarjeta: el bruto menos el % de comisión, al centavo. null si falta un dato o no tiene sentido */
 export function netAfterCardFee(gross: number, percent: number): number | null {
   if (!(gross > 0) || !(percent >= 0 && percent < 100)) return null;

@@ -21,7 +21,7 @@ import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines, booki
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
 import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
-import { needsReconciliation, isReconciled, reconciliation, looksLikeTypo, parseAmount, netAfterCardFee, heldByAccount, shownBalance } from '@/lib/card-reconciliation';
+import { needsReconciliation, isReconciled, reconciliation, looksLikeTypo, parseAmount, evaluateAmount, isExpression, netAfterCardFee, heldByAccount, shownBalance } from '@/lib/card-reconciliation';
 import { isManualOtaEntry } from '@/lib/channels';
 
 /** Firma de las acciones que solo puede hacer el administrador (Finanzas exige su sesión y su PIN) */
@@ -950,9 +950,12 @@ export default function FinanzasPage() {
     else if (reconcileFee.trim()) setReconcileAmount('');
   };
 
+  // El neto escrito (o la cuenta que lo da); NaN si no se entiende
+  const reconcileValue = evaluateAmount(reconcileAmount);
+
   const handleReconcile = async () => {
     if (!reconcileRecord || reconciling) return;
-    const received = parseAmount(reconcileAmount);
+    const received = reconcileValue;
     if (!Number.isFinite(received) || received <= 0 || received > 10_000_000) {
       alert('Escribe el importe exacto que llegó a tu banco (mayor que cero).');
       return;
@@ -2827,13 +2830,20 @@ export default function FinanzasPage() {
               <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-zinc-400">$</span>
               <input
                 type="text"
-                inputMode="decimal"
+                inputMode="text"
                 value={reconcileAmount}
                 onChange={e => setReconcileAmount(e.target.value)}
-                placeholder="0.00"
+                placeholder="0.00 o una cuenta: 6000 - 250 - 17"
                 className="w-full bg-zinc-50 border border-zinc-200 rounded-xl py-3 pl-8 pr-3 outline-none font-extrabold text-[17px] text-zinc-900 focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white"
               />
             </div>
+            {isExpression(reconcileAmount) && (
+              <p className={`text-[12px] font-extrabold mt-2 ${Number.isFinite(reconcileValue) ? 'text-emerald-600' : 'text-rose-500'}`}>
+                {Number.isFinite(reconcileValue)
+                  ? `= $${reconcileValue.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  : 'No entiendo la cuenta. Usa números con + - * / y paréntesis'}
+              </p>
+            )}
             <p className="text-[11px] text-zinc-400 font-medium mt-2 leading-snug">
               El movimiento pasará a este importe, el saldo de la cuenta se corregirá por la diferencia y dejará de verse en gris.
             </p>
