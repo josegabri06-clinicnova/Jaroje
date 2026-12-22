@@ -23,6 +23,10 @@ const dateOfDay = (day: number) => new Date(day * DAY).toISOString().slice(0, 10
 
 /** Estancia vendida: ni cancelada ni bloqueo de habitación */
 export const isSoldStay = (r: AnalyticsStay) => !['cancelled', '0', 'black'].includes(String(r.status || ''));
+/** Reserva que todavía no está confirmada (pendiente de Beds24 o solicitud de recepción) */
+export const isUnconfirmed = (r: AnalyticsStay) => ['pending', 'request'].includes(String(r.status || ''));
+/** Lo que cuenta en Analytics como ocupación e ingreso: vendida Y confirmada. `isSoldStay` no cambia porque Finanzas la usa para otras cosas */
+export const isCountedStay = (r: AnalyticsStay) => isSoldStay(r) && !isUnconfirmed(r);
 /** Bloqueo de habitación, también el que ya se quitó (queda cancelado con el canal "Bloqueo") */
 export const isBlock = (r: AnalyticsStay) => r.status === 'black' || r.channel === 'Bloqueo';
 /** Las habitaciones 500 y 600 se crean en la app: suman ingresos, pero no entran en las 21 de Beds24 */
@@ -71,7 +75,7 @@ export const daysInPeriod = (start: string, end: string) =>
 /** Periodo elegido; sin fechas ("Todo"), desde la primera hasta la última noche vendida */
 export function periodBounds(stays: AnalyticsStay[], start: string, end: string): { start: string; end: string } {
   if (start && end) return { start, end };
-  const sold = stays.filter(r => isSoldStay(r) && stayNights(r) > 0);
+  const sold = stays.filter(r => isCountedStay(r) && stayNights(r) > 0);
   if (sold.length === 0) return { start: '', end: '' };
   const first = Math.min(...sold.map(r => dayNumber(r.check_in as string)));
   const last = Math.max(...sold.map(r => dayNumber(r.check_out as string) - 1));
