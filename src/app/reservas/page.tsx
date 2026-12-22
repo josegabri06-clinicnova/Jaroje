@@ -24,6 +24,7 @@ import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 import { AIRBNB_SIN_CIFRAS } from '@/lib/analytics-metrics';
 import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { HOTEL_MAPS_URL } from '@/lib/hotel-location';
+import { arrivalLabel, daysUntilArrival, isUpcomingArrival } from '@/lib/reservas-proximas';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, isUsdGuest, toMXN } from '@/lib/currency';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
@@ -66,7 +67,7 @@ function EnvelopeSelect({ value, onChange }: { value: string; onChange: (envelop
   );
 }
 
-const TABS = ['Todas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Completadas', 'Canceladas', 'Bloqueos'];
+const TABS = ['Todas', 'Próximas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Completadas', 'Canceladas', 'Bloqueos'];
 
 // Días hacia atrás (por fecha de salida) que muestra la pestaña "Completadas"
 const COMPLETED_HISTORY_DAYS = 30;
@@ -3978,9 +3979,12 @@ function ReservasListInner() {
       return dateB.localeCompare(dateA);
     });
 
+  // Próximas: confirmadas que aún no han llegado (activeReservas ya viene ordenada por entrada, la más cercana primero)
+  const upcomingReservas = activeTab === 'Próximas' ? activeReservas.filter(r => isUpcomingArrival(r, todayStr)) : [];
+
   const baseList = activeTab === 'Canceladas'
     ? cancelledReservas
-    : (activeTab === 'Completadas' ? completedReservas : (activeTab === 'Bloqueos' ? blockedReservas : activeReservas));
+    : (activeTab === 'Completadas' ? completedReservas : (activeTab === 'Bloqueos' ? blockedReservas : (activeTab === 'Próximas' ? upcomingReservas : activeReservas)));
 
   const groupedBase = groupReservations(baseList);
 
@@ -4034,7 +4038,7 @@ function ReservasListInner() {
         ? r.group_members.some(isDirect)
         : isDirect(r);
     }
-    else if (activeTab !== 'Todas' && activeTab !== 'Completadas' && activeTab !== 'Canceladas' && activeTab !== 'Bloqueos') {
+    else if (activeTab !== 'Todas' && activeTab !== 'Próximas' && activeTab !== 'Completadas' && activeTab !== 'Canceladas' && activeTab !== 'Bloqueos') {
       matchTab = r.is_group_card
         ? r.group_members.some((m: any) => m.channel === activeTab)
         : r.channel === activeTab;
@@ -4057,6 +4061,7 @@ function ReservasListInner() {
   const tabLabel = (() => {
     switch (activeTab) {
       case 'Todas': return 'activas';
+      case 'Próximas': return 'próximas por llegar';
       case 'Nuevas': return 'nuevas';
       case 'Por Aprobar': return 'pendientes de aprobación';
       case 'Sin Anticipo': return 'sin anticipo';
@@ -4532,6 +4537,11 @@ function ReservasListInner() {
                 </div>
 
                 {/* Fechas y Estancia */}
+                {activeTab === 'Próximas' && r.check_in && (
+                  <div className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-100 rounded-lg px-3 py-1.5">
+                    {arrivalLabel(daysUntilArrival(r.check_in, todayStr))}
+                  </div>
+                )}
                 {activeTab === 'Sin Anticipo' && r.booking_time && (
                   <div className="flex items-center gap-2 text-[11px] font-semibold bg-rose-50 border border-rose-100 rounded-lg px-3 py-1.5">
                     <span className="text-rose-600">📅 Ingresada al sistema:</span>
