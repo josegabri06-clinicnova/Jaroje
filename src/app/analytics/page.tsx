@@ -6,16 +6,16 @@ import {
 } from 'lucide-react';
 import { StatTile } from '@/components/ui/StatTile';
 import { CHANNEL_HEX, channelKey } from '@/lib/channels';
-import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, guestsOfStay, isBeds24Room, isBlock, isCheckinInPeriod, isOperatingExpense, isSoldStay, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
+import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, guestsOfStay, isBeds24Room, isBlock, isCheckinInPeriod, isOperatingExpense, isSoldStay, isCountedStay, isUnconfirmed, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
 import { DEFAULT_RATES, fetchExchangeRates, stayInMXN, toMXN, type ExchangeRates } from '@/lib/currency';
 
 // Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
 const getStayRevenueInPeriod = (r: any, start: string, end: string) =>
-  isSoldStay(r) ? amountInPeriod(r, r.price_estimate || r.price, start, end) : 0;
+  isCountedStay(r) ? amountInPeriod(r, r.price_estimate || r.price, start, end) : 0;
 const getStayCommissionInPeriod = (r: any, start: string, end: string) =>
-  isSoldStay(r) ? amountInPeriod(r, r.commission, start, end) : 0;
+  isCountedStay(r) ? amountInPeriod(r, r.commission, start, end) : 0;
 const getStayRetainedInPeriod = (r: any, start: string, end: string) =>
-  isSoldStay(r) ? amountInPeriod(r, r.taxesRetained, start, end) : 0;
+  isCountedStay(r) ? amountInPeriod(r, r.taxesRetained, start, end) : 0;
 
 /** Fecha local "aaaa-mm-dd" (toISOString cambia de día en zonas horarias por delante de UTC) */
 const localDate = (d: Date) => d.toLocaleDateString('sv-SE');
@@ -481,7 +481,7 @@ export default function AnalyticsPage() {
     let sold = 0;
     let occupied = 0;
     channelFilteredReservas.forEach(r => {
-      if (!isSoldStay(r)) return;
+      if (!isCountedStay(r)) return;
       const nights = nightsInPeriod(r, period.start, period.end);
       sold += nights;
       if (isBeds24Room(r)) occupied += nights;
@@ -496,8 +496,9 @@ export default function AnalyticsPage() {
 
   // Cómputo de KPIs Hoteleros (ADR, RevPAR, ALOS, Cancelación)
   const hotelMetrics = useMemo(() => {
-    const totalBookingsInPeriod = channelFilteredReservas.filter(r => !isBlock(r) && nightsInPeriod(r, period.start, period.end) > 0);
-    const activeBookings = totalBookingsInPeriod.filter(isSoldStay);
+    // Las pendientes (sin confirmar) no son ni vendidas ni canceladas: no entran en estas cuentas
+    const totalBookingsInPeriod = channelFilteredReservas.filter(r => !isBlock(r) && !isUnconfirmed(r) && nightsInPeriod(r, period.start, period.end) > 0);
+    const activeBookings = totalBookingsInPeriod.filter(isCountedStay);
     const cancelledBookings = totalBookingsInPeriod.filter(r => !isSoldStay(r));
 
     const alos = activeBookings.length > 0
@@ -543,7 +544,7 @@ export default function AnalyticsPage() {
     });
 
     channelFilteredReservas.forEach(r => {
-      if (!isSoldStay(r)) return;
+      if (!isCountedStay(r)) return;
       const overlapNights = nightsInPeriod(r, period.start, period.end);
       if (overlapNights === 0) return;
 
@@ -672,7 +673,7 @@ export default function AnalyticsPage() {
         // Ocupación del mes
         const possibleRoomNights = availableRoomNights(startOfMonthStr, endOfMonthStr);
         const occupiedNights = reservas.reduce((sum, r) =>
-          sum + (isSoldStay(r) && isBeds24Room(r) ? nightsInPeriod(r, startOfMonthStr, endOfMonthStr) : 0), 0);
+          sum + (isCountedStay(r) && isBeds24Room(r) ? nightsInPeriod(r, startOfMonthStr, endOfMonthStr) : 0), 0);
 
         const ocupacion = possibleRoomNights > 0
           ? Math.min(100, Math.round((occupiedNights / possibleRoomNights) * 100))
@@ -704,7 +705,7 @@ export default function AnalyticsPage() {
       const endOfYear = `${year}-12-31`;
       const possibleNightsYear = availableRoomNights(startOfYear, endOfYear);
       const occupiedYear = reservas.reduce((sum, r) =>
-        sum + (isSoldStay(r) && isBeds24Room(r) ? nightsInPeriod(r, startOfYear, endOfYear) : 0), 0);
+        sum + (isCountedStay(r) && isBeds24Room(r) ? nightsInPeriod(r, startOfYear, endOfYear) : 0), 0);
 
       const ocupacionTotal = possibleNightsYear > 0
         ? Math.min(100, Math.round((occupiedYear / possibleNightsYear) * 100))
@@ -759,7 +760,7 @@ export default function AnalyticsPage() {
     const channelMap: Record<string, { nights: number; grossRevenue: number; commission: number; retained: number; netRevenue: number; bookingsCount: number }> = {};
 
     reservas.forEach(r => {
-      if (!isSoldStay(r)) return;
+      if (!isCountedStay(r)) return;
       const overlapNights = nightsInPeriod(r, range.start, range.end);
       if (overlapNights === 0) return;
 
