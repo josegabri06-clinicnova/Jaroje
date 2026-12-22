@@ -72,6 +72,22 @@ export function isCheckinInPeriod(r: AnalyticsStay, start: string, end: string):
 export const daysInPeriod = (start: string, end: string) =>
   start && end ? Math.max(1, dayNumber(end) - dayNumber(start) + 1) : 0;
 
+/**
+ * Noches disponibles de las habitaciones de Beds24 en un periodo (habitaciones × días). Antes del primer día con datos no hay reservas
+ * guardadas, así que esos días no cuentan: sin esto, un periodo que empieza antes (p. ej. "Este año") reparte las ventas entre días
+ * que nunca pudieron tener datos y la ocupación y el RevPAR salen más bajos que en la gráfica mensual.
+ */
+export function availableNights(start: string, end: string, firstDataDay: string): number {
+  if (!start || !end) return 0;
+  const from = firstDataDay && firstDataDay > start ? firstDataDay : start;
+  return from > end ? 0 : BEDS24_ROOMS * daysInPeriod(from, end);
+}
+
+/** Estancia media: noches COMPLETAS de las estancias dadas ÷ cuántas son. Pasar solo las que llegan en el periodo */
+export function averageStayNights(stays: AnalyticsStay[]): number {
+  return stays.length > 0 ? stays.reduce((sum, r) => sum + stayNights(r), 0) / stays.length : 0;
+}
+
 /** Periodo elegido; sin fechas ("Todo"), desde la primera hasta la última noche vendida */
 export function periodBounds(stays: AnalyticsStay[], start: string, end: string): { start: string; end: string } {
   if (start && end) return { start, end };
@@ -217,10 +233,26 @@ export function effectiveOtaCommission(
   return Math.max(0, Math.round(comm * 100) / 100);
 }
 
+type FinanceRow = { type?: string | null; category?: string | null; commission_record?: boolean };
+const categoryOf = (f: FinanceRow) => (f.category || '').trim().toLowerCase();
+/** Deuda: pagos de préstamos y de tarjeta de crédito. Van aparte, como gasto financiero */
+const FINANCIAL_CATEGORIES = ['préstamos', 'prestamos', 'tarjeta de crédito', 'tarjeta de credito'];
+/** Obra e inversiones: no son gasto del mes (el dinero sale ahora, pero el beneficio dura años) */
+const INVESTMENT_CATEGORIES = ['obra', 'obra / inversión'];
+
+/** Gasto financiero: pago de préstamos y tarjeta de crédito */
+export const isFinancialExpense = (f: FinanceRow) =>
+  f.type === 'gasto' && !f.commission_record && FINANCIAL_CATEGORIES.includes(categoryOf(f));
+
+/** Obra o inversión: queda fuera de la utilidad del periodo */
+export const isInvestmentExpense = (f: FinanceRow) =>
+  f.type === 'gasto' && !f.commission_record && INVESTMENT_CATEGORIES.includes(categoryOf(f));
+
 /**
- * Gasto operativo del hotel: ni retiros personales ni traspasos. Un traspaso mueve dinero entre cuentas propias
- * (Finanzas lo apunta como "gasto" en la cuenta de origen e "ingreso" en la de destino), así que no se ha gastado nada.
+ * Gasto operativo del hotel: ni retiros personales, traspasos, gastos financieros ni obra. Un traspaso mueve dinero entre cuentas
+ * propias (Finanzas lo apunta como "gasto" en la cuenta de origen e "ingreso" en la de destino), así que no se ha gastado nada.
  * Tampoco los apuntes de comisiones (`commission_record`, ver isCommissionRecord en ota-accounts).
  */
-export const isOperatingExpense = (f: { type?: string | null; category?: string | null; commission_record?: boolean }) =>
-  f.type === 'gasto' && !f.commission_record && !['personal', 'traspaso'].includes((f.category || '').trim().toLowerCase());
+export const isOperatingExpense = (f: FinanceRow) =>
+  f.type === 'gasto' && !f.commission_record && !['personal', 'traspaso'].includes(categoryOf(f))
+  && !isFinancialExpense(f) && !isInvestmentExpense(f);

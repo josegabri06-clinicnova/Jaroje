@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { StatTile } from '@/components/ui/StatTile';
 import { CHANNEL_HEX, channelKey } from '@/lib/channels';
-import { BEDS24_ROOMS, amountInPeriod, daysInPeriod, guestsOfStay, isBeds24Room, isBlock, isCheckinInPeriod, isOperatingExpense, isSoldStay, isCountedStay, isUnconfirmed, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
+import { BEDS24_ROOMS, amountInPeriod, availableNights, averageStayNights, daysInPeriod, guestsOfStay, isBeds24Room, isBlock, isCheckinInPeriod, isOperatingExpense, isSoldStay, isCountedStay, isFinancialExpense, isInvestmentExpense, isUnconfirmed, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
 import { DEFAULT_RATES, fetchExchangeRates, stayInMXN, toMXN, type ExchangeRates } from '@/lib/currency';
 
 // Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
@@ -458,6 +458,19 @@ export default function AnalyticsPage() {
       .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
   }, [filteredFinanzas, rates]);
 
+  // Gastos financieros (préstamos y tarjeta de crédito) y obra: aparte de los operativos
+  const egresosFinancierosPeriodo = useMemo(() => {
+    return filteredFinanzas
+      .filter(isFinancialExpense)
+      .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
+  }, [filteredFinanzas, rates]);
+
+  const obraPeriodo = useMemo(() => {
+    return filteredFinanzas
+      .filter(isInvestmentExpense)
+      .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
+  }, [filteredFinanzas, rates]);
+
   // Egresos Personales
   const egresosPersonalesPeriodo = useMemo(() => {
     return filteredFinanzas
@@ -470,14 +483,17 @@ export default function AnalyticsPage() {
     return ingresosDevengados - egresosJarojePeriodo;
   }, [ingresosDevengados, egresosJarojePeriodo]);
 
-  // Utilidad Neta Real = Ingresos Netos (post-comisiones) - Egresos Jaroje
+  // Utilidad Neta = Ingresos Netos (post-comisiones) - Egresos operativos - Gastos financieros. La obra no resta
   const utilidadNetaPeriodo = useMemo(() => {
-    return ingresosNetos - egresosJarojePeriodo;
-  }, [ingresosNetos, egresosJarojePeriodo]);
+    return ingresosNetos - egresosJarojePeriodo - egresosFinancierosPeriodo;
+  }, [ingresosNetos, egresosJarojePeriodo, egresosFinancierosPeriodo]);
+
+  // Primer día con datos de Beds24: antes no hay reservas guardadas, así que esas noches no se cuentan como disponibles en la ocupación
+  const firstDataDay = useMemo(() => periodBounds(reservas.filter(isBeds24Room), '', '').start, [reservas]);
 
   // Ocupación del periodo sobre las habitaciones de Beds24 (sin bloqueos)
   const { ocupacionPeriodo, totalNochesPeriodo, nochesOcupadas, totalPossibleNights } = useMemo(() => {
-    const possible = BEDS24_ROOMS * daysInPeriod(period.start, period.end);
+    const possible = availableNights(period.start, period.end, firstDataDay);
     let sold = 0;
     let occupied = 0;
     channelFilteredReservas.forEach(r => {
@@ -492,7 +508,7 @@ export default function AnalyticsPage() {
       nochesOcupadas: occupied,
       totalPossibleNights: possible
     };
-  }, [channelFilteredReservas, period]);
+  }, [channelFilteredReservas, period, firstDataDay]);
 
   // Cómputo de KPIs Hoteleros (ADR, RevPAR, ALOS, Cancelación)
   const hotelMetrics = useMemo(() => {
@@ -501,9 +517,8 @@ export default function AnalyticsPage() {
     const activeBookings = totalBookingsInPeriod.filter(isCountedStay);
     const cancelledBookings = totalBookingsInPeriod.filter(r => !isSoldStay(r));
 
-    const alos = activeBookings.length > 0
-      ? (totalNochesPeriodo / activeBookings.length).toFixed(1)
-      : '0.0';
+    // Estancia media: las estancias que LLEGAN en el periodo, con todas sus noches (no solo las que caen dentro)
+    const alos = averageStayNights(activeBookings.filter(r => isCheckinInPeriod(r, period.start, period.end))).toFixed(1);
 
     const cancellationRate = totalBookingsInPeriod.length > 0
       ? Math.round((cancelledBookings.length / totalBookingsInPeriod.length) * 100)
@@ -626,14 +641,8 @@ export default function AnalyticsPage() {
     return Array.from(yearsSet).sort((a, b) => b - a);
   }, [reservas, finanzas, currentActualYear]);
 
-  // Primer día con datos de Beds24: antes no hay reservas guardadas, así que esas noches no se cuentan como disponibles en la ocupación
-  const firstDataDay = useMemo(() => periodBounds(reservas.filter(isBeds24Room), '', '').start, [reservas]);
-
   const yearlyComparisonData = useMemo(() => {
-    const availableRoomNights = (start: string, end: string) => {
-      const from = firstDataDay && firstDataDay > start ? firstDataDay : start;
-      return from > end ? 0 : BEDS24_ROOMS * daysInPeriod(from, end);
-    };
+    const availableRoomNights = (start: string, end: string) => availableNights(start, end, firstDataDay);
 
     const monthsNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     
@@ -663,12 +672,16 @@ export default function AnalyticsPage() {
           .filter(isOperatingExpense)
           .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
 
+        const egresosFinancieros = monthFinances
+          .filter(isFinancialExpense)
+          .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
+
         const egresosPersonales = monthFinances
           .filter(f => f.type === 'gasto' && (f.category || '').trim().toLowerCase() === 'personal')
           .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
 
         const utilidad = ingresos - egresosJaroje;
-        const utilidadNeta = ingresosNetosMes - egresosJaroje;
+        const utilidadNeta = ingresosNetosMes - egresosJaroje - egresosFinancieros;
 
         // Ocupación del mes
         const possibleRoomNights = availableRoomNights(startOfMonthStr, endOfMonthStr);
@@ -687,6 +700,7 @@ export default function AnalyticsPage() {
           egresosPersonales,
           utilidad,
           utilidadNeta,
+          egresosFinancieros,
           ocupacion
         };
       });
@@ -696,9 +710,10 @@ export default function AnalyticsPage() {
       const ingresosNetosTotal = months.reduce((s, m) => s + m.ingresosNetos, 0);
       const comisionesTotal = months.reduce((s, m) => s + m.comisiones, 0);
       const egresosJarojeTotal = months.reduce((s, m) => s + m.egresosJaroje, 0);
+      const egresosFinancierosTotal = months.reduce((s, m) => s + m.egresosFinancieros, 0);
       const egresosPersonalesTotal = months.reduce((s, m) => s + m.egresosPersonales, 0);
       const utilidadTotal = ingresosTotal - egresosJarojeTotal;
-      const utilidadNetaTotal = ingresosNetosTotal - egresosJarojeTotal;
+      const utilidadNetaTotal = ingresosNetosTotal - egresosJarojeTotal - egresosFinancierosTotal;
 
       // Ocupación promedio anual
       const startOfYear = `${year}-01-01`;
@@ -1060,7 +1075,7 @@ export default function AnalyticsPage() {
                 <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black ${
                   utilidadNetaPeriodo >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
                 }`}>
-                  {utilidadNetaPeriodo >= 0 ? '+' : '-'} {selectedChannel !== 'all' ? 'Ingreso Neto Canal - Gastos' : 'Ingresos Netos - Egresos'}
+                  {utilidadNetaPeriodo >= 0 ? '+' : '-'} {selectedChannel !== 'all' ? 'Ingreso Neto Canal - Gastos' : 'Ingresos Netos - Egresos - Financieros'}
                 </span>
               </div>
               <div>
@@ -1072,7 +1087,7 @@ export default function AnalyticsPage() {
                 <p className="text-[10px] text-indigo-300 font-bold mt-2">
                   {selectedChannel !== 'all'
                     ? `Ingresos Netos (${selectedChannel}) sin comisiones ni impuestos retenidos`
-                    : 'Ingresos Netos (sin comisiones ni impuestos retenidos) - Egresos Operativos'}
+                    : 'Ingresos Netos (sin comisiones ni impuestos retenidos) - Egresos Operativos - Gastos Financieros. La obra no resta'}
                 </p>
               </div>
             </div>
@@ -1136,7 +1151,15 @@ export default function AnalyticsPage() {
                     MX${Math.round(egresosJarojePeriodo).toLocaleString('es-MX')}
                   </p>
                 )}
-                <p className="text-[10px] text-zinc-400 font-bold mt-2">Gastos operativos (excluye retiros personales, traspasos y apuntes de comisiones)</p>
+                <p className="text-[10px] text-zinc-400 font-bold mt-2">Gastos operativos (excluye retiros personales, traspasos, apuntes de comisiones, deuda y obra)</p>
+                <p className="text-[11px] text-rose-500 font-bold mt-1">
+                  + Gastos financieros: MX${Math.round(egresosFinancierosPeriodo).toLocaleString('es-MX')}
+                </p>
+                {obraPeriodo > 0 && (
+                  <p className="text-[11px] text-zinc-500 font-bold mt-1">
+                    Obra (fuera de la utilidad): MX${Math.round(obraPeriodo).toLocaleString('es-MX')}
+                  </p>
+                )}
               </div>
             </div>
 

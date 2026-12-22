@@ -2442,6 +2442,7 @@ export default function FinanzasPage() {
                   {formType === 'gasto' ? (
                     <>
                       <option>Proveedores</option>
+                      <option value="Obra">Obra / Inversión (no resta a la utilidad)</option>
                       <option>Nomina Fiscal</option>
                       <option>Nomina No Fiscal</option>
                       <option>Préstamos</option>
