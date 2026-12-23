@@ -2,8 +2,10 @@ import type { ReactNode } from 'react';
 import { TONES, cx, type Tone } from './tones';
 
 /** Cifra destacada: icono y etiqueta pequeños arriba, número grande del color del tono ("Llegan hoy 6", "Ocupación 82%") */
-export function StatTile({ label, value, icon, tone = 'zinc', hint, className, onClick }: {
+export function StatTile({ label, value, icon, tone = 'zinc', hint, className, onClick, info }: {
   label: ReactNode; value: ReactNode; icon?: ReactNode; tone?: Tone; hint?: ReactNode; className?: string; onClick?: () => void;
+  /** Botón de ayuda junto a la etiqueta. No usar con `onClick`: quedaría un botón dentro de otro */
+  info?: ReactNode;
 }) {
   const t = TONES[tone];
   const body = (
@@ -11,6 +13,7 @@ export function StatTile({ label, value, icon, tone = 'zinc', hint, className, o
       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-500">
         {icon && <span className={cx('shrink-0', t.icon)}>{icon}</span>}
         <span className="truncate">{label}</span>
+        {info}
       </div>
       <div className={cx('mt-1.5 text-[28px] leading-none font-extrabold tracking-tight tabular-nums', t.text)}>{value}</div>
       {hint && <div className="mt-1 text-[11px] text-zinc-400 font-medium truncate">{hint}</div>}
