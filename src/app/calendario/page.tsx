@@ -21,6 +21,7 @@ import { isBeforeHotelToday, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
 import { CHANNEL_COLLECT_OTAS, CHANNEL_STYLES, channelKey, getCalendarFirstName, keepsOtaPrice, type ChannelKey } from '@/lib/channels';
 import { ChannelPill } from '@/components/ui/ChannelPill';
 import { StatTile } from '@/components/ui/StatTile';
+import { isBlockStay, isPendingArrival, pendingArrivalsLabel } from '@/lib/llegadas-pendientes';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
@@ -2340,7 +2341,8 @@ export default function CalendarPage() {
   const todasLlegadas = useMemo(() => {
     return reservas.filter(r => 
       r.status !== 'cancelled' && 
-      r.check_in === todayStr
+      r.check_in === todayStr &&
+      !isBlockStay(r) // un bloqueo de habitación no es un huésped que llegue (igual que en el Panel)
     );
   }, [reservas, todayStr]);
 
@@ -2358,6 +2360,8 @@ export default function CalendarPage() {
     r.checked_in
   ).length;
   const todayArrivals = todasLlegadas.length;
+  // Llegadas de hoy sin check-in: la misma cuenta del "N pendientes" del Panel
+  const pendingArrivals = useMemo(() => reservas.filter(r => isPendingArrival(r, todayStr)).length, [reservas, todayStr]);
   const todayDepartures = todasSalidas.length;
 
   return (
@@ -2372,7 +2376,7 @@ export default function CalendarPage() {
 
       {/* Cifras del día */}
       <div className="grid grid-cols-3 gap-2 mb-4">
-        <StatTile label="Llegan hoy" value={todayArrivals} tone="blue" icon={<BedDouble size={13} />} onClick={() => setKpiModalType('llegan')} />
+        <StatTile label="Llegan hoy" value={todayArrivals} tone="blue" icon={<BedDouble size={13} />} hint={isLoading ? undefined : pendingArrivalsLabel(pendingArrivals)} onClick={() => setKpiModalType('llegan')} />
         <StatTile label="Salen hoy" value={todayDepartures} tone="amber" icon={<Clock size={13} />} onClick={() => setKpiModalType('salen')} />
         <StatTile label="En casa" value={todayActive} tone="teal" icon={<Home size={13} />} onClick={() => setKpiModalType('encasa')} />
       </div>
