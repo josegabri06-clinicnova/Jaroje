@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { format } from 'date-fns';
 import { authorizeExportRequest } from '@/lib/session';
+import { csvText } from '@/lib/csv';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,15 +58,12 @@ export async function GET(req: Request) {
       "sep=;", // Le indica a Excel que fuerce la separación por punto y coma
       headers.join(";"),
       ...filtered.map(item => {
-        const nameStr = String(item.item_name || '').replace(/"/g, '""').replace(/;/g, ' ');
-        const catStr = String(item.category || '').replace(/"/g, '""').replace(/;/g, ' ');
-        const lastUpdatedBy = String(item.last_updated_by || 'Desconocido').replace(/"/g, '""').replace(/;/g, ' ');
         return [
-          `"${nameStr}"`,
-          `"${catStr}"`,
+          csvText(item.item_name),
+          csvText(item.category),
           item.stock || 0,
           item.min_stock || 0,
-          `"${lastUpdatedBy}"`
+          csvText(item.last_updated_by || 'Desconocido')
         ].join(";");
       })
     ].join("\n");

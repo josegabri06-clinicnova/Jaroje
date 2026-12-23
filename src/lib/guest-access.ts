@@ -13,6 +13,7 @@
  * Si no se puede comprobar el teléfono por un fallo de la base de datos, se cierra (fail-closed).
  */
 import { NextResponse } from 'next/server';
+import { supabaseAdmin } from '@/lib/supabase-admin';
 import { isGuestAuthorized, hasUsablePhone } from '@/lib/guest-auth';
 import { resolveBookingContact } from '@/lib/guest-phone';
 
@@ -63,6 +64,25 @@ export async function requireGuestWriteAccess(req: Request, bookingId: string): 
   if (!access.allowed) return verificationRequiredResponse();
   if (isUnknownBooking(access)) return bookingNotFoundResponse();
   return null;
+}
+
+/** ¿La reserva ya tiene una identificación o un comprobante guardados? Ante un fallo de la base de datos se responde que sí. */
+export async function hasGuestDocuments(bookingId: string): Promise<boolean> {
+  const [checkin, receipts] = await Promise.all([
+    supabaseAdmin.from('checkins').select('document_url, receipt_url').eq('reservation_id', bookingId).maybeSingle(),
+    supabaseAdmin.from('transfer_receipts').select('id').eq('booking_id', bookingId).limit(1),
+  ]);
+  if (checkin.error || receipts.error) return true;
+  return Boolean(checkin.data?.document_url || checkin.data?.receipt_url || receipts.data?.length);
+}
+
+/**
+ * ¿Se autoriza el dispositivo que está subiendo un archivo? (preguntar ANTES de guardarlo)
+ * En una reserva sin teléfono puede subir cualquiera que sepa el número, así que solo se autoriza la primera subida: si ya había
+ * documentos, son de otra persona o de otro dispositivo, y autorizarlo dejaría ver la identificación del huésped.
+ */
+export async function mayAuthorizeUploader(req: Request, bookingId: string): Promise<boolean> {
+  return (await isGuestAuthorized(req, bookingId)) || !(await hasGuestDocuments(bookingId));
 }
 
 /** Nombre de pila para saludar sin enseñar el nombre completo */

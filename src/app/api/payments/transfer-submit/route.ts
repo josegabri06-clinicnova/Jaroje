@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { grantGuestAccess, normalizeBookingId, guestFileUrl, isGuestAuthorized } from '@/lib/guest-auth';
+import { grantGuestAccess, normalizeBookingId, guestFileRef, isGuestAuthorized } from '@/lib/guest-auth';
 import { resolveB24Alias } from '@/lib/guest-phone';
 import { filesProxyUrl } from '@/lib/storage-files';
 import { sendTemplate_ComprobantePagoRecibido, sendWhatsAppTextMessage, isSpanishOrLatamPhone, computeDepositPercent } from '@/lib/whatsapp';
-import { checkGuestAccess, verificationRequiredResponse } from '@/lib/guest-access';
+import { checkGuestAccess, hasGuestDocuments, verificationRequiredResponse } from '@/lib/guest-access';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { maskPhone } from '@/lib/log-mask';
 
@@ -51,6 +51,8 @@ export async function POST(req: Request) {
     if (access.reason === 'no_phone' && !access.bookingFound) {
       return NextResponse.json({ error: 'Reserva no encontrada.' }, { status: 404 });
     }
+    // Sin teléfono que verificar, solo la primera subida autoriza el dispositivo (ver mayAuthorizeUploader)
+    const authorizeDevice = access.reason !== 'no_phone' || !(await hasGuestDocuments(guestId));
 
     // Validación de tamaño de archivo (máx 10 MB)
     const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -376,10 +378,10 @@ export async function POST(req: Request) {
     const { receipt_url: _storedUrl, ...safeRecord } = (dbData || {}) as any;
     const okRes = NextResponse.json({
       success: true,
-      receiptUrl: guestFileUrl(guestId, 'transfer', publicUrl, String(dbData?.id ?? '')),
+      receiptUrl: guestFileRef(guestId, 'transfer', publicUrl, authorizeDevice, String(dbData?.id ?? '')),
       record: safeRecord
     });
-    await grantGuestAccess(okRes, guestId); // quien sube su comprobante queda autorizado en este dispositivo
+    if (authorizeDevice) await grantGuestAccess(okRes, guestId); // quien sube su comprobante queda autorizado en este dispositivo
     return okRes;
 
   } catch (err: any) {

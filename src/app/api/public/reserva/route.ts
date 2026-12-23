@@ -4,7 +4,7 @@ import { getBeds24Bookings, getBeds24BookingsForArrival, isWithinFullListingWind
 import { normalizePhone, detectLanguageFromPhone } from '@/lib/whatsapp';
 import { isGuestAuthorized, grantGuestAccess, normalizeBookingId, guestFileRef, guestFileUrl, hasUsablePhone } from '@/lib/guest-auth';
 import { filesProxyUrl } from '@/lib/storage-files';
-import { checkGuestAccess, firstNameOf, requireGuestWriteAccess } from '@/lib/guest-access';
+import { checkGuestAccess, firstNameOf, mayAuthorizeUploader, requireGuestWriteAccess } from '@/lib/guest-access';
 import { isVerifiablePhone } from '@/lib/guest-live-phone';
 import { GUEST_ACCESS_CODES } from '@/lib/access-codes';
 import { physicalRoomName } from '@/lib/room-names';
@@ -591,6 +591,7 @@ export async function POST(req: Request) {
     // Solo quien ya verificó su teléfono puede subir; ya no basta con conocer el número de reserva
     const denied = await requireGuestWriteAccess(req, guestId);
     if (denied) return denied;
+    const authorizeDevice = await mayAuthorizeUploader(req, guestId);
 
     // Sustituir un comprobante ya subido solo lo puede hacer quien está autorizado en esta reserva; la primera subida es libre
     const { data: priorCheckin } = await supabase
@@ -673,8 +674,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Fallo al registrar en base de datos: ' + dbError.message }, { status: 500 });
     }
 
-    const okRes = NextResponse.json({ success: true, receiptUrl: guestFileUrl(guestId, 'receipt', publicUrl) });
-    await grantGuestAccess(okRes, guestId); // quien sube su comprobante queda autorizado en este dispositivo
+    const okRes = NextResponse.json({ success: true, receiptUrl: guestFileRef(guestId, 'receipt', publicUrl, authorizeDevice) });
+    if (authorizeDevice) await grantGuestAccess(okRes, guestId); // quien sube su comprobante queda autorizado en este dispositivo
     return okRes;
 
   } catch (err: any) {

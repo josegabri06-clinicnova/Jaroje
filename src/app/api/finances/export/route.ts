@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { authorizeExportRequest } from '@/lib/session';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { hotelToday } from '@/lib/hotel-date';
+import { csvText } from '@/lib/csv';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,16 +110,13 @@ export async function GET(req: Request) {
         const datePart = (r.date || '').substring(0, 10);
         const rDate = datePart ? new Date(datePart + 'T00:00:00') : new Date(); // Evitar desfasamiento de zona horaria
         const dateStr = format(rDate, 'dd/MM/yyyy');
-        const descStr = String(r.description || '').replace(/"/g, '""').replace(/;/g, ' ').replace(/\r?\n|\r/g, ' ');
-        const catStr = String(r.category || '').replace(/"/g, '""').replace(/;/g, ' ');
-        const accountName = r.accounts?.name || 'Desconocido';
         return [
           dateStr,
           r.type,
-          `"${catStr}"`,
+          csvText(r.category),
           r.amount,
-          `"${accountName}"`,
-          `"${descStr}"`,
+          csvText(r.accounts?.name || 'Desconocido'),
+          csvText(r.description),
           r.accounts?.currency || 'MXN'
         ].join(";");
       })

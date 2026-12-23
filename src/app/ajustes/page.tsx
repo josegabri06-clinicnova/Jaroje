@@ -23,6 +23,7 @@ const supabase = createDbClient();
 import { format, subDays, isBefore } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { hotelToday } from '@/lib/hotel-date';
+import { csvCell } from '@/lib/csv';
 
 type PinTarget = 'admin' | 'staff_limpieza' | 'staff_mantenimiento' | 'staff_inventario' | 'recepcion' | null;
 
@@ -445,11 +446,11 @@ export default function AjustesPage() {
         ...itemsToExport.map(item => [
           item.id,
           format(new Date(item.created_at), 'yyyy-MM-dd HH:mm'),
-          `"${(item.employee_name || 'Sistema').replace(/"/g, '""')}"`,
-          `"${(item.module || 'recepcion').replace(/"/g, '""')}"`,
-          `"${(item.action || '').replace(/"/g, '""')}"`,
-          `"${(item.room || 'General').replace(/"/g, '""')}"`,
-          `"${(item.details || '').replace(/"/g, '""')}"`
+          csvCell(item.employee_name || 'Sistema'),
+          csvCell(item.module || 'recepcion'),
+          csvCell(item.action),
+          csvCell(item.room || 'General'),
+          csvCell(item.details)
         ].join(","))
       ].join("\n");
     } else {
@@ -460,9 +461,9 @@ export default function AjustesPage() {
           item.id,
           format(new Date(item.created_at), 'yyyy-MM-dd HH:mm'),
           item.resolved_at ? format(new Date(item.resolved_at), 'yyyy-MM-dd HH:mm') : '—',
-          `"${(item.room || 'General').replace(/"/g, '""')}"`,
-          `"${(item.reported_by || 'Staff').replace(/"/g, '""')}"`,
-          `"${(item.description || '').replace(/"/g, '""')}"`
+          csvCell(item.room || 'General'),
+          csvCell(item.reported_by || 'Staff'),
+          csvCell(item.description)
         ].join(","))
       ].join("\n");
     }

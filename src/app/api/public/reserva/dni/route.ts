@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getBeds24Bookings, getBeds24Token } from '@/lib/beds24';
-import { isGuestAuthorized, grantGuestAccess, normalizeBookingId, guestFileUrl } from '@/lib/guest-auth';
+import { isGuestAuthorized, grantGuestAccess, normalizeBookingId, guestFileRef } from '@/lib/guest-auth';
 import { filesProxyUrl } from '@/lib/storage-files';
-import { requireGuestWriteAccess } from '@/lib/guest-access';
+import { requireGuestWriteAccess, mayAuthorizeUploader } from '@/lib/guest-access';
 import { hotelToday } from '@/lib/hotel-date';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +27,7 @@ export async function POST(req: Request) {
     // Solo quien ya verificó su teléfono puede subir; ya no basta con conocer el número de reserva
     const denied = await requireGuestWriteAccess(req, guestId);
     if (denied) return denied;
+    const authorizeDevice = await mayAuthorizeUploader(req, guestId);
 
     // 1. Obtener detalles de la reservación (Check-in/Check-out/Guest Name) y verificar pago
     let checkInDate = null;
@@ -150,8 +151,8 @@ export async function POST(req: Request) {
     }
 
     // Al huésped solo se le devuelve el enlace propio de su reserva (la cookie se entrega en esta misma respuesta)
-    const okRes = NextResponse.json({ success: true, url: guestFileUrl(guestId, 'dni', storedUrl) });
-    await grantGuestAccess(okRes, guestId); // quien sube su identificación queda autorizado en este dispositivo
+    const okRes = NextResponse.json({ success: true, url: guestFileRef(guestId, 'dni', storedUrl, authorizeDevice) });
+    if (authorizeDevice) await grantGuestAccess(okRes, guestId); // quien sube su identificación queda autorizado en este dispositivo
     return okRes;
 
   } catch (err: any) {
