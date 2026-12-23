@@ -14,6 +14,7 @@ import CameraModal from '@/components/CameraModal';
 import { copyToClipboard, openWhatsAppUrl, MAINTENANCE_WA_GROUP_URL } from '@/lib/checkin-summary';
 import { uploadMaintenancePhoto } from '@/lib/upload-photo';
 import { hotelDate, hotelToday } from '@/lib/hotel-date';
+import { csvCell } from '@/lib/csv';
 
 const safeFormatDate = (dateVal: any, formatStr: string, options?: any) => {
   if (!dateVal) return '—';
@@ -846,9 +847,9 @@ export default function MantenimientoPage() {
         safeFormatDate(t.created_at, 'dd/MM/yyyy'),
         t.status,
         t.type,
-        `"${t.room}"`,
-        `"${(t.reported_by || '').replace(/"/g, '""')}"`,
-        `"${t.description.replace(/"/g, '""')}"`,
+        csvCell(t.room),
+        csvCell(t.reported_by),
+        csvCell(t.description),
         t.resolved_at ? safeFormatDate(t.resolved_at, 'dd/MM/yyyy') : '""'
       ].join(","))
     ].join("\n");

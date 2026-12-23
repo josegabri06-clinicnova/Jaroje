@@ -9,12 +9,21 @@ import { addToAccountBalance } from '@/lib/ota-accounts';
 
 export const dynamic = 'force-dynamic';
 
+/** Aprobar suma dinero a la reserva y a la cuenta: un comprobante ya aprobado no se puede volver a aprobar ni rechazar */
+const alreadyProcessed = () => NextResponse.json({ error: 'Este comprobante ya se había procesado. Actualiza la pantalla para ver su estado.' }, { status: 409 });
+
 export async function POST(req: Request) {
+  // Deja el comprobante como estaba si el pago no llega a registrarse, para poder reintentarlo
+  let releaseReceipt: (() => Promise<void>) | null = null;
   try {
     const { receiptId, bookingId, amount, action, notes, accountId: explicitAccountId } = await req.json();
 
     if (!receiptId || !bookingId || !action) {
       return NextResponse.json({ error: 'Faltan datos obligatorios (receiptId, bookingId, action)' }, { status: 400 });
+    }
+
+    if (action === 'approve' && !(Number.isFinite(Number(amount)) && Number(amount) >= 0)) {
+      return NextResponse.json({ error: 'El monto no es válido.' }, { status: 400 });
     }
 
     const bookingIdNum = Number(bookingId);
@@ -32,9 +41,25 @@ export async function POST(req: Request) {
       // 0. Obtener el recibo original de transferencia para verificar la plataforma
       const { data: receipt } = await supabase
         .from('transfer_receipts')
-        .select('notes')
+        .select('notes, status')
         .eq('id', receiptId)
         .maybeSingle();
+      if (!receipt) return NextResponse.json({ error: 'No se encontró el comprobante.' }, { status: 404 });
+      if (receipt.status === 'approved') return alreadyProcessed();
+
+      // Se marca ANTES de sumar el dinero y solo si nadie lo ha cambiado: con dos aprobaciones a la vez, solo una sigue adelante
+      const { data: claimed, error: claimErr } = await supabase
+        .from('transfer_receipts')
+        .update({ status: 'approved' })
+        .eq('id', receiptId)
+        .eq('status', receipt.status)
+        .select('id');
+      if (claimErr) return NextResponse.json({ error: 'No se pudo actualizar el comprobante. Inténtalo de nuevo.' }, { status: 500 });
+      if (!claimed?.length) return alreadyProcessed();
+      releaseReceipt = async () => {
+        const { error } = await supabase.from('transfer_receipts').update({ status: receipt.status }).eq('id', receiptId);
+        if (error) console.error('[Approve Transfer] No se pudo devolver el comprobante a su estado:', error);
+      };
 
       let newDeposit = 0;
       let guestName = 'Huésped';
@@ -75,9 +100,11 @@ export async function POST(req: Request) {
 
         if (dbError) {
           console.error("[Approve Transfer] Local DB update error:", dbError);
+          await releaseReceipt();
           return NextResponse.json({ error: 'Fallo al actualizar el depósito en la reserva local.' }, { status: 500 });
         }
 
+        releaseReceipt = null; // el dinero ya está sumado
         guestName = localRes.guest_name || 'Huésped';
         phone = localRes.phone || '';
         price = Number(localRes.price || 0);
@@ -127,8 +154,11 @@ export async function POST(req: Request) {
         const beds24Success = await addBeds24GroupPayment(bookingId, amount, desc);
 
         if (!beds24Success) {
+          await releaseReceipt();
           return NextResponse.json({ error: 'Fallo al registrar el pago en Beds24. Revisa las credenciales de la API.' }, { status: 500 });
         }
+
+        releaseReceipt = null; // el dinero ya está sumado
 
         // Obtener datos actualizados de Beds24
         try {
@@ -573,15 +603,18 @@ export async function POST(req: Request) {
       console.log(`[Reject Transfer] Rejecting receipt ${receiptId} for booking ${bookingId}`);
 
       // Actualizar estado en Supabase a 'rejected'
-      const { error: dbError } = await supabase
+      const { data: rejected, error: dbError } = await supabase
         .from('transfer_receipts')
         .update({ status: 'rejected', notes })
-        .eq('id', receiptId);
+        .eq('id', receiptId)
+        .neq('status', 'approved')
+        .select('id');
 
       if (dbError) {
         console.error("[Reject Transfer] DB update error:", dbError);
         return NextResponse.json({ error: 'Error al actualizar registro en base de datos.' }, { status: 500 });
       }
+      if (!rejected?.length) return alreadyProcessed();
 
       let phone = '';
       let guestName = 'Huésped';
@@ -664,6 +697,7 @@ export async function POST(req: Request) {
 
   } catch (err: any) {
     console.error("[Approve Transfer] Exception:", err);
+    await releaseReceipt?.().catch(() => {});
     return NextResponse.json({ error: err.message || 'Error interno del servidor' }, { status: 500 });
   }
 }

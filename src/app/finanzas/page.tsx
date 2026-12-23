@@ -23,6 +23,7 @@ import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRat
 import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
 import { needsReconciliation, isReconciled, reconciliation, looksLikeTypo, parseAmount, evaluateAmount, isExpression, netAfterCardFee, heldByAccount, shownBalance } from '@/lib/card-reconciliation';
 import { isManualOtaEntry } from '@/lib/channels';
+import { csvCell } from '@/lib/csv';
 
 /** Firma de las acciones que solo puede hacer el administrador (Finanzas exige su sesión y su PIN) */
 const ADMIN_SIGNATURE: Employee = { employee_num: '999', full_name: 'Administrador', department: 'recepcion' };
@@ -857,10 +858,10 @@ export default function FinanzasPage() {
       ...rows.map(r => [
         format(new Date(r.date), 'dd/MM/yyyy'),
         r.type,
-        `"${r.category}"`,
+        csvCell(r.category),
         r.amount,
-        `"${r.accounts?.name || 'Desconocido'}"`,
-        `"${cleanDescription(r.description) || ''}"`,
+        csvCell(r.accounts?.name || 'Desconocido'),
+        csvCell(cleanDescription(r.description)),
         currencyOf(r.account_id)
       ].join(","))
     ].join("\n");
@@ -1507,9 +1508,9 @@ export default function FinanzasPage() {
       if (isBooking) {
         return [
           item.id,
-          `"${(item.guest_name || '').replace(/"/g, '""')}"`,
+          csvCell(item.guest_name),
           item.channel || otaName,
-          `"${(item.room_name || '').replace(/"/g, '""')}"`,
+          csvCell(item.room_name),
           item.check_in || '',
           item.check_out || '',
           item.noches || 1,
@@ -1523,14 +1524,14 @@ export default function FinanzasPage() {
           item.metrics?.breakdown?.retention?.toFixed(2) || '0.00',
           item.metrics?.netRevenue?.toFixed(2) || '0.00',
           item.status || '',
-          `"${(item.guest_phone || '').replace(/"/g, '""')}"`
+          csvCell(item.guest_phone)
         ];
       }
       return [
         item.id,
-        `"${(item.guest_name || '').replace(/"/g, '""')}"`,
+        csvCell(item.guest_name),
         item.channel || otaName,
-        `"${(item.room_name || '').replace(/"/g, '""')}"`,
+        csvCell(item.room_name),
         item.check_in || '',
         item.check_out || '',
         item.noches || 1,
@@ -1541,7 +1542,7 @@ export default function FinanzasPage() {
         `${item.metrics?.commissionPct || '15.0'}%`,
         item.metrics?.netRevenue?.toFixed(2) || '0.00',
         item.status || '',
-        `"${(item.guest_phone || '').replace(/"/g, '""')}"`
+        csvCell(item.guest_phone)
       ];
     });
 

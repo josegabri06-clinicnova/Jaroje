@@ -11,6 +11,7 @@ import { hotelToday } from '@/lib/hotel-date';
 import { Avatar } from '@/components/ui/Avatar';
 import { StatTile } from '@/components/ui/StatTile';
 import { addToAccountBalance } from '@/lib/ota-accounts';
+import { csvCell } from '@/lib/csv';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -799,8 +800,8 @@ export default function EquipoPage() {
       headers.join(","),
       ...records.map(r => [
         format(new Date(r.created_at), 'dd/MM/yyyy HH:mm'),
-        `"${r.employee_name}"`,
-        `"${r.period}"`,
+        csvCell(r.employee_name),
+        csvCell(r.period),
         r.type,
         r.amount,
         r.whatsapp_sent ? 'Sí' : 'No'

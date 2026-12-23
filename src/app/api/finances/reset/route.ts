@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
-import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { getSessionFromRequest } from '@/lib/session';
+import { getExpectedPin, safeEqual, clientIp } from '@/lib/server-pins';
+import { tryPinAttempt, pinAttemptSucceeded } from '@/lib/login-throttle';
+import { readKnownDevice } from '@/lib/known-device';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,55 +26,22 @@ export async function POST(req: Request) {
       }, { status: 400 });
     }
 
-    // 2. Autenticación en servidor: Sesión activa de admin o PIN de administrador
+    // 2. Sesión de administrador Y su PIN: borrar la contabilidad no puede depender solo de un teléfono con la sesión abierta
     const session = await getSessionFromRequest(req);
-    const isAdminSession = session?.role === 'admin';
-
-    const headerPin = req.headers.get('x-admin-pin') || '';
-    const providedPin = (admin_pin || headerPin || '').trim();
-
-    if (!isAdminSession && !providedPin) {
-      return NextResponse.json({
-        success: false,
-        error: 'Acción no autorizada: Se requiere sesión activa de administrador o PIN de administrador.'
-      }, { status: 401 });
+    if (session?.role !== 'admin') {
+      return NextResponse.json({ success: false, error: 'Se requiere una sesión de administrador.' }, { status: 403 });
     }
-
-    if (!isAdminSession && providedPin) {
-      // Consultar el PIN de admin esperado en settings
-      const { data: adminPinRow, error: pinFetchError } = await supabaseAdmin
-        .from('settings')
-        .select('value')
-        .eq('key', 'pin_admin')
-        .maybeSingle();
-
-      if (pinFetchError) {
-        console.error("API Reset Contable: Error consultando PIN de admin:", pinFetchError.message);
-        return NextResponse.json({
-          success: false,
-          error: 'Error de servidor verificando credenciales administrativas.'
-        }, { status: 500 });
-      }
-
-      const expectedPin = (process.env.ADMIN_PIN || adminPinRow?.value || '').trim();
-      if (!expectedPin) {
-        return NextResponse.json({
-          success: false,
-          error: 'Error de configuración: PIN de administrador no definido en el sistema.'
-        }, { status: 500 });
-      }
-
-      // Comparación segura en tiempo constante para evitar filtración por temporización
-      const expectedHash = crypto.createHash('sha256').update(expectedPin).digest();
-      const providedHash = crypto.createHash('sha256').update(providedPin).digest();
-
-      if (!crypto.timingSafeEqual(expectedHash, providedHash)) {
-        return NextResponse.json({
-          success: false,
-          error: 'PIN de administrador incorrecto. Acción denegada.'
-        }, { status: 401 });
-      }
+    const ip = clientIp(req);
+    const device = readKnownDevice(req, 'admin');
+    if (!(await tryPinAttempt('admin', ip, device))) {
+      return NextResponse.json({ success: false, error: 'Demasiados intentos. Espera unos minutos y vuelve a probar.' }, { status: 429 });
     }
+    const expectedPin = await getExpectedPin('admin');
+    const providedPin = String(admin_pin || req.headers.get('x-admin-pin') || '').trim();
+    if (!expectedPin || !providedPin || !safeEqual(providedPin, expectedPin)) {
+      return NextResponse.json({ success: false, error: 'PIN de administrador incorrecto. No se ha borrado nada.' }, { status: 401 });
+    }
+    await pinAttemptSucceeded('admin', ip, device);
 
     // Si es una sola cuenta, debe existir (se comprueba antes de borrar nada)
     let singleAccountName = '';

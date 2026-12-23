@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { normalizeBookingId, grantGuestAccess } from '@/lib/guest-auth';
-import { checkGuestAccess, verificationRequiredResponse, isUnknownBooking, bookingNotFoundResponse } from '@/lib/guest-access';
+import { checkGuestAccess, hasGuestDocuments, verificationRequiredResponse, isUnknownBooking, bookingNotFoundResponse } from '@/lib/guest-access';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { isDummyOrInvalidPhone, updateBeds24BookingPhone } from '@/lib/beds24';
 import { recordOtaMessageLog } from '@/lib/beds24-messages';
@@ -55,14 +55,8 @@ export async function POST(req: Request) {
     if (!isDummyOrInvalidPhone(row.guest_phone)) return fail(409, 'has_phone', 'Esta reserva ya tiene un teléfono registrado.');
 
     // Con documentos o comprobantes ya subidos, solo el dispositivo que los subió (cookie) puede añadir el teléfono
-    if (access.reason === 'no_phone') {
-      const [{ data: checkin }, { data: receipts }] = await Promise.all([
-        supabase.from('checkins').select('document_url, receipt_url').eq('reservation_id', guestId).maybeSingle(),
-        supabase.from('transfer_receipts').select('id').eq('booking_id', Number(guestId)).limit(1),
-      ]);
-      if (checkin?.document_url || checkin?.receipt_url || (receipts && receipts.length > 0)) {
-        return fail(403, 'has_documents', 'Para añadir tu teléfono escríbenos por el chat de la reserva.');
-      }
+    if (access.reason === 'no_phone' && (await hasGuestDocuments(guestId))) {
+      return fail(403, 'has_documents', 'Para añadir tu teléfono escríbenos por el chat de la reserva.');
     }
 
     // Actualización condicional: solo si el teléfono sigue siendo el que acabamos de ver

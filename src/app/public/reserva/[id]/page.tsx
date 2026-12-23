@@ -1444,7 +1444,7 @@ export default function PublicReservaPage() {
     { label: lang === 'en' ? 'Request received' : 'Solicitud recibida', state: 'solicitud' },
     { label: lang === 'en' ? 'Awaiting Deposit' : 'Pago pendiente', state: 'pago_pendiente' },
     { label: lang === 'en' ? 'Booking confirmed' : 'Reservación confirmada', state: 'confirmada' },
-    { label: lang === 'en' ? 'Check-in pending' : 'Check-in pending', state: 'checkin_pendiente' },
+    { label: lang === 'en' ? 'Check-in pending' : 'Check-in pendiente', state: 'checkin_pendiente' },
     { label: lang === 'en' ? 'In-house' : 'Hospedado', state: 'hospedado' },
     { label: lang === 'en' ? 'Completed' : 'Finalizada', state: 'finalizada' }
   ];
