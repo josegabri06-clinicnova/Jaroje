@@ -23,6 +23,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
 import { copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { hotelToday } from '@/lib/hotel-date';
+import { isPendingArrival } from '@/lib/llegadas-pendientes';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -707,7 +708,7 @@ export default function AdminDashboard() {
   }, []);
   const llegadasHoy = useMemo(() => {
     return reservas
-      .filter(r => r.check_out >= todayStr && r.check_in <= todayStr && !r.checked_in && !r.checked_out && r.status !== 'cancelled' && !isBlockReservation(r))
+      .filter(r => isPendingArrival(r, todayStr))
       .sort((a, b) => {
         const roomA = getUnitDisplay(a.room_name || a.room || '');
         const roomB = getUnitDisplay(b.room_name || b.room || '');
