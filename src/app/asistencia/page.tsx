@@ -7,11 +7,12 @@ import { addDays, daysBetween, type EmployeeWeek, type Presence } from '@/lib/at
 
 type Week = { from: string; to: string; current: boolean; lastReceived: string | null; employees: EmployeeWeek[] };
 
-const PRESENCE: Record<Presence, { dot: string; label: string }> = {
+// Solo dos estados: verde si el último fichaje es una entrada, rojo si es una salida (una entrada antigua sin salida también va en verde)
+const PRESENCE: Record<'trabajando' | 'salio', { dot: string; label: string }> = {
   trabajando: { dot: 'bg-emerald-500', label: 'Trabajando: aún no ha fichado la salida' },
   salio: { dot: 'bg-rose-500', label: 'Ya fichó la salida' },
-  revisar: { dot: 'bg-zinc-300', label: 'Por revisar: una entrada sin salida de hace muchas horas' },
 };
+const presenceOf = (presence: Presence) => (presence === 'salio' ? 'salio' : 'trabajando');
 
 // Mientras se teclea una fecha (año a medias) no se consulta nada
 const validDay = (day: string) => /^20\d{2}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
@@ -84,9 +85,6 @@ export default function AsistenciaPage() {
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold text-zinc-500">
           <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />Trabajando</span>
           <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-rose-500" />Ya fichó la salida</span>
-          {week.employees.some(e => e.presence === 'revisar') && (
-            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-zinc-300" />Por revisar</span>
-          )}
         </p>
       )}
 
@@ -103,7 +101,7 @@ export default function AsistenciaPage() {
           >
             <span className="flex items-center gap-2 text-[13px] font-bold text-zinc-900">
               {week.current && (
-                <span role="img" aria-label={PRESENCE[employee.presence].label} title={PRESENCE[employee.presence].label} className={`w-2.5 h-2.5 rounded-full shrink-0 ${PRESENCE[employee.presence].dot}`} />
+                <span role="img" aria-label={PRESENCE[presenceOf(employee.presence)].label} title={PRESENCE[presenceOf(employee.presence)].label} className={`w-2.5 h-2.5 rounded-full shrink-0 ${PRESENCE[presenceOf(employee.presence)].dot}`} />
               )}
               {employee.employee_num} · {employee.name}
             </span>
