@@ -22,15 +22,24 @@ describe('averageStayNights', () => {
   it('0 sin estancias', () => expect(averageStayNights([])).toBe(0));
 });
 
-import { isFinancialExpense, isInvestmentExpense, isOperatingExpense } from '@/lib/analytics-metrics';
+import { isBalanceAdjustment, isFinancialExpense, isInvestmentExpense, isOperatingExpense } from '@/lib/analytics-metrics';
 
 describe('clasificación de gastos', () => {
   const g = (category: string, extra = {}) => ({ type: 'gasto', category, ...extra });
-  it('préstamos y tarjeta son financieros, no operativos', () => {
-    for (const c of ['Préstamos', 'Tarjeta de Crédito', 'prestamos']) {
+  it('la tarjeta es gasto financiero, no operativo', () => {
+    for (const c of ['Tarjeta de Crédito', 'tarjeta de credito ']) {
       expect(isFinancialExpense(g(c))).toBe(true);
       expect(isOperatingExpense(g(c))).toBe(false);
     }
+  });
+  it('los préstamos son anticipos al personal: operativos, como la nómina', () => {
+    expect(isOperatingExpense(g('Préstamos'))).toBe(true);
+    expect(isFinancialExpense(g('Préstamos'))).toBe(false);
+  });
+  it('un ajuste de saldo no es gasto de ningún tipo', () => {
+    expect(isBalanceAdjustment(g('Ajuste'))).toBe(true);
+    for (const isExpense of [isOperatingExpense, isFinancialExpense, isInvestmentExpense]) expect(isExpense(g('Ajuste'))).toBe(false);
+    expect(isBalanceAdjustment({ type: 'ingreso', category: 'Ajuste' })).toBe(false);
   });
   it('la obra no es operativa ni financiera', () => {
     expect(isInvestmentExpense(g('Obra'))).toBe(true);
@@ -42,7 +51,7 @@ describe('clasificación de gastos', () => {
   });
   it('cada gasto cae en un solo grupo y los ingresos en ninguno', () => {
     expect(isOperatingExpense({ type: 'ingreso', category: 'Obra' })).toBe(false);
-    expect(isFinancialExpense({ type: 'ingreso', category: 'Préstamos' })).toBe(false);
-    expect(isFinancialExpense(g('Préstamos', { commission_record: true }))).toBe(false);
+    expect(isFinancialExpense({ type: 'ingreso', category: 'Tarjeta de Crédito' })).toBe(false);
+    expect(isFinancialExpense(g('Tarjeta de Crédito', { commission_record: true }))).toBe(false);
   });
 });

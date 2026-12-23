@@ -5,8 +5,10 @@ import {
   TrendingUp, TrendingDown, BarChart3, DollarSign, RefreshCw, Moon, AlertCircle, Download, Calendar, User, Briefcase, Layers, ChevronDown, Info, ShieldCheck, Percent, Clock
 } from 'lucide-react';
 import { StatTile } from '@/components/ui/StatTile';
+import { InfoStat } from '@/components/InfoStat';
+import type { StatKey } from '@/lib/analytics-info';
 import { CHANNEL_HEX, channelKey } from '@/lib/channels';
-import { BEDS24_ROOMS, amountInPeriod, availableNights, averageStayNights, daysInPeriod, guestsOfStay, isBeds24Room, isBlock, isCheckinInPeriod, isOperatingExpense, isSoldStay, isCountedStay, isFinancialExpense, isInvestmentExpense, isUnconfirmed, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
+import { BEDS24_ROOMS, amountInPeriod, availableNights, averageStayNights, daysInPeriod, guestsOfStay, isBalanceAdjustment, isBeds24Room, isBlock, isCheckinInPeriod, isOperatingExpense, isSoldStay, isCountedStay, isFinancialExpense, isInvestmentExpense, isUnconfirmed, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
 import { DEFAULT_RATES, fetchExchangeRates, stayInMXN, toMXN, type ExchangeRates } from '@/lib/currency';
 
 // Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
@@ -41,6 +43,7 @@ function quickRangeDates(type: QuickRange, now: Date): [string, string] {
 // ── COMPONENTE: GRÁFICA COMPARATIVA DE DOBLE COLUMNA (YoY) ──────────────────
 function DoubleBarChart({
   title,
+  info,
   description,
   prevYear,
   currYear,
@@ -52,6 +55,7 @@ function DoubleBarChart({
   bgClassCurr,
 }: {
   title: string;
+  info: StatKey;
   description: string;
   prevYear: number;
   currYear: number;
@@ -109,7 +113,7 @@ function DoubleBarChart({
     <div className="bg-white border border-zinc-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] space-y-6 flex flex-col">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
         <div>
-          <h3 className="text-[15px] font-black text-zinc-950 tracking-tight uppercase">{title}</h3>
+          <h3 className="text-[15px] font-black text-zinc-950 tracking-tight uppercase flex items-center gap-1.5">{title} <InfoStat stat={info} /></h3>
           <p className="text-[11px] text-zinc-400 font-semibold mt-0.5">{description}</p>
         </div>
         
@@ -458,14 +462,14 @@ export default function AnalyticsPage() {
     return Math.max(0, ingresosDevengados - comisionesOTAPeriodo - retenidosPeriodo);
   }, [ingresosDevengados, comisionesOTAPeriodo, retenidosPeriodo]);
 
-  // Egresos Operativos Jaroje (Caja/Banco local - sin "Personal" ni "Traspaso")
+  // Egresos Operativos Jaroje (sin retiros personales, traspasos, ajustes de saldo, tarjeta de crédito ni obra)
   const egresosJarojePeriodo = useMemo(() => {
     return filteredFinanzas
       .filter(isOperatingExpense)
       .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
   }, [filteredFinanzas, rates]);
 
-  // Gastos financieros (préstamos y tarjeta de crédito) y obra: aparte de los operativos
+  // Gastos financieros (tarjeta de crédito), obra y ajustes de saldo: aparte de los operativos
   const egresosFinancierosPeriodo = useMemo(() => {
     return filteredFinanzas
       .filter(isFinancialExpense)
@@ -475,6 +479,12 @@ export default function AnalyticsPage() {
   const obraPeriodo = useMemo(() => {
     return filteredFinanzas
       .filter(isInvestmentExpense)
+      .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
+  }, [filteredFinanzas, rates]);
+
+  const ajustesPeriodo = useMemo(() => {
+    return filteredFinanzas
+      .filter(isBalanceAdjustment)
       .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
   }, [filteredFinanzas, rates]);
 
@@ -490,10 +500,12 @@ export default function AnalyticsPage() {
     return ingresosDevengados - egresosJarojePeriodo;
   }, [ingresosDevengados, egresosJarojePeriodo]);
 
-  // Utilidad Neta = Ingresos Netos (post-comisiones) - Egresos operativos - Gastos financieros. La obra no resta
+  // Utilidad Neta = Ingresos Netos (post-comisiones) - Egresos operativos - Gastos financieros. La obra y los ajustes no restan.
+  // Con un canal elegido es solo su ingreso neto: los gastos son de todo el hotel y no se pueden cargar a un canal
   const utilidadNetaPeriodo = useMemo(() => {
+    if (selectedChannel !== 'all') return ingresosNetos;
     return ingresosNetos - egresosJarojePeriodo - egresosFinancierosPeriodo;
-  }, [ingresosNetos, egresosJarojePeriodo, egresosFinancierosPeriodo]);
+  }, [selectedChannel, ingresosNetos, egresosJarojePeriodo, egresosFinancierosPeriodo]);
 
   // Primer día con datos de Beds24: antes no hay reservas guardadas, así que esas noches no se cuentan como disponibles en la ocupación
   const firstDataDay = useMemo(() => periodBounds(reservas.filter(isBeds24Room), '', '').start, [reservas]);
@@ -1051,26 +1063,29 @@ export default function AnalyticsPage() {
 
           {/* Resumen: las 4 cifras clave del periodo */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-            <StatTile label="ADR" value={isLoading ? '…' : `$${hotelMetrics.adr.toLocaleString('es-MX')}`} tone="blue" icon={<DollarSign size={13} />} hint="Tarifa media por noche" />
-            <StatTile label="RevPAR" value={isLoading ? '…' : `$${hotelMetrics.revpar.toLocaleString('es-MX')}`} tone="violet" icon={<BarChart3 size={13} />} hint="Ingreso por hab. disponible" />
-            <StatTile label="Ocupación" value={isLoading ? '…' : `${ocupacionPeriodo}%`} tone="teal" icon={<Moon size={13} />} hint={`${nochesOcupadas} noches`} />
-            <StatTile label="Estancia media" value={isLoading ? '…' : <>{hotelMetrics.alos} <span className="text-[14px] font-bold">noches</span></>} tone="amber" icon={<Clock size={13} />} hint={`Cancelación ${hotelMetrics.cancellationRate}%`} />
+            <StatTile label="ADR" info={<InfoStat stat="adr" />} value={isLoading ? '…' : `$${hotelMetrics.adr.toLocaleString('es-MX')}`} tone="blue" icon={<DollarSign size={13} />} hint="Tarifa media por noche" />
+            <StatTile label="RevPAR" info={<InfoStat stat="revpar" />} value={isLoading ? '…' : `$${hotelMetrics.revpar.toLocaleString('es-MX')}`} tone="violet" icon={<BarChart3 size={13} />} hint="Ingreso por hab. disponible" />
+            <StatTile label="Ocupación" info={<InfoStat stat="ocupacion" />} value={isLoading ? '…' : `${ocupacionPeriodo}%`} tone="teal" icon={<Moon size={13} />} hint={`${nochesOcupadas} noches`} />
+            <StatTile label="Estancia media" info={<InfoStat stat="estancia" />} value={isLoading ? '…' : <>{hotelMetrics.alos} <span className="text-[14px] font-bold">noches</span></>} tone="amber" icon={<Clock size={13} />} hint={`Cancelación ${hotelMetrics.cancellationRate}%`} />
           </div>
 
           {/* Tarjetas Principales de Cantidades */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             
             {/* 1. UTILIDAD NETA OPERATIVA */}
-            <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-indigo-850 text-white p-6 rounded-2xl shadow-[0_6px_20px_rgba(55,48,163,0.1)] flex flex-col justify-between relative overflow-hidden group min-h-[160px]">
+            <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-indigo-800 text-white p-6 rounded-2xl shadow-[0_6px_20px_rgba(55,48,163,0.1)] flex flex-col justify-between relative overflow-hidden group min-h-[160px]">
               <div className="absolute right-0 top-0 translate-x-4 -translate-y-4 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl pointer-events-none" />
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-indigo-200">
-                  {selectedChannel !== 'all' ? `Margen Neto (${selectedChannel})` : 'Utilidad Neta Periodo'}
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-indigo-200">
+                  {selectedChannel !== 'all' ? `Ingreso Neto (${selectedChannel})` : 'Utilidad Neta Periodo'}
+                </span>
+                  <InfoStat stat="utilidad" className="text-indigo-300 hover:text-white" />
                 </span>
                 <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black ${
                   utilidadNetaPeriodo >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
                 }`}>
-                  {utilidadNetaPeriodo >= 0 ? '+' : '-'} {selectedChannel !== 'all' ? 'Ingreso Neto Canal - Gastos' : 'Ingresos Netos - Egresos - Financieros'}
+                  {utilidadNetaPeriodo >= 0 ? '+' : '-'} {selectedChannel !== 'all' ? 'Ingresos - Comisiones - Retenidos' : 'Ingresos Netos - Egresos - Financieros'}
                 </span>
               </div>
               <div>
@@ -1081,8 +1096,8 @@ export default function AnalyticsPage() {
                 )}
                 <p className="text-[10px] text-indigo-300 font-bold mt-2">
                   {selectedChannel !== 'all'
-                    ? `Ingresos Netos (${selectedChannel}) sin comisiones ni impuestos retenidos`
-                    : 'Ingresos Netos (sin comisiones ni impuestos retenidos) - Egresos Operativos - Gastos Financieros. La obra no resta'}
+                    ? `Lo que deja ${selectedChannel} sin comisiones ni impuestos retenidos. No resta gastos: son de todo el hotel`
+                    : 'Ingresos Netos (sin comisiones ni impuestos retenidos) - Egresos Operativos - Gastos Financieros. La obra y los ajustes de saldo no restan'}
                 </p>
               </div>
             </div>
@@ -1090,8 +1105,11 @@ export default function AnalyticsPage() {
             {/* 2. INGRESOS DEVENGADOS (ESTANCIA BEDS24) */}
             <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">
-                  {selectedChannel !== 'all' ? `Ingresos (${selectedChannel})` : 'Ingresos Devengados (Beds24)'}
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">
+                  {selectedChannel !== 'all' ? `Ingresos (${selectedChannel})` : 'Ingresos Devengados'}
+                </span>
+                  <InfoStat stat="ingresos" />
                 </span>
                 <TrendingUp size={16} className="text-emerald-500" />
               </div>
@@ -1104,7 +1122,7 @@ export default function AnalyticsPage() {
                 <p className="text-[10px] text-zinc-400 font-bold mt-2">
                   {selectedChannel !== 'all'
                     ? `Tarifas brutas de ${selectedChannel} por noches de estancia`
-                    : 'Tarifas devengadas por noches de estancia en el periodo'}
+                    : 'Tarifas por noches de estancia en el periodo (todas las habitaciones, con 500 y 600)'}
                 </p>
               </div>
             </div>
@@ -1112,8 +1130,11 @@ export default function AnalyticsPage() {
             {/* 3. COMISIONES OTA DEDUCIDAS */}
             <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">
                   {selectedChannel !== 'all' ? `Comisión (${selectedChannel})` : 'Comisiones Canales (OTA)'}
+                </span>
+                  <InfoStat stat="comisiones" />
                 </span>
                 <Percent size={16} className="text-amber-500" />
               </div>
@@ -1137,7 +1158,10 @@ export default function AnalyticsPage() {
             {/* 4. EGRESOS JAROJE (OPERATIVOS) */}
             <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Egresos Operativos Jaroje</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Egresos Operativos Jaroje</span>
+                  <InfoStat stat="operativos" />
+                </span>
                 <Briefcase size={16} className="text-rose-500" />
               </div>
               <div>
@@ -1146,13 +1170,18 @@ export default function AnalyticsPage() {
                     MX${Math.round(egresosJarojePeriodo).toLocaleString('es-MX')}
                   </p>
                 )}
-                <p className="text-[10px] text-zinc-400 font-bold mt-2">Gastos operativos (excluye retiros personales, traspasos, apuntes de comisiones, deuda y obra)</p>
+                <p className="text-[10px] text-zinc-400 font-bold mt-2">Gastos operativos (excluye retiros personales, traspasos, ajustes de saldo, apuntes de comisiones, tarjeta de crédito y obra)</p>
                 <p className="text-[11px] text-rose-500 font-bold mt-1">
-                  + Gastos financieros: MX${Math.round(egresosFinancierosPeriodo).toLocaleString('es-MX')}
+                  + Gastos financieros (tarjeta de crédito): MX${Math.round(egresosFinancierosPeriodo).toLocaleString('es-MX')}
                 </p>
                 {obraPeriodo > 0 && (
                   <p className="text-[11px] text-zinc-500 font-bold mt-1">
                     Obra (fuera de la utilidad): MX${Math.round(obraPeriodo).toLocaleString('es-MX')}
+                  </p>
+                )}
+                {ajustesPeriodo > 0 && (
+                  <p className="text-[11px] text-zinc-500 font-bold mt-1">
+                    Ajustes de saldo (fuera de la utilidad): MX${Math.round(ajustesPeriodo).toLocaleString('es-MX')}
                   </p>
                 )}
               </div>
@@ -1161,7 +1190,10 @@ export default function AnalyticsPage() {
             {/* 5. EGRESOS PERSONALES */}
             <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Egresos Personales</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Egresos Personales</span>
+                  <InfoStat stat="personales" />
+                </span>
                 <User size={16} className="text-purple-500" />
               </div>
               <div>
@@ -1177,7 +1209,10 @@ export default function AnalyticsPage() {
             {/* 6. OCUPACIÓN HOTELERA */}
             <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Porcentaje Ocupación</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Porcentaje Ocupación</span>
+                  <InfoStat stat="ocupacion" />
+                </span>
                 <span className="text-[11px] font-bold text-zinc-500 flex items-center gap-1">
                   <Moon size={11} /> {nochesOcupadas} noches
                 </span>
@@ -1198,7 +1233,10 @@ export default function AnalyticsPage() {
             {/* 7. ADR (TARIFA PROMEDIO DIARIA) */}
             <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">ADR (Tarifa Promedio)</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">ADR (Tarifa Promedio)</span>
+                  <InfoStat stat="adr" />
+                </span>
                 <DollarSign size={16} className="text-zinc-600" />
               </div>
               <div>
@@ -1207,14 +1245,17 @@ export default function AnalyticsPage() {
                     MX${hotelMetrics.adr.toLocaleString('es-MX')}
                   </p>
                 )}
-                <p className="text-[10px] text-zinc-400 font-bold mt-2">Tarifa promedio diaria generada por noche ocupada</p>
+                <p className="text-[10px] text-zinc-400 font-bold mt-2">Ingresos ÷ noches vendidas (todas las habitaciones, con 500 y 600)</p>
               </div>
             </div>
 
             {/* 8. RevPAR (REVENUE POR HABITACIÓN DISPONIBLE) */}
             <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">RevPAR (Hab. Disponible)</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">RevPAR (Hab. Disponible)</span>
+                  <InfoStat stat="revpar" />
+                </span>
                 <BarChart3 size={16} className="text-zinc-600" />
               </div>
               <div>
@@ -1223,14 +1264,17 @@ export default function AnalyticsPage() {
                     MX${hotelMetrics.revpar.toLocaleString('es-MX')}
                   </p>
                 )}
-                <p className="text-[10px] text-zinc-400 font-bold mt-2">Ingreso promedio sobre las {BEDS24_ROOMS} habitaciones de Beds24</p>
+                <p className="text-[10px] text-zinc-400 font-bold mt-2">Ingresos ÷ noches disponibles de las {BEDS24_ROOMS} habitaciones de Beds24</p>
               </div>
             </div>
 
             {/* 9. ESTANCIA PROMEDIO (ALOS) & CANCELACIONES */}
             <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between min-h-[140px] hover:border-zinc-300 hover:shadow-sm transition-all duration-300">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Estancia Media (ALOS)</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Estancia Media (ALOS)</span>
+                  <InfoStat stat="estancia" />
+                </span>
                 <span className="text-[10px] font-bold text-rose-500 flex items-center gap-1">
                   Cancelación: {hotelMetrics.cancellationRate}%
                 </span>
@@ -1254,7 +1298,7 @@ export default function AnalyticsPage() {
             <div className="bg-white border border-zinc-200/80 p-6 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
               <div className="flex items-center justify-between mb-5 select-none">
                 <div>
-                  <h3 className="text-[14px] font-extrabold text-zinc-950 uppercase tracking-wider">Desglose por Canal de Venta (Beds24)</h3>
+                  <h3 className="text-[14px] font-extrabold text-zinc-950 uppercase tracking-wider flex items-center gap-1.5">Desglose por Canal de Venta (Beds24) <InfoStat stat="canales" /></h3>
                   <p className="text-[11px] text-zinc-400 font-semibold mt-0.5">Ingresos brutos, comisiones, impuestos retenidos y cuota de mercado</p>
                 </div>
                 <span className="text-[10px] font-extrabold text-zinc-500 flex items-center gap-1">
@@ -1304,7 +1348,7 @@ export default function AnalyticsPage() {
           <div className="bg-white border border-zinc-200/80 p-6 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
               <div>
-                <h3 className="text-[14px] font-extrabold text-zinc-950 uppercase tracking-wider">Rendimiento por Habitación</h3>
+                <h3 className="text-[14px] font-extrabold text-zinc-950 uppercase tracking-wider flex items-center gap-1.5">Rendimiento por Habitación <InfoStat stat="habitaciones" /></h3>
                 <p className="text-[11px] text-zinc-400 font-semibold mt-0.5">Métricas de ocupación, ingresos devengados y ADR por unidad física</p>
               </div>
               <button
@@ -1516,7 +1560,8 @@ export default function AnalyticsPage() {
               {/* 1. UTILIDAD NETA */}
               <DoubleBarChart
                 title="UTILIDAD NETA ANUAL"
-                description={`Ingresos Netos (sin comisiones ni retenciones) - Egresos Operativos (${selectedYoYYear} vs ${previousYoYYear})`}
+                info="utilidadAnual"
+                description={`Ingresos Netos (sin comisiones ni retenciones) - Egresos Operativos - Gastos Financieros (${selectedYoYYear} vs ${previousYoYYear})`}
                 prevYear={previousYoYYear}
                 currYear={selectedYoYYear}
                 prevTotal={yearlyComparisonData.prevData.totals.utilidadNeta}
@@ -1528,7 +1573,8 @@ export default function AnalyticsPage() {
 
               {/* 2. INGRESOS DEVENGADOS */}
               <DoubleBarChart
-                title="INGRESOS DEVENGADOS (ESTANCIAS BEDS24)"
+                title="INGRESOS DEVENGADOS"
+                info="ingresosAnual"
                 description={`Total de valor de alojamiento devengado por mes (${selectedYoYYear} vs ${previousYoYYear})`}
                 prevYear={previousYoYYear}
                 currYear={selectedYoYYear}
@@ -1542,7 +1588,8 @@ export default function AnalyticsPage() {
               {/* 3. EGRESOS OPERATIVOS JAROJE */}
               <DoubleBarChart
                 title="EGRESOS OPERATIVOS JAROJE"
-                description={`Gastos del negocio en Supabase (excluye retiros personales y traspasos) (${selectedYoYYear} vs ${previousYoYYear})`}
+                info="operativosAnual"
+                description={`Gastos del negocio (excluye retiros personales, traspasos, ajustes de saldo, tarjeta de crédito y obra) (${selectedYoYYear} vs ${previousYoYYear})`}
                 prevYear={previousYoYYear}
                 currYear={selectedYoYYear}
                 prevTotal={yearlyComparisonData.prevData.totals.egresosJaroje}
@@ -1555,6 +1602,7 @@ export default function AnalyticsPage() {
               {/* 4. EGRESOS PERSONALES */}
               <DoubleBarChart
                 title="EGRESOS PERSONALES"
+                info="personalesAnual"
                 description={`Retiros y gastos de categoría "Personal" (${selectedYoYYear} vs ${previousYoYYear})`}
                 prevYear={previousYoYYear}
                 currYear={selectedYoYYear}
@@ -1568,6 +1616,7 @@ export default function AnalyticsPage() {
               {/* 5. % OCUPACIÓN */}
               <DoubleBarChart
                 title="% OCUPACIÓN DE HABITACIONES"
+                info="ocupacionAnual"
                 description={`Tasa de ocupación mensual (sobre ${BEDS24_ROOMS} habitaciones de Beds24, contando desde el primer día con datos) (${selectedYoYYear} vs ${previousYoYYear})`}
                 prevYear={previousYoYYear}
                 currYear={selectedYoYYear}

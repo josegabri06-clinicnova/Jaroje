@@ -235,12 +235,12 @@ export function effectiveOtaCommission(
 
 type FinanceRow = { type?: string | null; category?: string | null; commission_record?: boolean };
 const categoryOf = (f: FinanceRow) => (f.category || '').trim().toLowerCase();
-/** Deuda: pagos de préstamos y de tarjeta de crédito. Van aparte, como gasto financiero */
-const FINANCIAL_CATEGORIES = ['préstamos', 'prestamos', 'tarjeta de crédito', 'tarjeta de credito'];
+/** Pagos de la tarjeta de crédito: van aparte, como gasto financiero. "Préstamos" NO entra: son anticipos al personal, gasto operativo como la nómina */
+const FINANCIAL_CATEGORIES = ['tarjeta de crédito', 'tarjeta de credito'];
 /** Obra e inversiones: no son gasto del mes (el dinero sale ahora, pero el beneficio dura años) */
 const INVESTMENT_CATEGORIES = ['obra', 'obra / inversión'];
 
-/** Gasto financiero: pago de préstamos y tarjeta de crédito */
+/** Gasto financiero: pago de la tarjeta de crédito */
 export const isFinancialExpense = (f: FinanceRow) =>
   f.type === 'gasto' && !f.commission_record && FINANCIAL_CATEGORIES.includes(categoryOf(f));
 
@@ -248,11 +248,15 @@ export const isFinancialExpense = (f: FinanceRow) =>
 export const isInvestmentExpense = (f: FinanceRow) =>
   f.type === 'gasto' && !f.commission_record && INVESTMENT_CATEGORIES.includes(categoryOf(f));
 
+/** Corrección del saldo de una cuenta: cuadra la caja, no es una compra ni un pago. Los ajustes a favor tampoco cuentan como ingreso */
+export const isBalanceAdjustment = (f: FinanceRow) =>
+  f.type === 'gasto' && !f.commission_record && categoryOf(f) === 'ajuste';
+
 /**
- * Gasto operativo del hotel: ni retiros personales, traspasos, gastos financieros ni obra. Un traspaso mueve dinero entre cuentas
+ * Gasto operativo del hotel: ni retiros personales, traspasos, ajustes de saldo, gastos financieros ni obra. Un traspaso mueve dinero entre cuentas
  * propias (Finanzas lo apunta como "gasto" en la cuenta de origen e "ingreso" en la de destino), así que no se ha gastado nada.
  * Tampoco los apuntes de comisiones (`commission_record`, ver isCommissionRecord en ota-accounts).
  */
 export const isOperatingExpense = (f: FinanceRow) =>
   f.type === 'gasto' && !f.commission_record && !['personal', 'traspaso'].includes(categoryOf(f))
-  && !isFinancialExpense(f) && !isInvestmentExpense(f);
+  && !isBalanceAdjustment(f) && !isFinancialExpense(f) && !isInvestmentExpense(f);
