@@ -2,6 +2,9 @@
   "name": "jaroje-app",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,25 +15,26 @@
   "dependencies": {
     "@simplewebauthn/browser": "^10.0.0",
     "@simplewebauthn/server": "^10.0.0",
-    "@supabase/postgrest-js": "^2.99.3",
-    "@supabase/supabase-js": "^2.99.3",
-    "date-fns": "^4.1.0",
+    "@supabase/postgrest-js": "^2.120.1",
+    "@supabase/supabase-js": "^2.120.1",
+    "date-fns": "^4.4.0",
     "lucide-react": "^0.577.0",
-    "next": "16.4.5",
-    "openai": "^6.37.0",
-    "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "next": "16.5.3",
+    "openai": "^6.49.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "babel-plugin-react-compiler": "1.0.0",
-    "eslint": "^9",
-    "eslint-config-next": "16.4.5",
-    "tailwindcss": "^4",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5",
-    "vitest": "^3.2.7"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }

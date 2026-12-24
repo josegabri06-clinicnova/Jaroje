@@ -72,7 +72,7 @@ import { GET as catalogo } from '@/app/api/reportes/route';
 import { DELETE as revocar, GET as estado, POST as generar } from '@/app/api/settings/reportes-key/route';
 import { REPORTES, celdaCsv } from '@/lib/reportes';
 import { claveValida } from '@/lib/reportes-key';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 
 let ip = 0;
 let clave = '';
