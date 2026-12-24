@@ -6,9 +6,9 @@ import path from 'path';
 export default defineConfig({
   resolve: {
     alias: [
-      { find: /^@\//, replacement: path.resolve(__dirname, 'src') + '/' },
+      { find: /^@\//, replacement: path.resolve(import.meta.dirname, 'src') + '/' },
       // 'server-only' falla a propósito si se importa desde el navegador; en las pruebas (Node) no debe estorbar
-      { find: /^server-only$/, replacement: path.resolve(__dirname, 'src/__tests__/stubs/server-only.ts') },
+      { find: /^server-only$/, replacement: path.resolve(import.meta.dirname, 'src/__tests__/stubs/server-only.ts') },
     ],
   },
   test: {
