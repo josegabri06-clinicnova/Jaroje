@@ -21,8 +21,12 @@ export function LayoutWrapper({ children }: { children: React.ReactNode }) {
   // Pantallas de gestión ya rediseñadas: en tablet u ordenador usan más ancho (en el móvil, igual que todas)
   const isWide = WIDE_ROUTES.some(route => pathname === route || pathname?.startsWith(route + '/'));
 
+  // Recepción, Mantenimiento y Limpieza se usan en el móvil: sin margen aquí. Cada una reparte su ancho en porcentaje
+  // (cabecera al 100%, contenido al 94%), así se adapta igual a cualquier tamaño de pantalla
+  const margenes = pathname === '/staff' || pathname === '/recepcion' ? '' : 'pt-5 px-5';
+
   return (
-    <main className={`flex-1 w-full max-w-md mx-auto pb-[calc(100px+env(safe-area-inset-bottom))] pt-5 px-5 ${isWide ? 'md:max-w-5xl md:px-8' : ''}`}>
+    <main className={`flex-1 w-full max-w-md mx-auto pb-[calc(100px+env(safe-area-inset-bottom))] ${margenes} ${isWide ? 'md:max-w-5xl md:px-8' : ''}`}>
       {children}
     </main>
   );

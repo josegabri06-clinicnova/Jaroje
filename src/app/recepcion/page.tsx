@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useMemo } from 'react';
+import { StaffHeader } from '@/components/StaffHeader';
 import { format, addDays, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
@@ -5712,59 +5713,22 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
       )}
 
       {/* ── HEADER ─────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3">
-            <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Recepción</h2>
-            
-            {/* Header Badge de Empleado Activo */}
-            {activeEmployee ? (
-              <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-100 rounded-full py-1 px-3 shadow-sm transition-all duration-300 hover:bg-emerald-100/50">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-[11px] font-bold text-emerald-800 tracking-tight">
-                  👤 {activeEmployee.full_name.split(' ')[0]} ({activeEmployee.employee_num})
-                </span>
-                <button
-                  onClick={() => {
-                    clearActiveEmployee('recepcion');
-                    setActiveEmployeeState(null);
-                    askSignature();
-                  }}
-                  className="text-emerald-500 hover:text-emerald-700 font-extrabold text-[10px] ml-1.5 pl-1.5 border-l border-emerald-200 transition-colors cursor-pointer"
-                  title="Cerrar turno de recepcionista"
-                >
-                  Cambiar
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={askSignature}
-                className="inline-flex items-center gap-1.5 bg-white text-zinc-700 hover:text-zinc-950 border border-zinc-200 hover:border-zinc-300 text-[11px] font-bold py-1.5 px-3.5 rounded-xl hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer shadow-sm hover:shadow duration-150 select-none"
-              >
-                <UserPlus size={13} strokeWidth={2.2} className="text-emerald-500" />
-                <span>Firmar Turno</span>
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2 mt-0.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-zinc-300" />
-            <span className="text-[13px] font-medium text-zinc-500 capitalize">
-              {format(new Date(), "EEEE, d 'de' MMMM", { locale: es })}
-            </span>
-          </div>
-        </div>
-        <button
-          onClick={() => {
-            setForm({ type: 'mantenimiento', room: 'General', description: '' });
-            setShowForm(true);
-          }}
-          className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold tracking-wider uppercase py-2.5 px-4 rounded-xl shadow-md shadow-rose-200 active:scale-95 transition-all cursor-pointer"
-        >
-          <Wrench size={13} strokeWidth={2.5} />
-          <span>Reportar Mtto.</span>
-        </button>
-      </div>
+      <StaffHeader
+        titulo="Recepción"
+        empleado={activeEmployee}
+        onCambiar={() => {
+          clearActiveEmployee('recepcion');
+          setActiveEmployeeState(null);
+          askSignature();
+        }}
+        onFirmar={askSignature}
+        onReportar={() => {
+          setForm({ type: 'mantenimiento', room: 'General', description: '' });
+          setShowForm(true);
+        }}
+      />
 
+      <div className="w-[94%] mx-auto space-y-6">
       {/* ── MAIN TABS ───────────────────────────────────────────────────── */}
       <div className="bg-zinc-100 p-1 rounded-2xl flex gap-1.5 max-w-sm">
         <button
@@ -5859,16 +5823,16 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                 <table className="w-full text-left border-collapse min-w-[850px]">
                   <thead>
                     <tr className="border-b border-zinc-100 bg-zinc-50/30">
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Unidad</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Acción</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Huésped</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Canal</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Teléfono</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Pax</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Noches</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Total</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Tarifa</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Adeudo</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Unidad</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Acción</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Huésped</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Canal</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Teléfono</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Pax</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Noches</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Total</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Tarifa</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Adeudo</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
@@ -5893,12 +5857,12 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                             isPending ? 'cursor-pointer' : ''
                           }`}
                         >
-                          <td className="py-4 px-4">
+                          <td className="py-4 px-2.5 sm:px-4">
                             <span className="inline-flex items-center justify-center font-extrabold text-[12px] bg-zinc-900 text-white rounded-lg px-2.5 py-1 min-w-[36px]">
                               {unit}
                             </span>
                           </td>
-                          <td className="py-4 px-4 text-center">
+                          <td className="py-4 px-2.5 sm:px-4 text-center">
                             {r.checked_in ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-100">
                                 <CheckCircle2 size={12} /> En Casa
@@ -5910,19 +5874,19 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                                   setSelectedReserva(r);
                                   setShowCheckInModal(true);
                                 }}
-                                className="bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-[11px] py-1.5 px-3 rounded-xl transition-all cursor-pointer shadow-sm active:scale-95"
+                                className="bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-[11px] whitespace-nowrap py-1.5 px-3 rounded-xl transition-all cursor-pointer shadow-sm active:scale-95"
                               >
                                 Check-In
                               </button>
                             )}
                           </td>
-                          <td className="py-4 px-4 font-semibold text-zinc-950 text-[13px] max-w-[140px] truncate">
+                          <td className="py-4 px-2.5 sm:px-4 font-semibold text-zinc-950 text-[13px] max-w-[140px] truncate">
                             {r.guest_name}
                           </td>
-                          <td className="py-4 px-4">
+                          <td className="py-4 px-2.5 sm:px-4">
                             <ChannelPill channel={r.channel} />
                           </td>
-                          <td className="py-4 px-4 text-[12px] text-zinc-500 font-medium">
+                          <td className="py-4 px-2.5 sm:px-4 text-[12px] text-zinc-500 font-medium">
                             {(r.guest_phone && !isDummyOrInvalidPhone(r.guest_phone, r.notes, r.channel)) ? (() => {
                               let waPhone = r.guest_phone.replace(/\D/g, '');
                               if (waPhone.startsWith('521') && waPhone.length === 13) waPhone = '52' + waPhone.substring(3);
@@ -5943,25 +5907,25 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                               <span className="text-zinc-300">—</span>
                             )}
                           </td>
-                          <td className="py-4 px-4 text-center text-[12px] font-semibold text-zinc-700">
+                          <td className="py-4 px-2.5 sm:px-4 text-center text-[12px] font-semibold text-zinc-700">
                             <span className="inline-flex items-center gap-1">
                               <Users size={12} className="text-zinc-400" />
                               {paxTotal}
                             </span>
                           </td>
-                          <td className="py-4 px-4 text-center text-[12px] font-semibold text-zinc-700">
+                          <td className="py-4 px-2.5 sm:px-4 text-center text-[12px] font-semibold text-zinc-700">
                             <span className="inline-flex items-center gap-1">
                               <Moon size={12} className="text-zinc-400" />
                               {r.nights || 1}
                             </span>
                           </td>
-                          <td className="py-4 px-4 text-right font-bold text-zinc-900 text-[13px]">
+                          <td className="py-4 px-2.5 sm:px-4 text-right font-bold text-zinc-900 text-[13px]">
                             {r.price_estimate !== undefined ? fmtCurrency(r.price_estimate, r.guest_name) : '—'}
                           </td>
-                          <td className="py-4 px-4 text-right font-semibold text-zinc-600 text-[13px]">
+                          <td className="py-4 px-2.5 sm:px-4 text-right font-semibold text-zinc-600 text-[13px]">
                             {dailyRate !== undefined ? fmtCurrency(dailyRate, r.guest_name) : '—'}
                           </td>
-                          <td className="py-4 px-4 text-right text-[13px]">
+                          <td className="py-4 px-2.5 sm:px-4 text-right text-[13px]">
                             {balanceVal > 0 ? (
                               <span className="text-rose-600 font-bold bg-rose-50 px-2 py-0.5 rounded border border-rose-100">
                                 {fmtCurrency(balanceVal, r.guest_name)}
@@ -6006,14 +5970,14 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                 <table className="w-full text-left border-collapse min-w-[850px]">
                   <thead>
                   <tr className="border-b border-zinc-100 bg-zinc-50/30">
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Unidad</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Acción</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Huésped</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Teléfono</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Noches</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Total</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Tarifa</th>
-                      <th className="py-3.5 px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Estado</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Unidad</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Acción</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Huésped</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Teléfono</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Noches</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Total</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-right">Tarifa</th>
+                      <th className="py-3.5 px-2.5 sm:px-4 text-[10px] font-bold text-zinc-400 uppercase tracking-wider text-center">Estado</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
@@ -6030,19 +5994,19 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                           }}
                           className="hover:bg-zinc-50/30 cursor-pointer transition-colors"
                         >
-                          <td className="py-4 px-4">
+                          <td className="py-4 px-2.5 sm:px-4">
                             <span className="inline-flex items-center justify-center font-extrabold text-[12px] bg-zinc-900 text-white rounded-lg px-2.5 py-1 min-w-[36px]">
                               {unit}
                             </span>
                           </td>
-                          <td className="py-4 px-4 text-center">
+                          <td className="py-4 px-2.5 sm:px-4 text-center">
                             {isPending ? (
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   runWithSignature('checkout', (reserva) => processCheckOut(reserva), r);
                                 }}
-                                className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] py-1.5 px-3 rounded-xl transition-all cursor-pointer shadow-sm active:scale-95"
+                                className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] whitespace-nowrap py-1.5 px-3 rounded-xl transition-all cursor-pointer shadow-sm active:scale-95"
                               >
                                 Dar Salida
                               </button>
@@ -6050,10 +6014,10 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                               <span className="text-[11px] text-zinc-400 font-bold">Listo ✓</span>
                             )}
                           </td>
-                          <td className="py-4 px-4 font-semibold text-zinc-950 text-[13px] max-w-[140px] truncate">
+                          <td className="py-4 px-2.5 sm:px-4 font-semibold text-zinc-950 text-[13px] max-w-[140px] truncate">
                             {r.guest_name}
                           </td>
-                          <td className="py-4 px-4 text-[12px] text-zinc-500 font-medium">
+                          <td className="py-4 px-2.5 sm:px-4 text-[12px] text-zinc-500 font-medium">
                             {(r.guest_phone && !isDummyOrInvalidPhone(r.guest_phone, r.notes, r.channel)) ? (() => {
                               let waPhone = r.guest_phone.replace(/\D/g, '');
                               if (waPhone.startsWith('521') && waPhone.length === 13) waPhone = '52' + waPhone.substring(3);
@@ -6074,16 +6038,16 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
                               <span className="text-zinc-300">—</span>
                             )}
                           </td>
-                          <td className="py-4 px-4 text-center text-[12px] font-semibold text-zinc-700">
+                          <td className="py-4 px-2.5 sm:px-4 text-center text-[12px] font-semibold text-zinc-700">
                             {r.nights || 1}n
                           </td>
-                          <td className="py-4 px-4 text-right font-bold text-zinc-900 text-[13px]">
+                          <td className="py-4 px-2.5 sm:px-4 text-right font-bold text-zinc-900 text-[13px]">
                             {r.price_estimate !== undefined ? fmtCurrency(r.price_estimate, r.guest_name) : '—'}
                           </td>
-                          <td className="py-4 px-4 text-right font-semibold text-zinc-600 text-[13px]">
+                          <td className="py-4 px-2.5 sm:px-4 text-right font-semibold text-zinc-600 text-[13px]">
                             {dailyRate !== undefined ? fmtCurrency(dailyRate, r.guest_name) : '—'}
                           </td>
-                          <td className="py-4 px-4 text-center">
+                          <td className="py-4 px-2.5 sm:px-4 text-center">
                             {r.checked_out ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-zinc-500 bg-zinc-100 px-2.5 py-1 rounded-xl border border-zinc-200">
                                 Completado
@@ -6277,6 +6241,7 @@ Se usa para enviarle las plantillas de bienvenida, claves de acceso y portal dig
       {mainTab === 'inventario' && (
         <InventarioPage />
       )}
+      </div>
 
       {/* ── MODAL PROCESO CHECK-IN / WALK-IN ───────────────────────────── */}
       {showCheckInModal && selectedReserva && (
