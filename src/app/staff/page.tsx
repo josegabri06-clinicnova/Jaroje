@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState, useRef } from 'react';
+import { StaffHeader } from '@/components/StaffHeader';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { 
   CheckCircle2, AlertTriangle, Wrench, Sparkles, BedDouble,
   ArrowDownLeft, Clock, Plus, X, Send,
   ChevronDown, CheckCheck, Camera, Bell, Package, Minus,
-  RefreshCw, ShieldAlert, UserPlus, Trash2, Download, Database, 
+  RefreshCw, ShieldAlert, Trash2, Download, Database,
   History, ChevronLeft, Calendar, Moon, Users, Upload
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
@@ -1698,62 +1699,21 @@ export default function StaffPage() {
   return (
     <div className="min-h-screen bg-zinc-50 pb-24 text-zinc-800">
       
-      {/* Header Fijo Premium */}
-      <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-zinc-200/50 px-6 py-4 flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-            <h2 className="text-[20px] font-black text-zinc-900 tracking-tight leading-none">
-              {isMantenimiento ? 'Mtto. Técnico' : 'LIMPIEZA'}
-            </h2>
-            <span className="text-[11px] font-black tracking-widest uppercase bg-zinc-900 text-white px-2 py-0.5 rounded-md scale-90">
-              {role === 'staff_limpieza' ? 'Limpieza' : role === 'staff_mantenimiento' ? 'Mtto' : role}
-            </span>
-            
-            {/* Badge de Empleado Firmado */}
-            {activeEmployee ? (
-              <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-full py-0.5 px-2 flex items-center gap-1 select-none animate-in fade-in duration-200">
-                👤 {activeEmployee.full_name.split(' ')[0]} ({activeEmployee.employee_num})
-                <button
-                  onClick={() => {
-                    clearActiveEmployee(currentDept);
-                    setActiveEmployeeState(null);
-                    askSignature();
-                  }}
-                  className="text-emerald-500 hover:text-emerald-700 font-extrabold text-[9px] ml-1 pl-1 border-l border-emerald-200 cursor-pointer"
-                  title="Cambiar empleado"
-                >
-                  Cambiar
-                </button>
-              </span>
-            ) : (
-              <button
-                onClick={askSignature}
-                className="inline-flex items-center gap-1.5 bg-white text-zinc-700 hover:text-zinc-950 border border-zinc-200 hover:border-zinc-300 text-[11px] font-bold py-1.5 px-3.5 rounded-xl hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer shadow-sm hover:shadow duration-150 select-none"
-              >
-                <UserPlus size={13} strokeWidth={2.2} className="text-emerald-500" />
-                <span>Firmar Turno</span>
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <p className="text-[12px] font-semibold text-zinc-500 capitalize">
-              {format(new Date(), "EEEE, d 'de' MMMM", { locale: es })} · {activeEmployee ? activeEmployee.full_name : staffName}
-            </p>
-          </div>
-        </div>
+      <StaffHeader
+        titulo={isMantenimiento ? 'Mtto. Técnico' : 'LIMPIEZA'}
+        etiqueta={role === 'staff_limpieza' ? 'Limpieza' : role === 'staff_mantenimiento' ? 'Mtto' : role}
+        empleado={activeEmployee}
+        nombre={staffName}
+        onCambiar={() => {
+          clearActiveEmployee(currentDept);
+          setActiveEmployeeState(null);
+          askSignature();
+        }}
+        onFirmar={askSignature}
+        onReportar={openMaintenanceReport}
+      />
 
-        {/* BOTÓN UNIFICADO DE REPORTE DE MANTENIMIENTO (LLAVE INGLESA) */}
-        <button
-          onClick={openMaintenanceReport}
-          className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold tracking-wider uppercase py-2.5 px-4 rounded-xl shadow-md shadow-rose-200 active:scale-95 transition-all cursor-pointer"
-        >
-          <Wrench size={13} strokeWidth={2.5} />
-          <span>Reportar Mtto.</span>
-        </button>
-      </header>
-
-      <div className="max-w-md mx-auto px-4 mt-4 space-y-4">
+      <div className="w-[94%] mx-auto mt-4 space-y-4">
         
         {/* KPI Cards */}
         {!isMantenimiento && (
@@ -2290,7 +2250,7 @@ export default function StaffPage() {
                           key={t.id} 
                           className="p-4 flex flex-col gap-2.5 active:bg-zinc-50/50 transition-colors"
                         >
-                          <div className="flex items-start justify-between gap-3">
+                          <div className="flex flex-col gap-2.5">
                             <div 
                               onClick={() => openDetailsModal(t)}
                               className="flex-1 cursor-pointer"
@@ -2315,8 +2275,8 @@ export default function StaffPage() {
                               </p>
                             </div>
 
-                            <div className="flex flex-col items-end gap-1.5 shrink-0 select-none">
-                              <span className="text-[11px] font-black text-zinc-650 bg-zinc-100 border border-zinc-150 px-2 py-0.5 rounded-lg">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5 select-none">
+                              <span className="mr-auto text-[11px] font-black text-zinc-650 bg-zinc-100 border border-zinc-150 px-2 py-0.5 rounded-lg">
                                 {displayRoom}
                               </span>
                               
