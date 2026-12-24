@@ -3,7 +3,7 @@ import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { grantGuestAccess, normalizeBookingId, guestFileRef, isGuestAuthorized } from '@/lib/guest-auth';
 import { resolveB24Alias } from '@/lib/guest-phone';
 import { filesProxyUrl } from '@/lib/storage-files';
-import { sendTemplate_ComprobantePagoRecibido, sendWhatsAppTextMessage, isSpanishOrLatamPhone, computeDepositPercent } from '@/lib/whatsapp';
+import { sendTemplate_ComprobantePagoRecibido, isSpanishOrLatamPhone, computeDepositPercent } from '@/lib/whatsapp';
 import { checkGuestAccess, hasGuestDocuments, verificationRequiredResponse } from '@/lib/guest-access';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { maskPhone } from '@/lib/log-mask';
@@ -323,7 +323,6 @@ export async function POST(req: Request) {
 
         // % del total que cubre este comprobante (para anticipos que no son el 50 %: 10 %, 30 %, 80 %...)
         const depositPercent = isFullPayment ? null : computeDepositPercent(numAmount, reservationTotal);
-        const percentText = depositPercent != null ? ` (${depositPercent}%)` : '';
 
         const amountLabel = isEnglish
           ? `$${numAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} ${currLabel}`
@@ -352,25 +351,8 @@ export async function POST(req: Request) {
           bypassPause: false,
         });
 
-        // Fallback seguro a texto libre SOLO si la plantilla aún no está aprobada/disponible en Meta (ej. en revisión PENDING)
-        // y nunca cuando el envío fue bloqueado intencionadamente por regla de negocio.
-        const blockedByRule =
-          tplRes.error === 'excluded_person' ||
-          tplRes.error === 'paused' ||
-          tplRes.error === 'muted';
-
-        if (!tplRes.success && !blockedByRule) {
-          console.warn(`[Submit Transfer] Plantilla Meta no disponible aún (${tplRes.error}); intentando fallback a texto dentro de ventana 24h.`);
-          const guestNotificationBody = isEnglish
-            ? (isFullPayment
-              ? `Hello, ${dbGuestName}! We have received your ${methodLabelEn} receipt for ${amountLabel} for the full payment (100%) of ${refTextEn}.\n\nOur team is reviewing it (this process may take up to 24 hours). We will notify you here once it is approved to confirm that your stay is fully paid. Thank you!`
-              : `Hello, ${dbGuestName}! We have received your ${methodLabelEn} receipt for ${amountLabel}${percentText} as a deposit for ${refTextEn}.\n\nOur team is reviewing it (this process may take up to 24 hours). We will notify you here once it is approved to confirm your reservation. Thank you!`)
-            : (isFullPayment
-              ? `¡Hola, ${dbGuestName}! Hemos recibido tu comprobante de ${methodLabel} por ${amountLabel} para el pago total (100%) de ${refText}.\n\nNuestro equipo lo está validando (este proceso puede tardar hasta 24 horas). Te notificaremos por este medio tan pronto como esté aprobado para confirmarte que tu estancia ha quedado totalmente liquidada. ¡Muchas gracias!`
-              : `¡Hola, ${dbGuestName}! Hemos recibido tu comprobante de ${methodLabel} por ${amountLabel}${percentText} como anticipo para ${refText}.\n\nNuestro equipo lo está validando (este proceso puede tardar hasta 24 horas). Te notificaremos por este medio tan pronto como esté aprobado para confirmar tu reservación. ¡Muchas gracias!`);
-
-          await sendWhatsAppTextMessage(guestPhone, guestNotificationBody);
-        }
+        // Solo plantillas: si Meta la rechaza no se manda texto libre
+        if (!tplRes.success) console.warn(`[Submit Transfer] No se envió la plantilla del comprobante: ${tplRes.error}`);
       }
     }
 

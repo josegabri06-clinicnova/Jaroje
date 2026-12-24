@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { addBeds24Payment, addBeds24GroupPayment, getBeds24Token, isOtaBeds24Booking } from '@/lib/beds24';
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
-import { sendTemplate11_PagoAnticipoRecibido, sendTemplate3_ReservacionConfirmada, sendTemplate2_UltimoAviso, sendTemplate_ComprobanteRechazado, getFirstName, sendWhatsAppTextMessage, sendTemplate_AnticipoAprobado, buildAnticipoAprobadoFallbackText, buildFullPaymentApprovedText, sendTemplate_PagoTotalAprobado } from '@/lib/whatsapp';
+import { sendTemplate11_PagoAnticipoRecibido, sendTemplate3_ReservacionConfirmada, sendTemplate2_UltimoAviso, sendTemplate_ComprobanteRechazado, sendTemplate_AnticipoAprobado, sendTemplate_PagoTotalAprobado } from '@/lib/whatsapp';
 import { maskPhone } from '@/lib/log-mask';
 import { hotelToday } from '@/lib/hotel-date';
 import { addToAccountBalance } from '@/lib/ota-accounts';
@@ -533,11 +533,10 @@ export async function POST(req: Request) {
 
         // Enviar mensaje personalizado confirmando estado de pago (100% liquidado o anticipo aprobado)
         try {
-          const firstName = getFirstName(guestName);
           const currLabel = String(guestName).toUpperCase().includes('(US DOLLARS)') ? 'USD' : 'MXN';
 
           if (balance <= 0 || effectiveDeposit >= effectivePrice) {
-            // Pago 100% Completado y Liquidado: por PLANTILLA de Meta (pago_total_aprobado, es/en), en un solo intento
+            // Pago 100% Completado y Liquidado: por PLANTILLA de Meta (pago_total_aprobado, es/en)
             console.log(`[Approve Transfer] Sending 100% full payment approval template (pago_total_aprobado) to ${maskPhone(phone)}`);
             const paidRes = await sendTemplate_PagoTotalAprobado({
               phone,
@@ -549,23 +548,11 @@ export async function POST(req: Request) {
               checkIn,
               bypassPause: true,
             });
-            // Respaldo: el texto de antes (español o inglés), solo si la plantilla falla y no fue un bloqueo intencionado
-            const paidBlocked = paidRes.error === 'excluded_person' || paidRes.error === 'paused' || paidRes.error === 'muted';
-            if (!paidRes.success && !paidBlocked) {
-              console.warn(`[Approve Transfer] Plantilla pago_total_aprobado no disponible (${paidRes.error}); se envía el texto de respaldo.`);
-              await sendWhatsAppTextMessage(phone, buildFullPaymentApprovedText({
-                lang: paidRes.lang,
-                firstName,
-                amount: Number(amount),
-                currency: currLabel === 'USD' ? 'USD' : 'MXN',
-                groupCount: isGroupBooking ? groupTotalCount : 1,
-                bookingId,
-                checkIn,
-              }));
-            }
+            // Solo plantillas: si Meta la rechaza no se manda texto libre
+            if (!paidRes.success) console.warn(`[Approve Transfer] No se envió pago_total_aprobado: ${paidRes.error}`);
           } else {
             // Anticipo Aprobado (50% u otro abono)
-            // Por PLANTILLA de Meta (anticipo_aprobado, es/en): un texto libre solo llega si el huésped escribió en las últimas 24 h.
+            // Por PLANTILLA de Meta (anticipo_aprobado, es/en)
             console.log(`[Approve Transfer] Sending partial payment approval template (anticipo_aprobado) to ${maskPhone(phone)}`);
             const approvedRes = await sendTemplate_AnticipoAprobado({
               phone,
@@ -577,20 +564,8 @@ export async function POST(req: Request) {
               groupCount: isGroupBooking ? groupTotalCount : 1,
               bypassPause: true,
             });
-            // Respaldo: el texto de antes, solo si la plantilla falla y no fue un bloqueo intencionado (persona excluida, pausa o silencio)
-            const blockedByRule = approvedRes.error === 'excluded_person' || approvedRes.error === 'paused' || approvedRes.error === 'muted';
-            if (!approvedRes.success && !blockedByRule) {
-              console.warn(`[Approve Transfer] Plantilla anticipo_aprobado no disponible (${approvedRes.error}); se envía el texto de respaldo.`);
-              await sendWhatsAppTextMessage(phone, buildAnticipoAprobadoFallbackText({
-                lang: approvedRes.lang,
-                firstName,
-                amount: Number(amount),
-                balance,
-                currency: currLabel === 'USD' ? 'USD' : 'MXN',
-                groupCount: isGroupBooking ? groupTotalCount : 1,
-                bookingId,
-              }));
-            }
+            // Solo plantillas: si Meta la rechaza no se manda texto libre
+            if (!approvedRes.success) console.warn(`[Approve Transfer] No se envió anticipo_aprobado: ${approvedRes.error}`);
           }
         } catch (msgErr) {
           console.error("[Approve Transfer] Error enviando mensaje de estado de pago:", msgErr);

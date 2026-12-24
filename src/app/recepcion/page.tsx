@@ -28,7 +28,7 @@ import { StatTile } from '@/components/ui/StatTile';
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, MAINTENANCE_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
-import { normalizePhone } from '@/lib/phone';
+import { normalizePhone, detectLanguageFromPhone } from '@/lib/phone';
 import { uploadDataUrlPhotos } from '@/lib/upload-photo';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 import { AIRBNB_SIN_CIFRAS } from '@/lib/analytics-metrics';
@@ -1228,7 +1228,8 @@ export default function RecepcionPage() {
       // Cargar ajustes de portal para la reserva seleccionada
       setPortalShowCardPayment(true);
       setPortalTransferAccount('santander');
-      setPortalLanguage('es');
+      const phoneLanguage = detectLanguageFromPhone(selectedReserva.guest_phone || selectedReserva.phone || selectedReserva.mobile || '');
+      setPortalLanguage(phoneLanguage);
       setPortalMuteNotifications(false);
       if (selectedReserva.id !== 'walkin') {
         (async () => {
@@ -1241,7 +1242,7 @@ export default function RecepcionPage() {
             if (!error && data) {
               setPortalShowCardPayment(data.show_card_payment);
               setPortalTransferAccount(data.transfer_account);
-              setPortalLanguage(data.language || 'es');
+              setPortalLanguage(data.language || phoneLanguage);
               setPortalMuteNotifications(data.mute_notifications || false);
             }
           } catch (e) {
