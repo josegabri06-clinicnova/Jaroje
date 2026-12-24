@@ -7,6 +7,7 @@ import { LazyCopilot } from '@/components/LazyCopilot';
 import { LayoutWrapper } from '@/components/LayoutWrapper';
 
 import { Beds24RateLimitBanner } from '@/components/Beds24RateLimitBanner';
+import { Avisos } from '@/components/Avisos';
 
 const inter = Inter({ 
   subsets: ['latin'],
@@ -48,6 +49,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <BottomNav />
           <LazyCopilot />
         </AuthGuard>
+        <Avisos />
       </body>
     </html>
   );
