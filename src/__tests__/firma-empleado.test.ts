@@ -30,7 +30,7 @@ import {
   setActiveEmployee,
 } from '@/lib/auth';
 import { GET as directory } from '@/app/api/employees/directory/route';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 
 const store = new Map<string, string>();
 const ana = { employee_num: '100', full_name: 'ANA RECEPCION', department: 'recepcion' as const };

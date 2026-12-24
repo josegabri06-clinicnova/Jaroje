@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifySessionToken, SESSION_COOKIE_NAME } from '@/lib/session';
 import { safeFilesNext } from '@/lib/safe-next';
 
+// Control de acceso de toda la aplicación. Antes se llamaba middleware.ts (nombre que Next.js 16 dio de baja): donde un
+// comentario diga "el middleware", es este archivo. Se ejecuta en Node.js.
+
 // Rutas públicas que no requieren sesión
 const PUBLIC_FILE_EXTENSIONS = /\.(png|jpg|jpeg|gif|webp|svg|ico|css|js|map|txt|pdf)$/i;
 
@@ -54,7 +57,7 @@ function isPublicPath(pathname: string): boolean {
   return false;
 }
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   // 1. Omitir recursos públicos, estáticos y webhooks
@@ -292,10 +295,6 @@ export async function middleware(req: NextRequest) {
   // Sesión y permisos válidos -> continuar con la petición
   return NextResponse.next();
 }
-
-// Compatibilidad Next.js 16 (proxy) y versiones anteriores (middleware)
-export const proxy = middleware;
-export default middleware;
 
 export const config = {
   matcher: [
