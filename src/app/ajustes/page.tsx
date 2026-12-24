@@ -1,15 +1,14 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 // @ts-ignore
 import { startRegistration } from '@simplewebauthn/browser';
-import { 
+import {
   Hotel, Shield, ChevronRight, ChevronUp, ChevronDown,
   Star, Key, X, Check, Eye, EyeOff, LogOut,
-  Users, Plus, Trash2, Edit2, ArrowUp, ArrowDown,
-  Database, Sparkles, History, AlertTriangle, CheckCircle2, Download, Wrench,
-  TrendingUp, RotateCcw, Bell, ExternalLink, UserCheck, UploadCloud, Search, Landmark,
+  Users, Plus, Trash2, Edit2, Database, Sparkles, History, AlertTriangle, CheckCircle2, Download, Wrench,
+  TrendingUp, RotateCcw, Bell, ExternalLink, UserCheck, UploadCloud, Landmark,
   Activity, Clock, Cpu, Zap, RefreshCw
 } from 'lucide-react';
 import { RECEPTION_WA_GROUP_URL, MAINTENANCE_WA_GROUP_URL } from '@/lib/checkin-summary';
@@ -17,13 +16,18 @@ import { changePin, logout } from '@/lib/auth';
 import { createDbClient } from '@/lib/db-client';
 import RatesSyncCard from './RatesSyncCard';
 import AccesoExcel from './AccesoExcel';
+import { format, subDays, isBefore } from 'date-fns';
+import { es } from 'date-fns/locale';
+import { csvCell } from '@/lib/csv';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { sendJson } from '@/lib/send-json';
+import { AccountsManager } from '@/components/AccountsManager';
+import type { Account } from '@/lib/accounts';
+import { SearchBox } from '@/components/ui/SearchBox';
+import { downloadCsv, downloadFile } from '@/lib/download';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
-import { format, subDays, isBefore } from 'date-fns';
-import { es } from 'date-fns/locale';
-import { hotelToday } from '@/lib/hotel-date';
-import { csvCell } from '@/lib/csv';
 
 type PinTarget = 'admin' | 'staff_limpieza' | 'staff_mantenimiento' | 'staff_inventario' | 'recepcion' | null;
 
@@ -31,15 +35,6 @@ interface Employee {
   employee_num: string;
   full_name: string;
   department: 'recepcion' | 'limpieza' | 'mantenimiento';
-}
-
-interface Account {
-  id: string;
-  name: string;
-  group_type: 'EFECTIVO' | 'BANCOS' | 'AHORROS' | 'EXTRANJERO' | 'CUENTAS X COBRAR' | 'CUENTAS X PAGAR' | 'COMISIONES';
-  balance: number;
-  currency: string;
-  sort_index?: number | null;
 }
 
 const TRANSFER_ACCOUNTS_LIST = [
@@ -107,29 +102,29 @@ const CollapsibleSection = ({
   children,
   headerAddon
 }: CollapsibleSectionProps) => (
-  <div id={`section-${id}`} className="border border-zinc-200/80 rounded-2xl bg-white shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden mb-4 transition-all duration-300">
+  <div id={`section-${id}`} className="border border-zinc-200/80 rounded-2xl bg-white shadow-[0_2px_8px_rgba(0,0,0,0.03)] overflow-hidden mb-3">
     <div 
       onClick={onToggle}
-      className="flex items-center justify-between p-4.5 cursor-pointer hover:bg-zinc-50/50 select-none"
+      className="flex items-center justify-between gap-3 p-4 cursor-pointer hover:bg-zinc-50/50 select-none"
     >
-      <div className="flex items-center gap-2.5">
-        <div className="w-7 h-7 bg-zinc-100 rounded-lg flex items-center justify-center text-zinc-650 shrink-0">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-9 h-9 bg-indigo-50 rounded-xl flex items-center justify-center text-brand shrink-0">
           {icon}
         </div>
-        <h2 className="text-[12.5px] font-black text-zinc-900 uppercase tracking-wider leading-none">
+        <h2 className="text-[15px] font-bold text-zinc-900 leading-tight">
           {title}
         </h2>
       </div>
-      <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+      <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
         {headerAddon}
-        <button onClick={onToggle} className="p-1.5 rounded-lg hover:bg-zinc-200 text-zinc-400 hover:text-zinc-600 transition-colors">
+        <button onClick={onToggle} aria-label={`${isOpen ? 'Cerrar' : 'Abrir'} ${title}`} aria-expanded={isOpen} className="p-1.5 rounded-lg hover:bg-zinc-200 text-zinc-400 hover:text-zinc-600 transition-colors cursor-pointer">
           {isOpen ? <ChevronUp size={16} strokeWidth={2.5} /> : <ChevronDown size={16} strokeWidth={2.5} />}
         </button>
       </div>
     </div>
     
     {isOpen && (
-      <div className="border-t border-zinc-150 p-4 bg-white animate-in fade-in duration-200">
+      <div className="border-t border-zinc-200 p-4 bg-white animate-in fade-in duration-200">
         {children}
       </div>
     )}
@@ -179,7 +174,6 @@ export default function AjustesPage() {
   const [contactSearch, setContactSearch] = useState('');
   const [newContactName, setNewContactName] = useState('');
   const [newContactPhone, setNewContactPhone] = useState('');
-  const [newContactNotes, setNewContactNotes] = useState('');
   const [isSavingContact, setIsSavingContact] = useState(false);
   const [isImportingContacts, setIsImportingContacts] = useState(false);
   const contactFileInputRef = useRef<HTMLInputElement>(null);
@@ -206,7 +200,7 @@ export default function AjustesPage() {
   const closeStaffSessions = async () => {
     if (!window.confirm('Se cerrará la sesión de Recepción, Limpieza, Mantenimiento e Inventario en todos los dispositivos. Tendrán que volver a poner su PIN. ¿Continuar?')) return;
     try {
-      const res = await fetch('/api/auth/revoke-sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'todos' }) });
+      const res = await sendJson('/api/auth/revoke-sessions', { role: 'todos' });
       setToastMessage(res.ok ? '✓ Sesiones cerradas. Tendrán que entrar de nuevo con su PIN.' : '⚠️ No se pudieron cerrar las sesiones.');
     } catch {
       setToastMessage('⚠️ No se pudieron cerrar las sesiones.');
@@ -287,15 +281,7 @@ export default function AjustesPage() {
 
   // Cuentas states
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [showAccountOrderModal, setShowAccountOrderModal] = useState(false);
-  const [showAddAccountModal, setShowAddAccountModal] = useState(false);
-  const [accName, setAccName] = useState('');
-  const [accBalance, setAccBalance] = useState('');
-  const [accGroupType, setAccGroupType] = useState<'EFECTIVO' | 'BANCOS' | 'AHORROS' | 'EXTRANJERO' | 'CUENTAS X COBRAR' | 'CUENTAS X PAGAR' | 'COMISIONES'>('EFECTIVO');
-  const [accCurrency, setAccCurrency] = useState('MXN');
-  const [isSavingAcc, setIsSavingAcc] = useState(false);
-  const [renamingAccount, setRenamingAccount] = useState<string | null>(null);
-  const [renamingNewName, setRenamingNewName] = useState('');
+  const [showAccounts, setShowAccounts] = useState(false);
 
   // Load pins and employees on mount
   const fetchEmployees = async () => {
@@ -418,13 +404,7 @@ export default function AjustesPage() {
     const itemsToExport = activeDepurarData.filter(item => depurarSelectedIds.has(String(item.id)));
     const filename = `respaldo_jaroje_${depurarTab}_${format(new Date(), 'yyyy-MM-dd')}.json`;
     const jsonStr = JSON.stringify(itemsToExport, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadFile(jsonStr, filename, 'application/json');
 
     setToastMessage("📥 ¡Respaldo JSON descargado con éxito!");
     setTimeout(() => setToastMessage(''), 3000);
@@ -469,13 +449,7 @@ export default function AjustesPage() {
     }
 
     const filename = `respaldo_jaroje_${depurarTab}_${format(new Date(), 'yyyy-MM-dd')}.csv`;
-    const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(csvContent, filename);
 
     setToastMessage("📥 ¡Respaldo CSV descargado con éxito!");
     setTimeout(() => setToastMessage(''), 3000);
@@ -492,11 +466,7 @@ export default function AjustesPage() {
       const idsArray = Array.from(depurarSelectedIds);
       const url = depurarTab === 'logs' ? '/api/employee-logs' : '/api/tasks';
 
-      const res = await fetch(url, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: idsArray })
-      });
+      const res = await sendJson(url, { ids: idsArray }, 'DELETE');
 
       const json = await res.json();
       if (json.success) {
@@ -583,11 +553,7 @@ export default function AjustesPage() {
   const handleToggleAutoWA = async (checked: boolean) => {
     setSavingAutoWA(true);
     try {
-      const res = await fetch('/api/settings/whatsapp-pause', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paused: checked })
-      });
+      const res = await sendJson('/api/settings/whatsapp-pause', { paused: checked });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -754,11 +720,7 @@ export default function AjustesPage() {
     setDefaultTransferAccount(account);
     setSavingTransferAccount(true);
     try {
-      const res = await fetch('/api/settings/transfer-account', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ account })
-      });
+      const res = await sendJson('/api/settings/transfer-account', { account });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Error al guardar');
@@ -795,20 +757,15 @@ export default function AjustesPage() {
     }
     setIsSavingContact(true);
     try {
-      const res = await fetch('/api/settings/contacts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: newContactName.trim() || 'Contacto Personal',
-          phone: newContactPhone.trim(),
-          notes: newContactNotes.trim()
-        })
+      const res = await sendJson('/api/settings/contacts', {
+        name: newContactName.trim() || 'Contacto Personal',
+        phone: newContactPhone.trim(),
+        notes: ''
       });
       const data = await res.json();
       if (data.success) {
         setNewContactName('');
         setNewContactPhone('');
-        setNewContactNotes('');
         setToastMessage('✅ Contacto personal agregado con éxito.');
         setTimeout(() => setToastMessage(''), 3000);
         await fetchPersonalContacts();
@@ -895,11 +852,7 @@ export default function AjustesPage() {
         return;
       }
 
-      const res = await fetch('/api/settings/contacts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contacts: parsedContacts })
-      });
+      const res = await sendJson('/api/settings/contacts', { contacts: parsedContacts });
       const data = await res.json();
       if (data.success) {
         alert(`✅ ¡Importación completada! Se agregaron ${data.added} contactos personales nuevos.`);
@@ -939,13 +892,9 @@ export default function AjustesPage() {
       
       const credential = await startRegistration(options);
       
-      const resVerify = await fetch('/api/auth/webauthn/register/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          registrationResponse: credential,
-          deviceName: deviceNameInput
-        })
+      const resVerify = await sendJson('/api/auth/webauthn/register/verify', {
+        registrationResponse: credential,
+        deviceName: deviceNameInput
       });
       const verifyResult = await resVerify.json();
       if (!resVerify.ok) throw new Error(verifyResult.error || 'Error al verificar credencial');
@@ -961,11 +910,7 @@ export default function AjustesPage() {
   const handleDeletePasskey = async (id: string) => {
     if (!confirm('¿Estás seguro de que deseas eliminar este dispositivo de los accesos autorizados?')) return;
     try {
-      const res = await fetch('/api/auth/webauthn/register/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id })
-      });
+      const res = await sendJson('/api/auth/webauthn/register/delete', { id });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al eliminar el dispositivo');
 
@@ -1058,11 +1003,6 @@ export default function AjustesPage() {
     const result = await changePin(pinModal, newPin);
     if (!result.success) { setPinError(result.error || 'No se pudo cambiar el PIN.'); return; }
 
-    // Disparar sincronización silenciosa del Copiloto en caliente
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('sync-copilot'));
-    }
-
     setPinSuccess('✅ PIN actualizado correctamente.');
     setPinError('');
     setTimeout(() => { setPinModal(null); setPinSuccess(''); }, 1500);
@@ -1119,18 +1059,11 @@ export default function AjustesPage() {
         });
       }
 
-      const res = await fetch('/api/employees', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ employees: updatedList })
-      });
+      const res = await sendJson('/api/employees', { employees: updatedList });
 
       if (res.ok) {
         setEmployees(updatedList);
         localStorage.setItem('jaroje_official_employees', JSON.stringify(updatedList));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('sync-copilot'));
-        }
         setShowEmployeeModal(false);
       } else {
         const body = await res.json();
@@ -1154,18 +1087,11 @@ export default function AjustesPage() {
         e => !(e.employee_num === emp.employee_num && e.department === emp.department)
       );
 
-      const res = await fetch('/api/employees', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ employees: updatedList })
-      });
+      const res = await sendJson('/api/employees', { employees: updatedList });
 
       if (res.ok) {
         setEmployees(updatedList);
         localStorage.setItem('jaroje_official_employees', JSON.stringify(updatedList));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('sync-copilot'));
-        }
       } else {
         const body = await res.json();
         alert(`Error al eliminar: ${body.error || 'Error desconocido'}`);
@@ -1187,18 +1113,11 @@ export default function AjustesPage() {
     updatedList[newIndex] = temp;
 
     try {
-      const res = await fetch('/api/employees', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ employees: updatedList })
-      });
+      const res = await sendJson('/api/employees', { employees: updatedList });
 
       if (res.ok) {
         setEmployees(updatedList);
         localStorage.setItem('jaroje_official_employees', JSON.stringify(updatedList));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('sync-copilot'));
-        }
       } else {
         const body = await res.json();
         alert(`Error al ordenar empleado: ${body.error || 'Error desconocido'}`);
@@ -1209,196 +1128,24 @@ export default function AjustesPage() {
     }
   };
 
-  // --- ACCOUNT CRUD HANDLERS ---
-  const sortAccounts = (accs: Account[]) => {
-    return [...accs].sort((a, b) => {
-      const sortA = a.sort_index !== undefined && a.sort_index !== null ? a.sort_index : 999;
-      const sortB = b.sort_index !== undefined && b.sort_index !== null ? b.sort_index : 999;
-      if (sortA !== sortB) return sortA - sortB;
-      
-      const nameA = a.name.trim().toUpperCase();
-      const nameB = b.name.trim().toUpperCase();
-      return nameA.localeCompare(nameB);
-    });
-  };
-
-  const moveAccount = async (accName: string, direction: 'up' | 'down') => {
-    const sorted = sortAccounts(accounts);
-    const index = sorted.findIndex(a => a.name.trim().toUpperCase() === accName.trim().toUpperCase());
-    if (index === -1) return;
-
-    const targetIndex = index + (direction === 'up' ? -1 : 1);
-    if (targetIndex < 0 || targetIndex >= sorted.length) return;
-
-    const newSorted = [...sorted];
-    const [movedItem] = newSorted.splice(index, 1);
-    newSorted.splice(targetIndex, 0, movedItem);
-
-    const updatedAccounts = accounts.map(a => {
-      const newIdx = newSorted.findIndex(item => item.id === a.id);
-      return { ...a, sort_index: newIdx };
-    });
-    setAccounts(updatedAccounts);
-
-    try {
-      const promises = updatedAccounts.map(a => 
-        supabase.from('accounts').update({ sort_index: a.sort_index }).eq('id', a.id)
-      );
-      await Promise.all(promises);
-    } catch (e) {
-      console.error("Error al guardar el nuevo orden en Supabase:", e);
-    }
-  };
-
-  const handleRenameAccount = async (accId: string, currentName: string) => {
-    const clean = renamingNewName.trim();
-    if (!clean) return alert("El nombre no puede estar vacío.");
-    
-    const duplicate = accounts.find(a => a.id !== accId && a.name.trim().toUpperCase() === clean.toUpperCase());
-    if (duplicate) return alert(`Ya existe una cuenta con el nombre "${clean}".`);
-    
-    setIsSavingAcc(true);
-    const { error } = await supabase
-      .from('accounts')
-      .update({ name: clean })
-      .eq('id', accId);
-      
-    setIsSavingAcc(false);
-    if (error) {
-      console.error(error);
-      alert("Error al renombrar cuenta en Supabase");
-    } else {
-      setAccounts(accounts.map(a => a.id === accId ? { ...a, name: clean } : a));
-      setRenamingAccount(null);
-      setRenamingNewName('');
-      
-      try {
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: '999',
-            employee_name: 'Administrador',
-            department: 'recepcion',
-            module: 'finanzas',
-            action: 'renombrar_cuenta',
-            details: JSON.stringify({
-              text: `Renombró cuenta: "${currentName}" a "${clean}"`,
-              account: {
-                oldName: currentName,
-                newName: clean
-              }
-            })
-          })
-        });
-      } catch (e) {
-        console.error(e);
-      }
-    }
-  };
-
-  const handleDeleteAccount = async (accountId: string) => {
-    const acc = accounts.find(a => a.id === accountId);
-    if (!acc) return;
-
-    if (acc.balance !== 0) {
-      if (!confirm(`⚠️ Esta cuenta tiene un saldo activo de $${Math.round(acc.balance).toLocaleString('es-MX')} ${acc.currency}. Si la eliminas, perderás este saldo en el total general. ¿Deseas continuar?`)) {
-        return;
-      }
-    } else {
-      if (!confirm(`¿Seguro que deseas eliminar la cuenta "${acc.name}"?`)) {
-        return;
-      }
-    }
-
-    try {
-      await supabase.from('finances').update({ account_id: null }).eq('account_id', accountId);
-
-      const { error } = await supabase.from('accounts').delete().eq('id', accountId);
-      if (error) throw error;
-
-      alert("✅ Cuenta eliminada con éxito.");
-      fetchAccounts();
-    } catch (err) {
-      console.error(err);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      alert("❌ Error al eliminar la cuenta: " + errMsg);
-    }
-  };
-
-  const handleAddAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!accName) return alert("Por favor ingresa un nombre para la cuenta");
-
-    setIsSavingAcc(true);
-    const balanceNum = Number(accBalance) || 0;
-
-    try {
-      const { error } = await supabase.from('accounts').insert([{
-        name: accName,
-        group_type: accGroupType,
-        balance: balanceNum,
-        currency: accCurrency
-      }]);
-
-      if (error) throw error;
-
-      if (balanceNum > 0) {
-        const { data: newAcc } = await supabase.from('accounts').select('id').eq('name', accName).single();
-        if (newAcc) {
-          await supabase.from('finances').insert([{
-            type: 'ingreso',
-            amount: balanceNum,
-            category: 'Ajuste',
-            description: 'Saldo inicial de apertura de la cuenta',
-            account_id: newAcc.id,
-            payment_method: 'efectivo',
-            date: hotelToday()
-          }]);
-        }
-      }
-
-      alert("✅ Cuenta creada con éxito.");
-      setShowAddAccountModal(false);
-      setAccName('');
-      setAccBalance('');
-      setAccCurrency('MXN');
-      fetchAccounts();
-    } catch (err) {
-      console.error(err);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      alert("❌ Error al crear la cuenta: " + errMsg);
-    } finally {
-      setIsSavingAcc(false);
-    }
-  };
-
   const handleLogout = async () => { await logout(); router.replace('/login'); };
 
   return (
-    <div className="space-y-1 pb-24 bg-[#fafafa] px-4 sm:px-6">
-      
-      <div className="mb-6 pt-4">
-        <h2 className="text-[22px] font-semibold text-zinc-900 tracking-tight leading-tight">Ajustes</h2>
-        <p className="text-[13px] font-medium text-zinc-500 mt-1">Jaroje Hotel · Versión 1.2.0</p>
-      </div>
+    <div className="space-y-1 pb-24">
+      <SectionHeader className="mb-5" title="Ajustes" subtitle="Condominios Jaroje · Versión 1.2.0" />
 
       {/* 1. PERFIL DEL HOTEL */}
       <CollapsibleSection
         id="perfil"
         icon={<Hotel size={15} strokeWidth={2.5} />}
-        title="Perfil del Hotel"
+        title="Perfil del hotel"
         isOpen={expandedSections.perfil}
         onToggle={() => toggleSection('perfil')}
       >
         <div className="py-2.5 flex items-center gap-4 border-b border-zinc-100 pb-4">
-          <div className="w-14 h-14 rounded-xl bg-zinc-900 flex items-center justify-center shrink-0 shadow-sm">
-            <svg viewBox="0 0 24 24" fill="none" className="w-7 h-7 text-white" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-            </svg>
-          </div>
+          <img src="/logo-jaroje.png" alt="" width={83} height={56} className="h-14 w-auto shrink-0" />
           <div>
-            <h3 className="text-[17px] font-semibold text-zinc-900 leading-tight">Condominios Jaroje</h3>
+            <h3 className="font-display text-[21px] text-zinc-900 leading-tight">Condominios Jaroje</h3>
             <div className="flex items-center gap-1.5 mt-1">
               {[1,2,3,4,5].map(i => <Star key={i} size={11} className="text-zinc-900 fill-zinc-900" />)}
               <span className="text-[11px] font-medium text-zinc-400 ml-1">• Premium</span>
@@ -1415,7 +1162,7 @@ export default function AjustesPage() {
       <CollapsibleSection
         id="seguridad"
         icon={<Shield size={15} strokeWidth={2.5} />}
-        title="Seguridad y Acceso"
+        title="Seguridad y acceso"
         isOpen={expandedSections.seguridad}
         onToggle={() => toggleSection('seguridad')}
       >
@@ -1449,7 +1196,7 @@ export default function AjustesPage() {
                 type="button"
                 onClick={handleRegenerateRecoveryKey}
                 disabled={isRegeneratingKey}
-                className="p-1.5 rounded-lg hover:bg-zinc-150 text-zinc-500 hover:text-zinc-800 transition-colors disabled:opacity-40 cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-500 hover:text-zinc-800 transition-colors disabled:opacity-40 cursor-pointer"
                 title="Regenerar llave"
               >
                 <RotateCcw size={16} className={isRegeneratingKey ? "animate-spin" : ""} />
@@ -1480,12 +1227,12 @@ export default function AjustesPage() {
                   <div key={pk.id} className="flex items-center justify-between p-3 bg-white border border-zinc-200/60 rounded-xl">
                     <div className="flex flex-col">
                       <span className="text-[12px] font-semibold text-zinc-800">{pk.device_name}</span>
-                      <span className="text-[9px] text-zinc-400 mt-0.5">Registrado el {new Date(pk.created_at).toLocaleDateString('es-MX')}</span>
+                      <span className="text-[10px] text-zinc-400 mt-0.5">Registrado el {new Date(pk.created_at).toLocaleDateString('es-MX')}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleDeletePasskey(pk.id)}
-                      className="p-1.5 text-zinc-400 hover:text-red-650 transition-colors cursor-pointer"
+                      className="p-1.5 text-zinc-400 hover:text-red-600 transition-colors cursor-pointer"
                       title="Eliminar dispositivo"
                     >
                       <Trash2 size={14} />
@@ -1502,7 +1249,7 @@ export default function AjustesPage() {
       <CollapsibleSection
         id="whatsapp"
         icon={<Sparkles size={15} strokeWidth={2.5} className="text-[#25D366]" />}
-        title="Mensajería WhatsApp"
+        title="Mensajes de WhatsApp"
         isOpen={expandedSections.whatsapp}
         onToggle={() => toggleSection('whatsapp')}
       >
@@ -1749,16 +1496,7 @@ export default function AjustesPage() {
             {/* Buscador y listado de contactos */}
             <div className="mt-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="relative flex-1">
-                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
-                  <input
-                    type="text"
-                    value={contactSearch}
-                    onChange={e => setContactSearch(e.target.value)}
-                    placeholder="Buscar contacto o teléfono..."
-                    className="w-full pl-8 pr-3 py-1.5 text-[11px] bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-800 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
-                </div>
+                <SearchBox value={contactSearch} onChange={setContactSearch} placeholder="Buscar contacto o teléfono" className="flex-1 min-w-0" />
               </div>
 
               <div className="max-h-56 overflow-y-auto rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-100">
@@ -1777,7 +1515,7 @@ export default function AjustesPage() {
                       <div className="flex flex-col min-w-0 pr-2">
                         <div className="flex items-center gap-2">
                           <span className="text-[12px] font-bold text-zinc-900 truncate">{c.name}</span>
-                          <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-md ${
+                          <span className={`text-[10px] font-bold px-1.5 rounded-md ${
                             c.source === 'employee' 
                               ? 'bg-blue-50 text-blue-700 border border-blue-200'
                               : c.source === 'admin'
@@ -1816,17 +1554,9 @@ export default function AjustesPage() {
       <CollapsibleSection
         id="crons"
         icon={<Activity size={15} strokeWidth={2.5} />}
-        title="Automatizaciones y Crons (Vercel)"
+        title="Automatizaciones"
         isOpen={expandedSections.crons}
         onToggle={() => toggleSection('crons')}
-        headerAddon={
-          <div className="flex items-center gap-1.5">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Vercel Pro
-            </span>
-          </div>
-        }
       >
         <div className="space-y-4 py-1">
           {/* Top Banner & Refresh */}
@@ -2061,7 +1791,7 @@ export default function AjustesPage() {
       <CollapsibleSection
         id="portal_pagos"
         icon={<Landmark size={15} strokeWidth={2.5} />}
-        title="Portal de Ventas y Transferencias"
+        title="Portal de ventas y transferencias"
         isOpen={expandedSections.portal_pagos}
         onToggle={() => toggleSection('portal_pagos')}
       >
@@ -2089,14 +1819,14 @@ export default function AjustesPage() {
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                      isSelected ? 'bg-emerald-600 text-white shadow-sm' : 'bg-zinc-200/70 text-zinc-650'
+                      isSelected ? 'bg-emerald-600 text-white shadow-sm' : 'bg-zinc-200/70 text-zinc-600'
                     }`}>
                       <Landmark size={17} />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[13.5px] font-bold text-zinc-900">{acc.bank}</span>
-                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded border bg-zinc-100 text-zinc-650 border-zinc-200">
+                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded border bg-zinc-100 text-zinc-600 border-zinc-200">
                           {acc.currency}
                         </span>
                         {isSelected && (
@@ -2116,7 +1846,7 @@ export default function AjustesPage() {
                       )}
                       {acc.url && (
                         <p className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">
-                          Enlace: <span className="text-indigo-650 underline">{acc.url}</span>
+                          Enlace: <span className="text-indigo-600 underline">{acc.url}</span>
                         </p>
                       )}
                       <p className="text-[10.5px] text-zinc-400 mt-1 italic">
@@ -2150,12 +1880,12 @@ export default function AjustesPage() {
       <CollapsibleSection
         id="contable"
         icon={<Database size={15} strokeWidth={2.5} />}
-        title="Configuración Contable"
+        title="Cuentas contables"
         isOpen={expandedSections.contable}
         onToggle={() => toggleSection('contable')}
       >
         <div className="divide-y divide-zinc-100">
-          <Row label="Acomodar Cuentas" onPress={() => setShowAccountOrderModal(true)} />
+          <Row label="Acomodar Cuentas" onPress={() => setShowAccounts(true)} />
         </div>
       </CollapsibleSection>
 
@@ -2176,22 +1906,22 @@ export default function AjustesPage() {
       <CollapsibleSection
         id="empleados"
         icon={<Users size={15} strokeWidth={2.5} />}
-        title="Catálogo de Empleados"
+        title="Empleados"
         isOpen={expandedSections.empleados}
         onToggle={() => toggleSection('empleados')}
         headerAddon={
           <button 
             onClick={() => openEditEmployee()} 
-            className="text-[10px] font-black bg-zinc-900 text-white px-2.5 py-1.5 rounded-lg active:scale-95 transition-all shadow flex items-center gap-1 cursor-pointer select-none shrink-0"
+            className="text-[12px] font-bold bg-zinc-900 text-white px-3 py-2 rounded-lg active:scale-95 transition-transform flex items-center gap-1 cursor-pointer select-none shrink-0"
           >
-            <Plus size={12} strokeWidth={3} /> Nuevo Empleado
+            <Plus size={13} strokeWidth={2.6} /> Nuevo
           </button>
         }
       >
         <div className="divide-y divide-zinc-100 -mx-4 -my-4 overflow-hidden">
           {isLoadingEmployees ? (
             <div className="p-6 text-center text-zinc-400 text-xs font-medium flex items-center justify-center gap-2">
-              <div className="w-3.5 h-3.5 border-2 border-zinc-200 border-t-zinc-650 rounded-full animate-spin" />
+              <div className="w-3.5 h-3.5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin" />
               Cargando plantilla de personal...
             </div>
           ) : employees.length === 0 ? (
@@ -2206,20 +1936,20 @@ export default function AjustesPage() {
                 mantenimiento: 'Mantenimiento'
               }[emp.department as 'recepcion' | 'limpieza' | 'mantenimiento'] || emp.department;
               const deptBg = {
-                recepcion: 'bg-indigo-50 text-indigo-650 border-indigo-100/50',
-                limpieza: 'bg-amber-50 text-amber-650 border-amber-100/50',
-                mantenimiento: 'bg-rose-50 text-rose-650 border-rose-100/50'
-              }[emp.department as 'recepcion' | 'limpieza' | 'mantenimiento'] || 'bg-gray-50 text-gray-650';
+                recepcion: 'bg-indigo-50 text-indigo-600 border-indigo-100/50',
+                limpieza: 'bg-amber-50 text-amber-600 border-amber-100/50',
+                mantenimiento: 'bg-rose-50 text-rose-600 border-rose-100/50'
+              }[emp.department as 'recepcion' | 'limpieza' | 'mantenimiento'] || 'bg-zinc-50 text-zinc-600';
 
               return (
                 <div key={`${emp.employee_num}-${emp.full_name}-${emp.department}`} className="flex items-center justify-between p-4 hover:bg-zinc-50/40 transition-colors">
                   <div className="min-w-0">
                     <h4 className="text-[14px] font-bold text-zinc-900 leading-tight">{emp.full_name}</h4>
                     <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[10px] font-bold text-indigo-650 bg-indigo-50/50 px-1.5 py-0.5 rounded border border-indigo-100/50 font-mono">
+                      <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50/50 px-1.5 py-0.5 rounded border border-indigo-100/50 font-mono">
                         PIN: {emp.employee_num}
                       </span>
-                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${deptBg}`}>
+                      <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded border ${deptBg}`}>
                         {deptLabel}
                       </span>
                     </div>
@@ -2253,7 +1983,7 @@ export default function AjustesPage() {
                     </button>
                     <button 
                       onClick={() => handleDeleteEmployee(emp)} 
-                      className="p-2 rounded-lg hover:bg-rose-50 text-zinc-450 hover:text-rose-600 transition-colors"
+                      className="p-2 rounded-lg hover:bg-rose-50 text-zinc-500 hover:text-rose-600 transition-colors"
                       title="Dar de Baja"
                     >
                       <Trash2 size={14} />
@@ -2275,7 +2005,7 @@ export default function AjustesPage() {
         onToggle={() => toggleSection('depuracion')}
       >
         <div className="space-y-4">
-          <p className="text-[12px] text-zinc-450 font-semibold leading-normal">
+          <p className="text-[12px] text-zinc-500 font-semibold leading-normal">
             Administra y depura registros históricos del sistema de forma masiva para mantener un rendimiento óptimo.
           </p>
 
@@ -2298,9 +2028,9 @@ export default function AjustesPage() {
           </div>
 
           {/* Acciones y Selección por lote */}
-          <div className="bg-[#fafafa] border border-zinc-200/60 p-3 rounded-2xl space-y-3">
+          <div className="bg-app border border-zinc-200/60 p-3 rounded-2xl space-y-3">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10px] font-black text-zinc-450 uppercase tracking-widest mr-1">Selección rápida:</span>
+              <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest mr-1">Selección rápida:</span>
               <button 
                 onClick={() => handleDepurarQuickSelect(30)}
                 className="px-2.5 py-1.5 bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 rounded-xl text-[10px] font-bold transition-all cursor-pointer"
@@ -2329,7 +2059,7 @@ export default function AjustesPage() {
                 <button
                   onClick={handleDepurarExportJSON}
                   disabled={depurarSelectedIds.size === 0}
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-2 bg-white border border-zinc-200 hover:border-zinc-350 text-zinc-700 disabled:opacity-50 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-2 bg-white border border-zinc-200 hover:border-zinc-300 text-zinc-700 disabled:opacity-50 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer"
                 >
                   <Download size={13} />
                   <span>Descargar JSON</span>
@@ -2337,7 +2067,7 @@ export default function AjustesPage() {
                 <button
                   onClick={handleDepurarExportCSV}
                   disabled={depurarSelectedIds.size === 0}
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-2 bg-white border border-zinc-200 hover:border-zinc-350 text-zinc-700 disabled:opacity-50 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-2 bg-white border border-zinc-200 hover:border-zinc-300 text-zinc-700 disabled:opacity-50 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer"
                 >
                   <Download size={13} />
                   <span>Descargar CSV</span>
@@ -2358,7 +2088,7 @@ export default function AjustesPage() {
           <div className="border border-zinc-200 rounded-2xl overflow-hidden flex flex-col bg-white">
             {isLoadingDepurar ? (
               <div className="p-10 flex justify-center items-center gap-2 text-zinc-400 text-xs font-semibold">
-                <div className="w-4 h-4 border-2 border-zinc-200 border-t-zinc-650 rounded-full animate-spin" />
+                <div className="w-4 h-4 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin" />
                 <span>Cargando historial...</span>
               </div>
             ) : activeDepurarData.length === 0 ? (
@@ -2420,7 +2150,7 @@ export default function AjustesPage() {
                             <>
                               <td className="p-3 font-bold text-zinc-900 truncate max-w-[100px]">{item.employee_name || 'Sistema'}</td>
                               <td className="p-3 text-[10px] font-black uppercase text-zinc-500">
-                                <span className="bg-zinc-150 px-1 py-0.5 border border-zinc-200 rounded">
+                                <span className="bg-zinc-100 px-1 py-0.5 border border-zinc-200 rounded">
                                   {item.module}
                                 </span>
                               </td>
@@ -2429,7 +2159,7 @@ export default function AjustesPage() {
                             </>
                           ) : (
                             <>
-                              <td className="p-3 font-extrabold text-zinc-650">{item.room || 'General'}</td>
+                              <td className="p-3 font-extrabold text-zinc-600">{item.room || 'General'}</td>
                               <td className="p-3 font-bold text-zinc-950">{item.reported_by}</td>
                               <td className="p-3 text-zinc-500 truncate max-w-[200px] font-medium">{item.description}</td>
                             </>
@@ -2451,22 +2181,18 @@ export default function AjustesPage() {
           className="w-full py-3.5 rounded-2xl border border-rose-200/80 bg-white text-rose-600 font-semibold text-[15px] text-center hover:bg-rose-50 transition-colors active:scale-[0.99] flex items-center justify-center gap-2"
         >
           <LogOut size={16}/>
-          Cerrar Sesión
+          Cerrar sesión
         </button>
       </div>
-
-      <p className="text-center text-[11px] text-zinc-300 font-medium pb-4">
-        Jaroje OS v1.2.0 · Ajustes Inteligentes ✓
-      </p>
 
       {/* Modal cambio PIN */}
       {pinModal && (
         <>
-          <div className="fixed inset-0 bg-zinc-900/40 z-[90] backdrop-blur-sm" onClick={() => setPinModal(null)} />
-          <div className="fixed bottom-0 left-0 right-0 z-[100] bg-white rounded-t-3xl shadow-2xl p-5 pb-16 pb-safe space-y-4 animate-in slide-in-from-bottom duration-300">
+          <div className="fixed inset-0 bg-zinc-900/40 z-[90]" onClick={() => setPinModal(null)} />
+          <div className="fixed bottom-0 left-0 right-0 z-[100] bg-white rounded-t-3xl shadow-2xl p-5 pb-16 pb-safe space-y-4 animate-in slide-in-from-bottom-8 duration-300">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Key size={16} className="text-zinc-650"/>
+                <Key size={16} className="text-zinc-600"/>
                 <h3 className="font-bold text-zinc-900 text-base">
                   PIN {pinModal === 'admin' ? 'Finanzas' : pinModal === 'recepcion' ? 'Recepción' : pinModal === 'staff_limpieza' ? 'Limpieza' : pinModal === 'staff_inventario' ? 'Inventario' : 'Mantenimiento'}
                 </h3>
@@ -2489,7 +2215,7 @@ export default function AjustesPage() {
                     placeholder="4 dígitos"
                     className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-sm font-mono text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-800 placeholder:text-zinc-300 pr-12"
                   />
-                  <button onClick={() => setShowPins(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-650">
+                  <button onClick={() => setShowPins(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600">
                     {showPins ? <EyeOff size={16}/> : <Eye size={16}/>}
                   </button>
                 </div>
@@ -2524,11 +2250,11 @@ export default function AjustesPage() {
       {/* Modal CRUD Empleado */}
       {showEmployeeModal && (
         <>
-          <div className="fixed inset-0 bg-zinc-900/40 z-[90] backdrop-blur-sm" onClick={() => setShowEmployeeModal(false)} />
-          <div className="fixed bottom-0 left-0 right-0 z-[100] bg-white rounded-t-3xl shadow-2xl p-5 pb-16 pb-safe space-y-4 animate-in slide-in-from-bottom duration-300">
+          <div className="fixed inset-0 bg-zinc-900/40 z-[90]" onClick={() => setShowEmployeeModal(false)} />
+          <div className="fixed bottom-0 left-0 right-0 z-[100] bg-white rounded-t-3xl shadow-2xl p-5 pb-16 pb-safe space-y-4 animate-in slide-in-from-bottom-8 duration-300">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Users size={16} className="text-zinc-650"/>
+                <Users size={16} className="text-zinc-600"/>
                 <h3 className="font-bold text-zinc-900 text-base">
                   {editingEmployee ? 'Editar Ficha de Empleado' : 'Registrar Nuevo Empleado'}
                 </h3>
@@ -2540,7 +2266,7 @@ export default function AjustesPage() {
 
             <div className="space-y-4">
               <div>
-                <label className="text-[11px] font-bold text-zinc-405 uppercase tracking-wide mb-1.5 block">Nombre Completo</label>
+                <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mb-1.5 block">Nombre Completo</label>
                 <input
                   type="text"
                   value={formEmployeeName}
@@ -2552,7 +2278,7 @@ export default function AjustesPage() {
               
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-zinc-405 uppercase tracking-wide mb-1.5 block">PIN (3 Dígitos)</label>
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mb-1.5 block">PIN (3 Dígitos)</label>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -2565,7 +2291,7 @@ export default function AjustesPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-zinc-405 uppercase tracking-wide mb-1.5 block">Departamento</label>
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mb-1.5 block">Departamento</label>
                   <select
                     value={formEmployeeDept}
                     onChange={e => setFormEmployeeDept(e.target.value as 'recepcion' | 'limpieza' | 'mantenimiento')}
@@ -2595,239 +2321,9 @@ export default function AjustesPage() {
         </>
       )}
 
-      {/* Modal Acomodar Cuentas (Estilo Inventario) */}
-      {showAccountOrderModal && (
-        <>
-          <div className="fixed inset-0 bg-zinc-900/40 z-[90] backdrop-blur-sm" onClick={() => setShowAccountOrderModal(false)} />
-          <div className="fixed bottom-0 left-0 right-0 z-[100] bg-white rounded-t-3xl shadow-2xl p-5 pb-16 pb-safe space-y-4 animate-in slide-in-from-bottom duration-300 flex flex-col max-h-[85vh]">
-            <div className="flex justify-between items-center mb-2 shrink-0">
-              <div>
-                <h3 className="font-bold text-zinc-900 text-base">Acomodar Cuentas</h3>
-                <p className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mt-0.5">Organiza, Renombra o Elimina</p>
-              </div>
-              <button 
-                onClick={() => setShowAccountOrderModal(false)}
-                className="p-2 rounded-xl hover:bg-zinc-100 transition-colors"
-              >
-                <X size={18} className="text-zinc-500"/>
-              </button>
-            </div>
-
-            {/* LISTA DE CUENTAS */}
-            <div className="space-y-2 overflow-y-auto pr-1 flex-1 py-1">
-              {sortAccounts(accounts).map((acc, index, arr) => (
-                <div 
-                  key={acc.id}
-                  className="flex items-center justify-between bg-zinc-50 border border-zinc-200/60 p-3 rounded-2xl hover:bg-white transition-all duration-300"
-                >
-                  <div className="truncate flex-1 pr-2">
-                    {renamingAccount === acc.id ? (
-                      <div className="flex items-center gap-1.5 w-full">
-                        <input
-                          type="text"
-                          value={renamingNewName}
-                          onChange={(e) => setRenamingNewName(e.target.value)}
-                          className="w-full bg-zinc-100 border border-zinc-300 rounded-lg px-2.5 py-1 text-[12px] font-bold outline-none focus:bg-white focus:border-zinc-900 text-zinc-900"
-                          autoFocus
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleRenameAccount(acc.id, acc.name);
-                            if (e.key === 'Escape') setRenamingAccount(null);
-                          }}
-                        />
-                        <button 
-                          onClick={() => handleRenameAccount(acc.id, acc.name)}
-                          className="px-2 py-1 bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg text-[10px] font-bold transition-all cursor-pointer"
-                        >
-                          Sí
-                        </button>
-                        <button 
-                          onClick={() => setRenamingAccount(null)}
-                          className="px-2 py-1 bg-zinc-200 hover:bg-zinc-300 text-zinc-700 rounded-lg text-[10px] font-bold transition-all cursor-pointer"
-                        >
-                          No
-                        </button>
-                      </div>
-                    ) : (
-                      <div>
-                        <span className="font-extrabold text-zinc-900 text-[13px] block truncate leading-tight select-none">
-                          {acc.name}
-                        </span>
-                        <span className="text-[8px] font-black text-zinc-400 uppercase tracking-wider block mt-0.5">{acc.group_type}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0 select-none">
-                    <button
-                      disabled={index === 0}
-                      onClick={() => moveAccount(acc.name, 'up')}
-                      className="p-1.5 bg-zinc-100 hover:bg-zinc-200 disabled:opacity-40 rounded-lg text-zinc-650 cursor-pointer active:scale-90 transition-transform"
-                      title="Mover arriba"
-                    >
-                      <ArrowUp size={12} strokeWidth={2.5} />
-                    </button>
-                    <button
-                      disabled={index === arr.length - 1}
-                      onClick={() => moveAccount(acc.name, 'down')}
-                      className="p-1.5 bg-zinc-100 hover:bg-zinc-200 disabled:opacity-40 rounded-lg text-zinc-650 cursor-pointer active:scale-90 transition-transform"
-                      title="Mover abajo"
-                    >
-                      <ArrowDown size={12} strokeWidth={2.5} />
-                    </button>
-                    {renamingAccount !== acc.id && (
-                      <>
-                        <button
-                          onClick={() => {
-                            setRenamingAccount(acc.id);
-                            setRenamingNewName(acc.name);
-                          }}
-                          className="p-1.5 hover:bg-zinc-100 text-zinc-400 hover:text-zinc-700 rounded-lg transition-all cursor-pointer"
-                          title="Renombrar Cuenta"
-                        >
-                          <Edit2 size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteAccount(acc.id)}
-                          className="p-1.5 hover:bg-rose-50 text-zinc-400 hover:text-rose-600 rounded-lg transition-all cursor-pointer"
-                          title="Eliminar Cuenta"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* BOTÓN CREAR NUEVA CUENTA */}
-            <div className="pt-3 border-t border-zinc-100 shrink-0 space-y-2">
-              <button 
-                onClick={() => {
-                  setAccName('');
-                  setAccBalance('');
-                  setAccGroupType('EFECTIVO');
-                  setAccCurrency('MXN');
-                  setShowAddAccountModal(true);
-                }}
-                className="w-full py-2.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold border border-zinc-250/60 rounded-xl transition-all duration-300 text-[12px] active:scale-[0.96] cursor-pointer text-center flex items-center justify-center gap-1.5"
-              >
-                <Plus size={14} strokeWidth={2.5} />
-                Agregar Nueva Cuenta
-              </button>
-              <button 
-                onClick={() => setShowAccountOrderModal(false)}
-                className="w-full py-3 bg-zinc-900 text-white font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] cursor-pointer text-center"
-              >
-                Listo
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* Modal Premium para Crear Cuentas */}
-      {showAddAccountModal && (
-        <>
-          <div className="fixed inset-0 bg-zinc-900/40 z-[110] backdrop-blur-sm" onClick={() => setShowAddAccountModal(false)} />
-          <div className="fixed bottom-0 left-0 right-0 z-[120] bg-white rounded-t-3xl shadow-2xl p-5 pb-16 pb-safe space-y-4 animate-in slide-in-from-bottom duration-300">
-            <div className="flex justify-between items-center mb-2 shrink-0">
-              <div className="flex items-center gap-2">
-                <Plus size={16} className="text-zinc-650" />
-                <h3 className="font-bold text-zinc-900 text-base">Nueva Cuenta</h3>
-              </div>
-              <button 
-                onClick={() => setShowAddAccountModal(false)}
-                className="p-2 rounded-xl hover:bg-zinc-100 transition-colors"
-              >
-                <X size={18} className="text-zinc-500" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddAccount} className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-1.5 block">Nombre de la Cuenta</label>
-                <input 
-                  type="text" required
-                  placeholder="Ej. Caja Recepción, Dólares..."
-                  value={accName}
-                  onChange={e => setAccName(e.target.value)}
-                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-sm text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900 placeholder:text-zinc-300 font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-1.5 block">Grupo Contable</label>
-                <select 
-                  value={accGroupType}
-                  onChange={e => setAccGroupType(e.target.value as 'EFECTIVO' | 'BANCOS' | 'AHORROS' | 'EXTRANJERO' | 'CUENTAS X COBRAR' | 'CUENTAS X PAGAR' | 'COMISIONES')}
-                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-sm text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900"
-                >
-                  <option value="EFECTIVO">EFECTIVO (Cajas físicas)</option>
-                  <option value="BANCOS">BANCOS (Cuentas corrientes)</option>
-                  <option value="AHORROS">AHORROS (Fondos guardados)</option>
-                  <option value="EXTRANJERO">EXTRANJERO (DLL/EUR)</option>
-                  <option value="CUENTAS X COBRAR">CUENTAS X COBRAR (Saldos a favor / Booking)</option>
-                  <option value="CUENTAS X PAGAR">CUENTAS X PAGAR (Obligaciones a pagar / Proveedores)</option>
-                  <option value="COMISIONES">COMISIONES (Comisiones de OTAs)</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-1.5 block">Saldo Inicial</label>
-                  <input 
-                    type="number" step="0.01"
-                    placeholder="0.00"
-                    value={accBalance}
-                    onChange={e => setAccBalance(e.target.value)}
-                    className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-sm text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900 placeholder:text-zinc-300 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-1.5 block">Moneda (Divisa)</label>
-                  <select 
-                    value={accCurrency}
-                    onChange={e => setAccCurrency(e.target.value)}
-                    className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-sm text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900"
-                  >
-                    <option value="MXN">MXN (Pesos)</option>
-                    <option value="USD">USD (Dólares)</option>
-                    <option value="EUR">EUR (Euros)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="pt-2 flex gap-3">
-                <button 
-                  type="button"
-                  onClick={() => setShowAddAccountModal(false)}
-                  className="flex-1 py-3.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] cursor-pointer text-center"
-                >
-                  Cancelar
-                </button>
-                <button 
-                  type="submit"
-                  disabled={isSavingAcc}
-                  className="flex-1 py-3.5 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] disabled:opacity-45 shadow-lg flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {isSavingAcc ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <>
-                      <Plus size={14} />
-                      <span>Crear Cuenta</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </>
-      )}
-
       {/* Modal de Advertencia Seguro (Doble Confirmación) de Purga */}
       {showPurgeConfirmModal && (
-        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-zinc-900/40 p-4 animate-in fade-in duration-200">
           <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-2xl animate-in slide-in-from-bottom-8 duration-300 border border-rose-100">
             <div className="flex justify-between items-center mb-6">
               <h3 className="text-xl font-bold text-zinc-900 flex items-center gap-2">
@@ -2840,7 +2336,7 @@ export default function AjustesPage() {
             </div>
 
             <div className="space-y-4">
-              <div className="bg-rose-50 border border-rose-150 p-4.5 rounded-2xl">
+              <div className="bg-rose-50 border border-rose-200 p-4.5 rounded-2xl">
                 <p className="text-[13px] font-semibold text-rose-800 leading-relaxed">
                   ⚠️ <strong>¡CUIDADO!</strong> Estás a punto de eliminar de forma permanente <span className="font-black text-rose-900 underline">{depurarSelectedIds.size} registros</span> de la sección <strong>{depurarTab === 'logs' ? 'Historial de Auditoría' : 'Mantenimiento Resuelto'}</strong> de la base de datos de Supabase.
                 </p>
@@ -2855,7 +2351,7 @@ export default function AjustesPage() {
                   type="checkbox"
                   checked={purgeBackedUpConfirmed}
                   onChange={(e) => setPurgeBackedUpConfirmed(e.target.checked)}
-                  className="w-5 h-5 rounded border-zinc-300 text-rose-650 focus:ring-rose-600 mt-0.5 shrink-0"
+                  className="w-5 h-5 rounded border-zinc-300 text-rose-600 focus:ring-rose-600 mt-0.5 shrink-0"
                 />
                 <div className="text-[12px] font-bold text-zinc-800 leading-tight">
                   <span>Confirmo que he descargado una copia de seguridad en JSON o CSV y la he guardado en mi equipo local para futuras referencias.</span>
@@ -2886,9 +2382,9 @@ export default function AjustesPage() {
 
       {/* Modal de Logs de Crons (WhatsApp u OTA) */}
       {cronLogsModal && (
-        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-zinc-900/40 p-4 animate-in fade-in duration-200">
           <div className="bg-white w-full max-w-lg rounded-[28px] p-5 sm:p-6 shadow-2xl animate-in slide-in-from-bottom-6 duration-300 border border-zinc-200 max-h-[85vh] flex flex-col">
-            <div className="flex justify-between items-center pb-4 border-b border-zinc-150">
+            <div className="flex justify-between items-center pb-4 border-b border-zinc-200">
               <div className="flex items-center gap-2.5">
                 <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${cronLogsModal === 'whatsapp' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}`}>
                   {cronLogsModal === 'whatsapp' ? <Zap size={16} /> : <Clock size={16} />}
@@ -2972,7 +2468,7 @@ export default function AjustesPage() {
               )}
             </div>
 
-            <div className="pt-3 border-t border-zinc-150">
+            <div className="pt-3 border-t border-zinc-200">
               <button
                 type="button"
                 onClick={() => setCronLogsModal(null)}
@@ -2995,6 +2491,7 @@ export default function AjustesPage() {
         </div>
       )}
 
+      {showAccounts && <AccountsManager accounts={accounts} onChange={setAccounts} onReload={fetchAccounts} onClose={() => setShowAccounts(false)} />}
     </div>
   );
 }

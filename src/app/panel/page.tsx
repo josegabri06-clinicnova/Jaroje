@@ -1,18 +1,17 @@
 "use client";
 
-import { useEffect, useState, useMemo, useRef } from 'react';
+import { useEffect, useState, useMemo, useRef, type ReactNode } from 'react';
 import {
-  BedDouble, Sparkles, BarChart3,
-  MessageCircle, TrendingUp, RefreshCw, AlertCircle,
-  Wallet, Package, Plus, Lock, XCircle, History, Phone, Clock, CheckCircle2, Wrench, X,
-  Home, PieChart, AlertTriangle, Check, LogIn, LogOut
+  BedDouble, BarChart3,
+  MessageCircle, RefreshCw, AlertCircle,
+  Wallet, Package, Plus, Clock, CheckCircle2, Wrench, Home, PieChart, AlertTriangle, Check, LogIn, LogOut,
+  History, Tag, Users, type LucideIcon
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { format, addDays, formatDistanceToNow, parseISO } from 'date-fns';
+import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
-import { getSeason } from '@/lib/beds24-pure';
 import { CHANNEL_COLLECT_OTAS } from '@/lib/channels';
 import { ChannelPill } from '@/components/ui/ChannelPill';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -21,325 +20,39 @@ import { StatTile } from '@/components/ui/StatTile';
 import { AlertCard } from '@/components/ui/AlertCard';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
-import { copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
-import { hotelToday } from '@/lib/hotel-date';
-import { isPendingArrival } from '@/lib/llegadas-pendientes';
+import { RoomBoard } from '@/components/rooms/RoomBoard';
+import { RoomStatusSheet } from '@/components/rooms/RoomStatusSheet';
+import { KpiSheet, type KpiType } from '@/components/rooms/KpiSheet';
+import { useRoomsToday } from '@/components/rooms/useRoomsToday';
+import { RECEPTION_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
+import { buildDailyReport } from '@/lib/daily-report';
+import { getLocalDateStr } from '@/lib/hotel-date';
+import { getDayMovements } from '@/lib/llegadas-pendientes';
+import { getUnitDisplay } from '@/lib/rooms';
+import { ROOM_KPIS, matchesRoomNumber } from '@/lib/rooms-today';
+import { keepIfEqual } from '@/lib/keep-if-equal';
+import { saveRoomStatus } from '@/lib/room-status-client';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
 
-const ROOMS = [
-  '101', '102', '103', '104', '105', '106', '107',
-  '201', '202', '203', '204', '205', '206',
-  '301', '302', '303', '304', '305', '306',
-  '401', '402',
-  '500', '501', '502', '503', '504', '505', '506', '507',
-  '601', '602', '603', '604', '605', '606', '607'
-];
 
-const ROOM_ROWS = [
-  { label: 'Apartamentos de 3 dormitorios (101-107)', rooms: ['101', '102', '103', '104', '105', '106', '107'] },
-  { label: 'Apartamentos de 2 dormitorios (201-206)', rooms: ['201', '202', '203', '204', '205', '206'] },
-  { label: 'Unidades Especiales (401-402)', rooms: ['401', '402'] },
-  { label: 'Habitaciones Dobles (301-306)', rooms: ['301', '302', '303', '304', '305', '306'] },
-  { label: 'Apartamentos Nuevos (500-507)', rooms: ['500', '501', '502', '503', '504', '505', '506', '507'], isLocal: true },
-  { label: 'Condominios 2 Dormitorios (601-607)', rooms: ['601', '602', '603', '604', '605', '606', '607'], isLocal: true }
-];
-
-
-function getLocalDateStr(date: Date = new Date()): string {
-  try {
-    const formatter = new Intl.DateTimeFormat('fr-CA', {
-      timeZone: 'America/Mexico_City',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    });
-    return formatter.format(date);
-  } catch (e) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-}
-
-const getUnitDisplay = (roomStr: string) => {
-  if (!roomStr) return '';
-  // 1. Try parentheses format: "Habitación Doble (101)" → "101"
-  const parenMatch = roomStr.match(/\(([^)]+)\)/);
-  if (parenMatch) return parenMatch[1];
-  // 2. Extract trailing number: "Habitación 504" → "504"
-  const numMatch = roomStr.match(/(\d+)\s*$/);
-  if (numMatch) return numMatch[1];
-  // 3. Fallback: return the whole string
-  return roomStr;
-};
-
-function getRoomDbStatus(roomNum: string, roomStatuses: any[]): string {
-  const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(roomNum));
-  return dbStatusObj ? dbStatusObj.status : 'disponible';
-}
-
-const BEDS24_ROOM_MAP: Record<string, string> = {
-  '685321': '101', '685322': '102', '685323': '103', '685324': '104', '685325': '105', '685326': '106', '685327': '107',
-  '685312': '201', '685318': '202', '685314': '203', '685315': '204', '685316': '205', '685317': '206',
-  '685531': '301', '685532': '302', '685533': '303', '685534': '304', '685535': '305', '685536': '306',
-  '679093': '401', '679008': '401', '679087': '402'
-};
-
-const BEDS24_UNIT_MAP: Record<string, Record<string, string>> = {
-  '679077': { '1': '301', '2': '302', '3': '303', '4': '304', '5': '305', '6': '306' },
-  '679087': { '1': '402' },
-  '679091': { '1': '201', '2': '202', '3': '203', '4': '204', '5': '205', '6': '206' },
-  '679092': { '1': '101', '2': '102', '3': '103', '4': '104', '5': '105', '6': '106', '7': '107' },
-  '679093': { '1': '401' },
-  '679008': { '1': '401' }
-};
-
-const LOCAL_UNIT_MAP: Record<string, string> = {
-  '1': '500', '2': '501', '3': '502', '4': '503',
-  '5': '504', '6': '505', '7': '506', '8': '507'
-};
-
-const LOCAL_UNIT_MAP_600: Record<string, string> = {
-  '1': '601', '2': '602', '3': '603', '4': '604',
-  '5': '605', '6': '606', '7': '607'
-};
-
-function matchesRoomNumber(r: any, roomNum: string): boolean {
-  if (!r || !roomNum) return false;
-
-  const roomIdStr = String(r.roomId || r.room_id || '');
-  const unitIdStr = String(r.unitId || r.unit_id || '');
-
-  // 1. Mapeo directo por roomId individual Beds24 (685321 -> 101, 679093 -> 401, 679008 -> 401)
-  if (roomIdStr && BEDS24_ROOM_MAP[roomIdStr]) {
-    if (BEDS24_ROOM_MAP[roomIdStr] === roomNum) return true;
-  }
-
-  // 2. Mapeo explícito Beds24 (roomId + unitId)
-  if (roomIdStr && unitIdStr && BEDS24_UNIT_MAP[roomIdStr]?.[unitIdStr]) {
-    if (BEDS24_UNIT_MAP[roomIdStr][unitIdStr] === roomNum) return true;
-  }
-
-  // 3. Mapeo habitaciones locales 500-507 y 601-607 (unitId)
-  const isLocal600 = roomIdStr === '685543';
-  if (isLocal600 && unitIdStr && LOCAL_UNIT_MAP_600[unitIdStr]) {
-    if (LOCAL_UNIT_MAP_600[unitIdStr] === roomNum) return true;
-  }
-  const isLocal500 = (r.isLocal && !isLocal600) || roomIdStr === '685542';
-  if (isLocal500 && unitIdStr && LOCAL_UNIT_MAP[unitIdStr]) {
-    if (LOCAL_UNIT_MAP[unitIdStr] === roomNum) return true;
-  }
-  if ((isLocal500 || isLocal600) && unitIdStr && unitIdStr === roomNum) return true;
-
-  // 4. Evaluar campos room o room_name limpiando rangos de categoría como 500-507, 301-306, (101-107)
-  const cleanStr = (str: string) => str.replace(/\(?\d{3}\s*-\s*\d{3}\)?/g, '');
-
-  const roomStr = cleanStr(String(r.room || ''));
-  const roomNameStr = cleanStr(String(r.room_name || ''));
-
-  const regex = new RegExp(`\\b${roomNum}\\b`);
-  if (regex.test(roomStr)) return true;
-  if (regex.test(roomNameStr)) return true;
-
-  // 5. Caso especial para Casa Vacacional (401)
-  if (roomNum === '401') {
-    const combinedStr = (roomStr + ' ' + roomNameStr).toLowerCase();
-    if (combinedStr.includes('casa') || combinedStr.includes('vacacional') || roomIdStr === '679093' || roomIdStr === '679008') {
-      return true;
-    }
-  }
-
-  // 6. Si la reserva tiene habitaciones de grupo asignadas
-  if (Array.isArray(r.groupRooms)) {
-    const matchedInGroup = r.groupRooms.some((gr: any) => {
-      const gRoomId = String(gr.roomId || gr.room_id || '');
-      const gUnitId = String(gr.unitId || gr.unit_id || '');
-      if (gRoomId && BEDS24_ROOM_MAP[gRoomId]) {
-        if (BEDS24_ROOM_MAP[gRoomId] === roomNum) return true;
-      }
-      if (gRoomId && gUnitId && BEDS24_UNIT_MAP[gRoomId]?.[gUnitId]) {
-        if (BEDS24_UNIT_MAP[gRoomId][gUnitId] === roomNum) return true;
-      }
-      const grStr = cleanStr(String(gr.name || gr.roomId || gr.unitId || ''));
-      if (regex.test(grStr)) return true;
-      if (roomNum === '401' && (grStr.toLowerCase().includes('casa') || gRoomId === '679093' || gRoomId === '679008')) return true;
-      return false;
-    });
-    if (matchedInGroup) return true;
-  }
-
-  return false;
-}
-
-function getRoomOperationalStatus(
-  roomNum: string,
-  dbStatus: string, // 'disponible' | 'en_limpieza' | 'limpia' | 'sucio_checkout'
-  activeReservations: any[],
-  todayStr: string,
-  lastUpdatedAt?: string
-): 'disponible' | 'en_limpieza' | 'limpia' | 'sucio_checkout' | 'limpieza_programada' | 'ocupada' | 'salida_hoy' | 'limpieza_profunda' {
-  if (dbStatus === 'limpieza_profunda') return 'limpieza_profunda';
-
-  const updateDateStr = lastUpdatedAt ? getLocalDateStr(new Date(lastUpdatedAt)) : '';
-  const isCleanedToday = (updateDateStr === todayStr) && dbStatus === 'limpia';
-  const isEnLimpiezaToday = (dbStatus === 'en_limpieza');
-  const isUpdatedToday = (updateDateStr === todayStr);
-
-  // Sobrescribimiento Manual del Administrador hoy (fuerza el color seleccionado por Rolando al 100%):
-  if (isUpdatedToday) {
-    if (dbStatus === 'disponible') {
-      const hasActiveCheckedIn = activeReservations.some(r => {
-        if (r.status === 'cancelled' || r.status === 'cancelado') return false;
-        return matchesRoomNumber(r, roomNum) && r.checked_in && !r.checked_out;
-      });
-      if (!hasActiveCheckedIn) {
-        return 'disponible';
-      }
-    }
-    if (dbStatus === 'en_limpieza') return 'en_limpieza';
-    if (dbStatus === 'sucio_checkout') return 'sucio_checkout';
-  }
-
-  // 1. FLUJO 2: Evaluar si la habitación tiene SALIDA HOY (Check-out)
-  const salidaRes = activeReservations.find(r => {
-    if (r.status === 'cancelled' || r.status === 'cancelado') return false;
-    const cOut = (r.check_out || r.departure || '').split('T')[0].split(' ')[0];
-    return matchesRoomNumber(r, roomNum) && cOut === todayStr;
-  });
-
-  if (salidaRes) {
-    // Si el huésped AÚN NO HACE CHECK-OUT -> ROJO CLARO (salida_hoy)
-    if (!salidaRes.checked_out) {
-      if (isEnLimpiezaToday) return 'en_limpieza';
-      return 'salida_hoy'; // Rojo claro (salida hoy pendiente)
-    }
-
-    // Si ya registró checkout (checked_out === true):
-    // ¿Ya se realizó la limpieza post-checkout hoy?
-    if (isCleanedToday) {
-      // ¿Hay una nueva reserva que llega hoy y aún no hace check-in?
-      const incomingRes = activeReservations.find(r => {
-        if (r.status === 'cancelled' || r.status === 'cancelado') return false;
-        const cIn = (r.check_in || r.arrival || '').split('T')[0].split(' ')[0];
-        return matchesRoomNumber(r, roomNum) && cIn === todayStr && !r.checked_in;
-      });
-      if (incomingRes) {
-        return 'limpia'; // Azul (check-in pendiente)
-      } else {
-        const checkedInRes = activeReservations.find(r => {
-          if (r.status === 'cancelled' || r.status === 'cancelado') return false;
-          const cIn = (r.check_in || r.arrival || '').split('T')[0].split(' ')[0];
-          return matchesRoomNumber(r, roomNum) && cIn === todayStr && r.checked_in;
-        });
-        if (checkedInRes) {
-          if (isRoomStayoverServiceScheduled(roomNum, activeReservations, todayStr) && !isCleanedToday) {
-            return 'limpieza_programada'; // Amarillo
-          }
-          return 'ocupada'; // Gris (Ocupada)
-        }
-        return 'disponible'; // Verde (disponible libre)
-      }
-    }
-
-    // Check-out registrado pero sucia -> ROJO FUERTE
-    if (isEnLimpiezaToday) return 'en_limpieza';
-    return 'sucio_checkout'; // Rojo fuerte
-  }
-
-  // 2. FLUJO 1 & FLUJO 3/4: Buscar si hay una reserva activa en estancia o que entra hoy
-  const currentRes = activeReservations.find(r => {
-    if (r.status === 'cancelled' || r.status === 'cancelado') return false;
-    const cIn = (r.check_in || r.arrival || '').split('T')[0].split(' ')[0];
-    const cOut = (r.check_out || r.departure || '').split('T')[0].split(' ')[0];
-    return matchesRoomNumber(r, roomNum) && (r.checked_in || (cIn <= todayStr && cOut > todayStr)) && cOut >= todayStr;
-  });
-
-  if (currentRes) {
-    const cIn = (currentRes.check_in || currentRes.arrival || '').split('T')[0].split(' ')[0];
-    const isTodayArrival = (cIn === todayStr);
-
-    // CASO A: Entra HOY y el huésped AÚN NO HACE CHECK-IN -> AZUL (Check-in pendiente / Llegada hoy)
-    if (isTodayArrival && !currentRes.checked_in) {
-      if (isCleanedToday || dbStatus === 'limpia' || dbStatus === 'disponible' || dbStatus === 'limpieza_programada') {
-        return 'limpia'; // Azul
-      }
-      if (dbStatus === 'en_limpieza') {
-        return 'en_limpieza';
-      }
-      return 'sucio_checkout'; // Rojo fuerte si falta limpiar antes de llegada
-    }
-
-    // CASO B: EL HUÉSPED YA HIZO CHECK-IN O ESTÁ EN ESTANCIA EN CURSO (Gris u Amarillo)
-    // Evaluar si le corresponde Limpieza Programada hoy (Flujo 4):
-    if (isRoomStayoverServiceScheduled(roomNum, activeReservations, todayStr)) {
-      if (!isCleanedToday) {
-        return 'limpieza_programada'; // Amarillo
-      }
-    }
-
-    return 'ocupada'; // GRIS (No disponible / Ocupada)
-  }
-
-  // 3. Si fue marcada sucio_checkout previamente en DB
-  if (dbStatus === 'sucio_checkout' && !isCleanedToday) {
-    return 'sucio_checkout';
-  }
-  if (isEnLimpiezaToday) {
-    return 'en_limpieza';
-  }
-
-  // 4. Si la habitación está totalmente libre y sin reservas activas -> VERDE (Disponible)
-  return 'disponible';
-}
-
-function isRoomStayoverServiceScheduled(roomNum: string, activeReservations: any[], todayStr: string): boolean {
-  const currentRes = activeReservations.find(r => {
-    if (r.status === 'cancelled' || r.status === 'cancelado') return false;
-    const cIn = (r.check_in || r.arrival || '').split('T')[0].split(' ')[0];
-    const cOut = (r.check_out || r.departure || '').split('T')[0].split(' ')[0];
-    return matchesRoomNumber(r, roomNum) && r.checked_in && !r.checked_out && cIn <= todayStr && cOut > todayStr;
-  });
-
-  if (!currentRes) return false;
-
-  const cIn = (currentRes.check_in || currentRes.arrival || '').split('T')[0].split(' ')[0];
-  if (!cIn || cIn.length !== 10) return false;
-
-  const cInDate = new Date(cIn + 'T12:00:00');
-  const tDate = new Date(todayStr + 'T12:00:00');
-  const diffDays = Math.round((tDate.getTime() - cInDate.getTime()) / (1000 * 60 * 60 * 24));
-
-  const isTwoDayRoom = ['101','102','103','104','105','106','107','201','202','203','204','205','206','401','402','601','602','603','604','605','606','607'].includes(roomNum);
-  const isDailyRoom = ['301','302','303','304','305','306','500','501','502','503','504','505','506','507'].includes(roomNum);
-
-  if (isTwoDayRoom) {
-    // Servicio cada 2 días de estancia (llegada = día 1, servicio = día 3 -> diffDays = 2, luego día 5 -> diffDays = 4, etc.)
-    return diffDays >= 2 && diffDays % 2 === 0;
-  } else if (isDailyRoom) {
-    return diffDays >= 1;
-  }
-
-  return false;
-}
-
-function getRoomCategoryLabel(roomNum: string): string {
-  return ROOM_ROWS.find(row => row.rooms.includes(roomNum))?.label || `Habitación ${roomNum}`;
-}
-
-function isBlockReservation(r: any): boolean {
-  if (!r) return false;
-  return r.status === 'black' || 
-         (r.channel && String(r.channel).toLowerCase() === 'bloqueo') || 
-         (r.guest_name && String(r.guest_name).toLowerCase().startsWith('bloqueo'));
+/** Acceso a una sección desde el panel */
+function ToolCard({ href, icon: Icon, title, detail }: { href: string; icon: LucideIcon; title: string; detail: ReactNode }) {
+  return (
+    <Link href={href} className="bg-white border border-zinc-200/80 p-3.5 rounded-2xl shadow-sm flex flex-col gap-3 hover:border-zinc-300 active:scale-[0.98] transition-transform">
+      <span className="w-9 h-9 rounded-xl bg-indigo-50 text-brand flex items-center justify-center"><Icon size={18} strokeWidth={2.2} /></span>
+      <span>
+        <span className="block text-[14px] font-bold text-zinc-900 leading-tight">{title}</span>
+        <span className="block text-[11px] font-medium text-zinc-500 mt-0.5">{detail}</span>
+      </span>
+    </Link>
+  );
 }
 
 export default function AdminDashboard() {
   const router = useRouter();
   const [reservas, setReservas] = useState<any[]>([]);
-  const [conversations, setConversations] = useState<any[]>([]);
   const [roomStatuses, setRoomStatuses] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   // Artículos del almacén en el mínimo o por debajo (aviso de "Stock bajo")
@@ -354,16 +67,17 @@ export default function AdminDashboard() {
   const [hoy, setHoy] = useState('');
   const [todayStr, setTodayStr] = useState('');
 
-  const [showRoomStatusModal, setShowRoomStatusModal] = useState(false);
-  const [selectedRoomForStatus, setSelectedRoomForStatus] = useState<any | null>(null);
+  const [selectedRoomNum, setSelectedRoomNum] = useState<string | null>(null);
   const [statusUpdating, setStatusUpdating] = useState(false);
-  const [kpiModalType, setKpiModalType] = useState<'encasa' | 'llegan' | 'salen' | 'disponibles' | 'programada' | 'checkout' | 'terminada' | null>(null);
+  const [kpiModalType, setKpiModalType] = useState<KpiType | null>(null);
   const [toastMsg, setToastMsg] = useState('');
 
   const fetchAll = async (silent = false, bypassCache = false) => {
     window.dispatchEvent(new Event('refresh-start'));
-    if (!silent) setIsLoading(true);
-    setTokenError(false);
+    if (!silent) {
+      setIsLoading(true);
+      setTokenError(false);
+    }
     try {
       const [resRes, roomsRes, tasksRes, chkRes, seasonRes, discountsRes, pricesRes, stockRes] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}&t=` + Date.now()).catch(() => null),
@@ -378,22 +92,22 @@ export default function AdminDashboard() {
       ]);
 
       if (Array.isArray(stockRes?.data)) {
-        setLowStock(stockRes.data
+        setLowStock(keepIfEqual(stockRes.data
           .filter((i: { stock: unknown; min_stock: unknown }) => Number(i.stock) <= Number(i.min_stock))
           .map((i: { item_name: unknown; stock: unknown }) => ({ item_name: String(i.item_name), stock: Number(i.stock) || 0 }))
-          .sort((a: { stock: number }, b: { stock: number }) => a.stock - b.stock));
+          .sort((a: { stock: number }, b: { stock: number }) => a.stock - b.stock)));
       }
 
       if (seasonRes?.data?.value) {
-        setSeasonRanges(typeof seasonRes.data.value === 'string' ? JSON.parse(seasonRes.data.value) : seasonRes.data.value);
+        setSeasonRanges(keepIfEqual(typeof seasonRes.data.value === 'string' ? JSON.parse(seasonRes.data.value) : seasonRes.data.value));
       }
       if (discountsRes?.data?.value) {
-        setTempDiscounts(typeof discountsRes.data.value === 'string' ? JSON.parse(discountsRes.data.value) : discountsRes.data.value);
+        setTempDiscounts(keepIfEqual(typeof discountsRes.data.value === 'string' ? JSON.parse(discountsRes.data.value) : discountsRes.data.value));
       }
       if (pricesRes) {
         try {
           const jsonPrices = await pricesRes.json();
-          setBeds24Prices(jsonPrices);
+          setBeds24Prices(keepIfEqual(jsonPrices));
         } catch (e) {
           console.warn("Error parsing beds24-prices:", e);
         }
@@ -418,7 +132,8 @@ export default function AdminDashboard() {
           const sorted = resJson.data.sort((a: any, b: any) =>
             new Date(a.check_in).getTime() - new Date(b.check_in).getTime()
           );
-          setReservas(
+          setTokenError(false);
+          setReservas(keepIfEqual(
             sorted.map((res: any) => {
               const resIdStr = String(res.id).toLowerCase().trim();
               return {
@@ -429,15 +144,13 @@ export default function AdminDashboard() {
                 dni_image: checkinMap[resIdStr]?.document_url
               };
             })
-          );
+          ));
         }
       }
 
-
-
       if (roomsRes) {
         const roomsJson = await roomsRes.json();
-        if (roomsJson.success) setRoomStatuses(roomsJson.data || []);
+        if (roomsJson.success) setRoomStatuses(keepIfEqual(roomsJson.data || []));
       }
 
       if (tasksRes) {
@@ -453,11 +166,9 @@ export default function AdminDashboard() {
               desc.includes('limpieza programada');
             return !isClean;
           });
-          setTasks(maintenanceTasks);
+          setTasks(keepIfEqual(maintenanceTasks));
         }
       }
-
-
     } catch (e) {
       console.error(e);
     } finally {
@@ -466,57 +177,22 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleUpdateRoomStatus = async (newStatus: string) => {
-    if (!selectedRoomForStatus) return;
+  const handleUpdateRoomStatus = async (status: string) => {
+    if (!selectedRoom) return;
+    const { room, dbStatus: previous } = selectedRoom;
     setStatusUpdating(true);
-
     try {
-      const res = await fetch('/api/room-status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          room_number: selectedRoomForStatus.room_number,
-          status: newStatus,
-          updated_by: 'Administrador'
-        }),
+      await saveRoomStatus({
+        room, status, previous, by: 'Administrador', module: 'recepcion',
+        employee: { employee_num: 'ADMIN', full_name: 'Administrador', department: 'recepcion' },
+        detail: `Habitación ${room} - Cambió el estado a '${status}' desde el Dashboard de Administración.`
       });
-      const json = await res.json();
-      if (json.success) {
-        // Registrar log de auditoría
-        const prevDbStatus = selectedRoomForStatus.status || '';
-        let logDetails = `Habitación ${selectedRoomForStatus.room_number} - Cambió el estado a '${newStatus}' desde el Dashboard de Administración.`;
-        if (newStatus === 'limpieza_profunda') {
-          logDetails = `Forzó limpieza forzada en Habitación ${selectedRoomForStatus.room_number} · Reportado por Administrador`;
-        } else if (newStatus === 'disponible' && prevDbStatus === 'limpieza_profunda') {
-          logDetails = `Finalizó limpieza forzada en Habitación ${selectedRoomForStatus.room_number} · Reportado por Administrador`;
-        }
-
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: 'ADMIN',
-            employee_name: 'Administrador',
-            department: 'recepcion',
-            module: 'recepcion',
-            action: 'change_room_status',
-            room: selectedRoomForStatus.room_number,
-            details: logDetails
-          })
-        });
-
-        // Actualizar estados locales de inmediato
-        const roomsRes = await fetch('/api/room-status?t=' + Date.now());
-        const roomsJson = await roomsRes.json();
-        if (roomsJson.success) setRoomStatuses(roomsJson.data || []);
-
-        setShowRoomStatusModal(false);
-      } else {
-        alert('Error al actualizar el estado: ' + json.error);
-      }
+      const roomsJson = await fetch('/api/room-status?t=' + Date.now()).then(res => res.json());
+      if (roomsJson.success) setRoomStatuses(keepIfEqual(roomsJson.data || []));
+      setSelectedRoomNum(null);
     } catch (err) {
       console.error(err);
-      alert('Error de conexión');
+      alert('No se pudo cambiar el estado de la habitación: ' + (err as Error).message);
     } finally {
       setStatusUpdating(false);
     }
@@ -527,159 +203,10 @@ export default function AdminDashboard() {
       alert("No hay datos de reservaciones cargados para generar el reporte.");
       return;
     }
-
-    const dateStr = format(new Date(), "EEEE, d 'de' MMMM", { locale: es });
-
-    const sortByRoomNumber = (a: any, b: any) => {
-      const roomA = getUnitDisplay(a.room_name || a.room || '');
-      const roomB = getUnitDisplay(b.room_name || b.room || '');
-      return roomA.localeCompare(roomB, undefined, { numeric: true, sensitivity: 'base' });
-    };
-
-    const llegan = reservas.filter(r => r.check_in === todayStr && r.status !== 'cancelled' && !isBlockReservation(r)).sort(sortByRoomNumber);
-    const salen = reservas.filter(r => r.check_out === todayStr && r.status !== 'cancelled' && !isBlockReservation(r)).sort(sortByRoomNumber);
-    const enCasa = reservas.filter(r => r.check_out > todayStr && r.checked_in && r.status !== 'cancelled' && !isBlockReservation(r)).sort(sortByRoomNumber);
-
-    let text = `📋 *RESUMEN DIARIO DE OPERACIONES*\n🏨 *Condominios Jaroje*\n📅 *${dateStr.toUpperCase()}*\n\n`;
-
-    // --- LLEGAN HOY ---
-    text += `🚪 *LLEGAN HOY (${llegan.length})*\n`;
-    if (llegan.length === 0) {
-      text += `   _Sin llegadas programadas_\n`;
-    } else {
-      llegan.forEach((r, idx) => {
-        const room = getUnitDisplay(r.room_name || r.room || '');
-        const paxTotal = (r.num_adult || 1) + (r.num_child || 0);
-        
-        const isOTA = CHANNEL_COLLECT_OTAS.some(c => (r.channel || '').toLowerCase().includes(c));
-        const rawBalance = Math.max(0, Number(r.price_estimate || r.price || 0) - Number(r.deposit || 0));
-        const balanceVal = isOTA ? 0 : rawBalance;
-        const balanceStr = isOTA ? `(Pagado ✓)` : (balanceVal > 0 ? `(Adeuda: $${balanceVal.toLocaleString('es-MX')})` : `(Pagado ✓)`);
-        
-        text += `   ${idx + 1}. *Hab ${room}* - ${r.guest_name || 'Sin nombre'} (${paxTotal} pax) - Canal: ${r.channel || 'Directo'} ${balanceStr}\n`;
-      });
-    }
-    text += `\n`;
-
-    // --- SALEN HOY ---
-    text += `🚪 *SALEN HOY (${salen.length})*\n`;
-    if (salen.length === 0) {
-      text += `   _Sin salidas programadas_\n`;
-    } else {
-      salen.forEach((r, idx) => {
-        const room = getUnitDisplay(r.room_name || r.room || '');
-        const status = r.checked_out ? 'Salida completada ✓' : 'Pendiente ⏳';
-        text += `   ${idx + 1}. *Hab ${room}* - ${r.guest_name || 'Sin nombre'} - Estado: ${status}\n`;
-      });
-    }
-    text += `\n`;
-
-    // --- EN CASA ---
-    text += `🏠 *EN CASA (${enCasa.length})*\n`;
-    if (enCasa.length === 0) {
-      text += `   _Sin huéspedes hospedados_\n`;
-    } else {
-      enCasa.forEach((r, idx) => {
-        const room = getUnitDisplay(r.room_name || r.room || '');
-        let checkoutText = r.check_out;
-        try {
-          checkoutText = format(new Date(r.check_out + 'T12:00:00'), 'dd MMM', { locale: es });
-        } catch (e) { }
-        text += `   ${idx + 1}. *Hab ${room}* - ${r.guest_name || 'Sin nombre'} - Sale: ${checkoutText}\n`;
-      });
-    }
-    text += `\n`;
-
-    // --- TARIFAS ESTACIONALES DINÁMICAS ---
-    const todayISO = getLocalDateStr(new Date());
-    const currentSeason = getSeason(todayISO, seasonRanges);
-    const seasonLabels: Record<string, string> = {
-      baja: 'BAJA',
-      media: 'MEDIA',
-      media_alta: 'MEDIA-ALTA',
-      alta: 'ALTA'
-    };
-
-    let doublePrice = 2000;
-    let cond1Price = 3000;
-    let cond2Price = 4000;
-    let cond3Price = 6000;
-    let casaPrice = 8000;
-
-    const seasonFallbacks: Record<string, { double: number; cond1: number; cond2: number; cond3: number; casa: number }> = {
-      baja: { double: 1600, cond1: 2400, cond2: 3200, cond3: 4800, casa: 6400 },
-      media: { double: 1900, cond1: 2850, cond2: 3800, cond3: 5700, casa: 7600 },
-      media_alta: { double: 2000, cond1: 3000, cond2: 4000, cond3: 6000, casa: 8000 },
-      alta: { double: 2200, cond1: 3300, cond2: 4400, cond3: 6600, casa: 8800 }
-    };
-
-    const fallbacks = seasonFallbacks[currentSeason] || seasonFallbacks.media_alta;
-    doublePrice = fallbacks.double;
-    cond1Price = fallbacks.cond1;
-    cond2Price = fallbacks.cond2;
-    cond3Price = fallbacks.cond3;
-    casaPrice = fallbacks.casa;
-
-    if (beds24Prices && beds24Prices.success && Array.isArray(beds24Prices.rooms)) {
-      const getPriceForToday = (roomId: string) => {
-        const roomObj = beds24Prices.rooms.find((r: any) => r.id === roomId);
-        if (roomObj && Array.isArray(roomObj.seasonBlocks)) {
-          const matchedBlock = roomObj.seasonBlocks.find((b: any) => todayISO >= b.from && todayISO <= b.to);
-          if (matchedBlock) return matchedBlock.priceDirecto;
-          
-          const seasonBlock = roomObj.seasonBlocks.find((b: any) => b.season === currentSeason);
-          if (seasonBlock) return seasonBlock.priceDirecto;
-        }
-        return null;
-      };
-
-      doublePrice = getPriceForToday('679077') || doublePrice;
-      cond1Price = getPriceForToday('679087') || cond1Price;
-      cond2Price = getPriceForToday('679091') || cond2Price;
-      cond3Price = getPriceForToday('679092') || cond3Price;
-      casaPrice = getPriceForToday('679093') || casaPrice;
-    }
-
-    const getActiveDiscountForToday = (roomId: string) => {
-      if (!Array.isArray(tempDiscounts)) return null;
-      return tempDiscounts.find(d => 
-        Array.isArray(d.rooms) && 
-        d.rooms.includes(roomId) && 
-        todayISO >= d.from && 
-        todayISO <= d.to
-      );
-    };
-
-    const formatPriceLine = (name: string, roomId: string, activePrice: number, basePrice: number) => {
-      const activeDisc = getActiveDiscountForToday(roomId);
-      if (activeDisc) {
-        const isIncrease = activeDisc.priceHuesped > basePrice;
-        const typeLabel = isIncrease ? 'Aumento' : 'Con Descuento';
-        return `• ${name}: *$${activeDisc.priceHuesped}* (${typeLabel} - Reg: $${basePrice})`;
-      }
-      if (activePrice < basePrice) {
-        return `• ${name}: *$${activePrice}* (Con Descuento - Reg: $${basePrice})`;
-      }
-      if (activePrice > basePrice) {
-        return `• ${name}: *$${activePrice}* (Aumento - Reg: $${basePrice})`;
-      }
-      return `• ${name}: $${activePrice}`;
-    };
-
-    const label = seasonLabels[currentSeason] || 'MEDIA-ALTA';
-    text += `💰 *TARIFA TEMP ${label}*\n`;
-    text += formatPriceLine('Habitación doble', '679077', doublePrice, fallbacks.double) + '\n';
-    text += formatPriceLine('Condominio 1 dormitorio', '679087', cond1Price, fallbacks.cond1) + '\n';
-    text += formatPriceLine('Condominio 2 dormitorios', '679091', cond2Price, fallbacks.cond2) + '\n';
-    text += formatPriceLine('Condominio 3 dormitorios', '679092', cond3Price, fallbacks.cond3) + '\n';
-    text += formatPriceLine('Casa vacacional', '679093', casaPrice, fallbacks.casa) + '\n\n';
-
-    text += `_Generado automáticamente desde Jaroje OS para contingencia offline_`;
-
-    await copyToClipboard(text);
-    setToastMsg('📋 ¡Reporte copiado! Abriendo WhatsApp...');
+    await copyToClipboard(buildDailyReport({ reservas, todayStr, seasonRanges, tempDiscounts, beds24Prices }));
+    setToastMsg('Reporte copiado. Abriendo WhatsApp…');
     setTimeout(() => setToastMsg(''), 4000);
-    openWhatsAppUrl({ text });
+    openWhatsAppUrl(RECEPTION_WA_GROUP_URL);
   };
 
   const fetchAllRef = useRef(fetchAll);
@@ -692,7 +219,7 @@ export default function AdminDashboard() {
     fetchAll(false);
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        fetchAll(false);
+        fetchAll(true);
       }
     }, 45000);
 
@@ -706,131 +233,24 @@ export default function AdminDashboard() {
       window.removeEventListener('refresh-data', handleRefresh);
     };
   }, []);
-  const llegadasHoy = useMemo(() => {
-    return reservas
-      .filter(r => isPendingArrival(r, todayStr))
-      .sort((a, b) => {
-        const roomA = getUnitDisplay(a.room_name || a.room || '');
-        const roomB = getUnitDisplay(b.room_name || b.room || '');
-        const numA = parseInt(roomA.replace(/\D/g, ''), 10) || 9999;
-        const numB = parseInt(roomB.replace(/\D/g, ''), 10) || 9999;
-        return numA - numB;
-      });
-  }, [reservas, todayStr]);
 
-  const todasLlegadasHoy = useMemo(() => {
-    return reservas
-      .filter(r => r.status !== 'cancelled' && r.check_in === todayStr && !isBlockReservation(r))
-      .sort((a, b) => {
-        const roomA = getUnitDisplay(a.room_name || a.room || '');
-        const roomB = getUnitDisplay(b.room_name || b.room || '');
-        const numA = parseInt(roomA.replace(/\D/g, ''), 10) || 9999;
-        const numB = parseInt(roomB.replace(/\D/g, ''), 10) || 9999;
-        return numA - numB;
-      });
-  }, [reservas, todayStr]);
-
-  const salidasHoy = useMemo(() => {
-    const limitStr = hotelToday(-5);
-    return reservas
-      .filter(r => r.check_out <= todayStr && r.check_out >= limitStr && r.checked_in && !r.checked_out && r.status !== 'cancelled' && !isBlockReservation(r))
-      .sort((a, b) => {
-        const roomA = getUnitDisplay(a.room_name || a.room || '');
-        const roomB = getUnitDisplay(b.room_name || b.room || '');
-        const numA = parseInt(roomA.replace(/\D/g, ''), 10) || 9999;
-        const numB = parseInt(roomB.replace(/\D/g, ''), 10) || 9999;
-        return numA - numB;
-      });
-  }, [reservas, todayStr]);
-
-  const todasSalidasHoy = useMemo(() => {
-    return reservas
-      .filter(r => r.status !== 'cancelled' && r.check_out === todayStr && !isBlockReservation(r))
-      .sort((a, b) => {
-        const roomA = getUnitDisplay(a.room_name || a.room || '');
-        const roomB = getUnitDisplay(b.room_name || b.room || '');
-        const numA = parseInt(roomA.replace(/\D/g, ''), 10) || 9999;
-        const numB = parseInt(roomB.replace(/\D/g, ''), 10) || 9999;
-        return numA - numB;
-      });
-  }, [reservas, todayStr]);
-
-  // WhatsApp — semáforo de urgencia
-  const findAllReservationsForContact = (phone: string, name: string) => {
-    const clean = (p: string) => p.replace(/\D/g, '');
-    const pClean = clean(phone || '');
-    
-    const today = new Date().toLocaleDateString('sv-SE');
-    const activeFuture = reservas.filter(r => r.check_out >= today && r.status !== 'cancelled');
-    
-    const matched = activeFuture.filter(r => {
-      const rPhone = clean(r.phone || r.mobile || r.guest_phone || '');
-      if (pClean.length < 7 || rPhone.length < 7) return false;
-      // Comparación flexible de los últimos dígitos según el tamaño del número más corto (máximo 10 dígitos)
-      const minLen = Math.min(pClean.length, rPhone.length, 10);
-      const lastP = pClean.slice(-minLen);
-      const lastR = rPhone.slice(-minLen);
-      return lastP === lastR;
-    });
-
-    return matched;
-  };
-
-  const now = Date.now();
-  const chatsConUrgencia = conversations
-    .filter(c => !c.resolved)
-    .map(c => {
-      const lastMsg = c.messages?.[c.messages.length - 1];
-      const lastTime = lastMsg?.timestamp ? new Date(lastMsg.timestamp).getTime() : new Date(c.timestamp).getTime();
-      const minutesSince = (now - lastTime) / 60000;
-      const lastText = lastMsg?.role_guest || lastMsg?.role_bot || '(sin texto)';
-      return { ...c, minutesSince, lastText, lastTime };
-    })
-    .sort((a, b) => a.minutesSince - b.minutesSince); // más recientes primero
-
-  const getUrgencyColor = (mins: number) => {
-    if (mins > 120) return { dot: 'bg-red-500', bg: 'bg-red-50 border-red-100', text: 'text-red-700', label: 'Sin respuesta' };
-    if (mins > 30) return { dot: 'bg-amber-400', bg: 'bg-amber-50 border-amber-100', text: 'text-amber-700', label: 'Pendiente' };
-    return { dot: 'bg-emerald-500', bg: 'bg-emerald-50 border-emerald-100', text: 'text-emerald-700', label: 'Activo' };
-  };
-
-  const totalRevenue = reservas.reduce((s, r) => s + (r.price_estimate || 0), 0);
-  const activeNow = reservas.filter(r => 
-    r.status !== 'cancelled' && 
-    r.status !== 'cancelado' && 
-    r.check_out > todayStr && 
-    r.checked_in &&
-    !isBlockReservation(r)
-  ).length;
+  const { arrivals, departures, inHouse, pendingArrivals, pendingDepartures } = useMemo(
+    () => getDayMovements(reservas, todayStr), [reservas, todayStr]);
+  const rooms = useRoomsToday(reservas, roomStatuses, todayStr);
+  const selectedRoom = rooms.find(r => r.room === selectedRoomNum);
 
   // Unidades de Beds24 (las locales 500-507 y 601-607 no cuentan para disponibles ni ocupación)
-  const sellableRooms = ROOMS.filter(r => {
-    const num = parseInt(r, 10);
-    return !((num >= 500 && num <= 507) || (num >= 601 && num <= 607));
-  });
-  const occupiedTonight = sellableRooms.filter(r => reservas.some(res => {
-    if (res.status === 'cancelled' || res.status === 'cancelado') return false;
-    const cIn = (res.check_in || res.arrival || '').split('T')[0].split(' ')[0];
-    const cOut = (res.check_out || res.departure || '').split('T')[0].split(' ')[0];
-    return matchesRoomNumber(res, r) && cIn <= todayStr && cOut > todayStr;
-  })).length;
-  const availableTonight = sellableRooms.length - occupiedTonight;
-  const occupancyPct = sellableRooms.length > 0 ? Math.round((occupiedTonight / sellableRooms.length) * 100) : 0;
+  const sellableRooms = rooms.filter(r => r.sellable);
+  const occupiedTonight = sellableRooms.filter(r => r.takenTonight).length;
+  const occupancyPct = Math.round((occupiedTonight / Math.max(1, sellableRooms.length)) * 100);
 
-  // Estado operativo de cada habitación (uno por habitación, para los contadores y el aviso de limpieza)
-  const operStatusOf = (roomNum: string) => {
-    const dbStatus = getRoomDbStatus(roomNum, roomStatuses);
-    const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(roomNum));
-    return getRoomOperationalStatus(roomNum, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-  };
-  const roomOper = ROOMS.map(operStatusOf);
-  const CLEANING_TODAY = ['sucio_checkout', 'salida_hoy', 'en_limpieza', 'limpieza_programada', 'limpieza_profunda', 'limpia'];
-  const cleaningTotal = roomOper.filter(st => CLEANING_TODAY.includes(st)).length;
-  const cleaningReady = roomOper.filter(st => st === 'limpia').length;
+  const cleaningTotal = rooms.filter(r => !['disponible', 'ocupada'].includes(r.operStatus)).length;
+  const cleaningReady = rooms.filter(ROOM_KPIS.terminada).length;
   const activeIncidents = tasks.filter(t => t.status === 'pendiente' || t.status === 'nuevo' || t.status === 'en_proceso');
+  const solvedToday = tasks.filter(t => t.status === 'resuelta' && t.resolved_at && getLocalDateStr(new Date(t.resolved_at)) === todayStr).length;
 
   return (
-    <div className="space-y-6 pb-28 bg-[#fafafa] min-h-screen">
+    <div className="space-y-6 pb-28 bg-app min-h-screen">
 
       {/* ── CABECERA ── */}
       <SectionHeader
@@ -850,7 +270,7 @@ export default function AdminDashboard() {
             <div className="flex-1">
               {tokenError === 'REFRESH_TOKEN_EXPIRED' ? (
                 <>
-                  <p className="text-[13px] font-bold text-rose-800">🔴 Refresh token de Beds24 caducado</p>
+                  <p className="text-[13px] font-bold text-rose-800">Refresh token de Beds24 caducado</p>
                   <p className="text-[11px] text-rose-700 mt-1">
                     El token de renovación automática ha expirado. Necesitas generar uno nuevo en Beds24:
                   </p>
@@ -862,7 +282,7 @@ export default function AdminDashboard() {
                 </>
               ) : (
                 <>
-                  <p className="text-[13px] font-bold text-amber-800">⚠️ Token Beds24 caducado</p>
+                  <p className="text-[13px] font-bold text-amber-800">Token Beds24 caducado</p>
                   <p className="text-[11px] text-amber-700 mt-0.5">Intentando renovar automáticamente...</p>
                 </>
               )}
@@ -941,7 +361,7 @@ export default function AdminDashboard() {
                 }}
                 className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-[12px] font-extrabold rounded-xl cursor-pointer disabled:cursor-not-allowed transition-colors"
               >
-                {savingToken ? 'Guardando...' : '💾 Guardar nuevo token y reconectar'}
+                {savingToken ? 'Guardando...' : 'Guardar nuevo token y reconectar'}
               </button>
             </div>
           )}
@@ -950,9 +370,9 @@ export default function AdminDashboard() {
 
       {/* ── CIFRAS DEL DÍA ── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-        <StatTile label="Llegan hoy" value={todasLlegadasHoy.length} tone="blue" icon={<BedDouble size={14} />} onClick={() => setKpiModalType('llegan')} />
-        <StatTile label="Salen hoy" value={todasSalidasHoy.length} tone="amber" icon={<Clock size={14} />} onClick={() => setKpiModalType('salen')} />
-        <StatTile label="En casa" value={activeNow} tone="teal" icon={<Home size={14} />} onClick={() => setKpiModalType('encasa')} />
+        <StatTile label="Llegan hoy" value={arrivals.length} tone="blue" icon={<BedDouble size={14} />} onClick={() => setKpiModalType('llegan')} />
+        <StatTile label="Salen hoy" value={departures.length} tone="amber" icon={<Clock size={14} />} onClick={() => setKpiModalType('salen')} />
+        <StatTile label="En casa" value={inHouse.length} tone="teal" icon={<Home size={14} />} onClick={() => setKpiModalType('encasa')} />
         <StatTile label="Ocupación" value={`${occupancyPct}%`} tone="violet" icon={<PieChart size={14} />} hint={`${occupiedTonight} de ${sellableRooms.length} esta noche`} onClick={() => setKpiModalType('disponibles')} />
       </div>
 
@@ -987,17 +407,17 @@ export default function AdminDashboard() {
       <Card padded={false} className="overflow-hidden">
         <div className="flex items-center justify-between px-4 pt-4 pb-2">
           <h3 className="text-[15px] font-bold text-zinc-900">Llegan hoy</h3>
-          <Pill tone="blue">{llegadasHoy.length} pendiente{llegadasHoy.length !== 1 ? 's' : ''}</Pill>
+          <Pill tone="blue">{pendingArrivals.length} pendiente{pendingArrivals.length !== 1 ? 's' : ''}</Pill>
         </div>
         {isLoading ? (
           <div className="p-8 flex justify-center">
             <div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin" />
           </div>
-        ) : llegadasHoy.length === 0 ? (
+        ) : pendingArrivals.length === 0 ? (
           <div className="px-4 pb-6 pt-2 text-center text-zinc-400 text-[13px] font-medium">No hay check-ins pendientes.</div>
         ) : (
           <div className="divide-y divide-zinc-100 px-4 pb-1">
-            {llegadasHoy.map(r => {
+            {pendingArrivals.map(r => {
               const paxTotal = (r.num_adult || 1) + (r.num_child || 0);
               const unit = getUnitDisplay(r.room || r.room_name || '');
               const isOTA = CHANNEL_COLLECT_OTAS.some(c => (r.channel || '').toLowerCase().includes(c));
@@ -1037,17 +457,17 @@ export default function AdminDashboard() {
       <Card padded={false} className="overflow-hidden">
         <div className="flex items-center justify-between px-4 pt-4 pb-2">
           <h3 className="text-[15px] font-bold text-zinc-900">Salen hoy</h3>
-          <Pill tone="amber">{salidasHoy.length} pendiente{salidasHoy.length !== 1 ? 's' : ''}</Pill>
+          <Pill tone="amber">{pendingDepartures.length} pendiente{pendingDepartures.length !== 1 ? 's' : ''}</Pill>
         </div>
         {isLoading ? (
           <div className="p-8 flex justify-center">
             <div className="w-5 h-5 border-2 border-zinc-200 border-t-zinc-600 rounded-full animate-spin" />
           </div>
-        ) : salidasHoy.length === 0 ? (
+        ) : pendingDepartures.length === 0 ? (
           <div className="px-4 pb-6 pt-2 text-center text-zinc-400 text-[13px] font-medium">No hay salidas pendientes para hoy.</div>
         ) : (
           <div className="divide-y divide-zinc-100 px-4 pb-1">
-            {salidasHoy.map(r => {
+            {pendingDepartures.map(r => {
               const unit = getUnitDisplay(r.room || r.room_name || '');
               const lateDays = r.check_out < todayStr;
               return (
@@ -1087,19 +507,19 @@ export default function AdminDashboard() {
           <Link href="/nueva"
             className="bg-zinc-900 hover:bg-black text-white rounded-2xl p-4 flex flex-col items-center gap-2 text-center active:scale-[0.97] transition-all shadow-sm">
             <Plus size={20} strokeWidth={2.5} />
-            <span className="text-[12px] font-bold leading-tight">Nueva Reserva</span>
+            <span className="text-[12px] font-bold leading-tight">Nueva reserva</span>
           </Link>
           <button
             onClick={handleCopyDailyReport}
             className="bg-white border border-zinc-200 rounded-2xl p-4 flex flex-col items-center gap-2 text-center hover:bg-zinc-50 hover:border-emerald-200 active:scale-[0.97] transition-all shadow-sm group cursor-pointer outline-none"
           >
             <MessageCircle size={20} className="text-emerald-600 group-hover:scale-110 transition-transform" strokeWidth={2.5} />
-            <span className="text-[12px] font-bold text-zinc-800 leading-tight">Resumen Diario</span>
+            <span className="text-[12px] font-bold text-zinc-800 leading-tight">Resumen diario</span>
           </button>
           <Link href="/mantenimiento?action=new_task"
             className="bg-white border border-zinc-200 rounded-2xl p-4 flex flex-col items-center gap-2 text-center hover:bg-rose-50/50 active:scale-[0.97] transition-all shadow-sm group">
             <Wrench size={20} className="text-rose-500 group-hover:scale-110 transition-transform" strokeWidth={2.5} />
-            <span className="text-[12px] font-bold text-zinc-800 leading-tight">Reportar MTTO</span>
+            <span className="text-[12px] font-bold text-zinc-800 leading-tight">Reportar incidencia</span>
           </Link>
         </div>
       </div>
@@ -1107,58 +527,15 @@ export default function AdminDashboard() {
       {/* ── 5. HERRAMIENTAS ───────────────────────────────────────────── */}
       <div>
         <h3 className="text-[15px] font-bold text-zinc-900 mb-2.5">Herramientas</h3>
-        <div className="grid grid-cols-2 gap-3">
-          {/* FINANZAS */}
-          <Link href="/finanzas" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-sm flex flex-col gap-3 hover:border-zinc-300 active:scale-[0.98] transition-all">
-            <Wallet size={20} className="text-zinc-700" />
-            <div>
-              <p className="text-[14px] font-bold text-zinc-900 tracking-tight">FINANZAS</p>
-              <p className="text-[11px] font-medium text-zinc-400 mt-0.5">Saldos · Contabilidad</p>
-            </div>
-          </Link>
-          {/* MANTENIMIENTO */}
-          <Link href="/mantenimiento" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-sm flex flex-col gap-3 hover:border-zinc-300 active:scale-[0.98] transition-all group">
-            <div className="flex justify-between items-start w-full">
-              <Wrench size={20} className="text-rose-500 group-hover:scale-110 transition-transform" />
-              <span className="text-[10px] font-bold text-blue-650 bg-blue-50 px-2 py-0.5 rounded-full">Ver Incidencias →</span>
-            </div>
-            <div>
-              <p className="text-[14px] font-bold text-zinc-900 tracking-tight">MANTENIMIENTO</p>
-              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                <p className="text-[11px] font-bold text-rose-600">
-                  {tasks.filter(t => t.status === 'pendiente' || t.status === 'nuevo' || t.status === 'en_proceso').length} activos
-                </p>
-                <span className="text-zinc-300 text-[10px]">•</span>
-                <p className="text-[11px] font-bold text-emerald-600">
-                  {tasks.filter(t => t.status === 'resuelta' && t.resolved_at && getLocalDateStr(new Date(t.resolved_at)) === todayStr).length} hoy
-                </p>
-              </div>
-            </div>
-          </Link>
-          {/* INVENTARIO */}
-          <Link href="/inventario" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-sm flex flex-col gap-3 hover:border-zinc-300 active:scale-[0.98] transition-all">
-            <Package size={20} className="text-zinc-700" />
-            <div>
-              <p className="text-[14px] font-bold text-zinc-900 tracking-tight">INVENTARIO</p>
-              <p className="text-[11px] font-medium text-amber-500 mt-0.5">Stock de Consumibles</p>
-            </div>
-          </Link>
-          {/* ASISTENCIA */}
-          <Link href="/asistencia" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-sm flex flex-col gap-3 hover:border-zinc-300 active:scale-[0.98] transition-all">
-            <Clock size={20} className="text-zinc-700" />
-            <div>
-              <p className="text-[14px] font-bold text-zinc-900 tracking-tight">ASISTENCIA</p>
-              <p className="text-[11px] font-medium text-zinc-400 mt-0.5">Entradas · Horas</p>
-            </div>
-          </Link>
-          {/* ANALYTICS */}
-          <Link href="/analytics" className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-sm flex flex-col gap-3 hover:border-zinc-300 active:scale-[0.98] transition-all">
-            <BarChart3 size={20} className="text-zinc-700" />
-            <div>
-              <p className="text-[14px] font-bold text-zinc-900 tracking-tight">ANALYTICS</p>
-              <p className="text-[11px] font-medium text-zinc-400 mt-0.5">Revenue · Métricas</p>
-            </div>
-          </Link>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <ToolCard href="/finanzas" icon={Wallet} title="Finanzas" detail="Saldos y contabilidad" />
+          <ToolCard href="/mantenimiento" icon={Wrench} title="Mantenimiento" detail={<><b className="text-rose-600">{activeIncidents.length} activas</b> · {solvedToday} hechas hoy</>} />
+          <ToolCard href="/inventario" icon={Package} title="Inventario" detail="Almacén y existencias" />
+          <ToolCard href="/asistencia" icon={Clock} title="Asistencia" detail="Entradas y horas" />
+          <ToolCard href="/analytics" icon={BarChart3} title="Analytics" detail="Ingresos y ocupación" />
+          <ToolCard href="/precios" icon={Tag} title="Tarifas" detail="Precios y descuentos" />
+          <ToolCard href="/equipo" icon={Users} title="Equipo" detail="Nóminas" />
+          <ToolCard href="/historial" icon={History} title="Historial" detail="Qué hizo cada empleado" />
         </div>
       </div>
 
@@ -1172,738 +549,40 @@ export default function AdminDashboard() {
           <Link href="/recepcion" className="text-[11px] font-bold text-blue-600 hover:underline">Ir a Recepción →</Link>
         </div>
 
-        <div className="bg-white border border-zinc-200/70 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-4 space-y-4">
-          {/* Conteo por estados (4 columnas igual que recepción) */}
-          <div className="grid grid-cols-4 gap-1.5">
-            {/* DISPONIBLES: habitaciones con checkout hoy pero SIN reserva por llegar → número fijo del día */}
-            <div 
-              onClick={() => setKpiModalType('disponibles')}
-              className="bg-emerald-50/50 border-2 border-emerald-500 rounded-xl p-2 text-center shadow-sm cursor-pointer hover:bg-emerald-100/60 active:scale-95 transition-all"
-            >
-              <span className="text-[15px] font-black text-emerald-700">
-                {availableTonight}
-              </span>
-              <p className="text-[7.2px] font-black text-emerald-600 uppercase tracking-wider mt-0.5">Disponibles</p>
-            </div>
-            {/* LIMP PROGRAMADA: habitaciones con limpieza de estancia programada hoy → número fijo del día */}
-            <div 
-              onClick={() => setKpiModalType('programada')}
-              className="bg-amber-50/50 border-2 border-amber-500 rounded-xl p-2 text-center shadow-sm cursor-pointer hover:bg-amber-100/60 active:scale-95 transition-all"
-            >
-              <span className="text-[15px] font-black text-amber-700">
-                {ROOMS.filter(r => {
-                  const dbStatus = getRoomDbStatus(r, roomStatuses);
-                  const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(r));
-                  const s = getRoomOperationalStatus(r, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-                  return s === 'limpieza_programada';
-                }).length}
-              </span>
-              <p className="text-[7.2px] font-black text-amber-600 uppercase tracking-wider mt-0.5">Limp. Programada</p>
-            </div>
-            {/* CHECK OUT: habitaciones pendientes de checkout o checkout registrado (rojo claro + rojo fuerte) → decremental */}
-            <div 
-              onClick={() => setKpiModalType('checkout')}
-              className="bg-rose-50/50 border-2 border-rose-500 rounded-xl p-2 text-center shadow-sm cursor-pointer hover:bg-rose-100/60 active:scale-95 transition-all"
-            >
-              <span className="text-[15px] font-black text-rose-700">
-                {ROOMS.filter(r => {
-                  const dbStatus = getRoomDbStatus(r, roomStatuses);
-                  const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(r));
-                  const s = getRoomOperationalStatus(r, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-                  return s === 'sucio_checkout' || s === 'salida_hoy';
-                }).length}
-              </span>
-              <p className="text-[7.2px] font-black text-rose-600 uppercase tracking-wider mt-0.5">Check Out</p>
-            </div>
-            {/* LIMP TERMINADA: habitaciones en estado limpia (azul) → incremental durante el día */}
-            <div 
-              onClick={() => setKpiModalType('terminada')}
-              className="bg-blue-50/50 border-2 border-blue-500 rounded-xl p-2 text-center shadow-sm cursor-pointer hover:bg-blue-100/60 active:scale-95 transition-all"
-            >
-              <span className="text-[15px] font-black text-blue-700">
-                {ROOMS.filter(r => {
-                  const dbStatus = getRoomDbStatus(r, roomStatuses);
-                  const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(r));
-                  const s = getRoomOperationalStatus(r, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-                  // Limpieza terminada = azul: limpia de checkout CON reserva entrante pendiente de check-in
-                  return s === 'limpia';
-                }).length}
-              </span>
-              <p className="text-[7.2px] font-black text-blue-600 uppercase tracking-wider mt-0.5">Limp. Terminada</p>
-            </div>
-          </div>
-
-
-          {/* Grid visual premium agrupado por Renglones/Filas */}
-          <div className="space-y-4 pt-1">
-            {ROOM_ROWS.map((row) => (
-              <div key={row.label} className="space-y-2 border-b border-zinc-100 pb-3 last:border-b-0 last:pb-0">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[9px] font-black text-zinc-400 uppercase tracking-widest leading-none">
-                      {row.label}
-                    </span>
-                    {row.isLocal && (
-                      <span className="text-[8px] font-black bg-blue-50 text-blue-600 border border-blue-150 px-1 py-0.5 rounded uppercase tracking-wider leading-none">
-                        Local
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[8px] font-extrabold bg-zinc-50 border border-zinc-150 px-1.5 py-0.5 rounded text-zinc-400">
-                    {row.rooms.length} HAB
-                  </span>
-                </div>
-                <div className="grid grid-cols-7 gap-2">
-                  {row.rooms.map((roomNum) => {
-                    const dbStatus = getRoomDbStatus(roomNum, roomStatuses);
-                    const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(roomNum)) || { room_number: roomNum, id: roomNum };
-                    const operStatus = getRoomOperationalStatus(roomNum, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-
-                    let colorClasses = 'bg-zinc-100 text-zinc-500 border-zinc-200';
-                    let dotClass = 'bg-zinc-300';
-                    if (operStatus === 'disponible') {
-                      colorClasses = 'bg-emerald-500 text-white border-emerald-600 shadow-emerald-100/30';
-                      dotClass = 'bg-emerald-250';
-                    } else if (operStatus === 'limpia') {
-                      colorClasses = 'bg-blue-600 text-white border-blue-700 shadow-blue-100/30 font-extrabold';
-                      dotClass = 'bg-blue-250';
-                    } else if (operStatus === 'sucio_checkout') {
-                      colorClasses = 'bg-red-600 text-white border-red-700 shadow-red-200/50 font-black';
-                      dotClass = 'bg-red-300';
-                    } else if (operStatus === 'salida_hoy') {
-                      colorClasses = 'bg-rose-100 text-rose-800 border-rose-300 shadow-rose-50/20 font-bold';
-                      dotClass = 'bg-rose-400';
-                    } else if (operStatus === 'en_limpieza' || operStatus === 'limpieza_programada') {
-                      colorClasses = 'bg-amber-400 text-amber-950 border-amber-500 shadow-amber-100/30 font-extrabold';
-                      dotClass = 'bg-amber-250';
-                    } else if (operStatus === 'limpieza_profunda') {
-                      colorClasses = 'bg-orange-500 text-white border-orange-600 shadow-orange-100/30 font-extrabold';
-                      dotClass = 'bg-orange-200';
-                    } else if (operStatus === 'ocupada') {
-                      colorClasses = 'bg-zinc-100 text-zinc-800 border-zinc-300 shadow-sm font-extrabold hover:bg-zinc-200';
-                      dotClass = 'bg-zinc-400';
-                    }
-
-                    return (
-                      <div
-                        key={roomNum}
-                        onClick={() => {
-                          setSelectedRoomForStatus({
-                            room_number: roomNum,
-                            status: dbStatus,
-                            id: dbStatusObj.id || roomNum,
-                            updated_by: dbStatusObj.updated_by || null,
-                            updated_at: dbStatusObj.updated_at || null,
-                            operStatus: operStatus
-                          });
-                          setShowRoomStatusModal(true);
-                        }}
-                        className={`aspect-square rounded-2xl border-[3px] flex flex-col items-center justify-center cursor-pointer shadow-sm hover:scale-[1.06] active:scale-[0.94] transition-all text-center ${colorClasses}`}
-                      >
-                        <span className="text-[11px] font-black tracking-tight leading-none">{roomNum}</span>
-                        <span className={`w-1.5 h-1.5 rounded-full border border-white mt-1 shrink-0 ${dotClass}`} />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <Card>
+          <RoomBoard rooms={rooms} onKpi={setKpiModalType} onRoom={r => setSelectedRoomNum(r.room)} />
+        </Card>
       </div>
 
 
+      {selectedRoom && (
+        <RoomStatusSheet
+          room={selectedRoom}
+          viewer="admin"
+          busy={statusUpdating}
+          stay={reservas.find(r => r.check_in <= todayStr && r.check_out > todayStr && !r.checked_out && r.status !== 'cancelled' && matchesRoomNumber(r, selectedRoom.room))}
+          onSetStatus={handleUpdateRoomStatus}
+          onReport={() => router.push(`/mantenimiento?action=new_task&room=${selectedRoom.room}`)}
+          onClose={() => setSelectedRoomNum(null)}
+        />
+      )}
 
-      {/* ── MODAL DETALLE / INSPECCIÓN DE HABITACIÓN EN ADMIN (INTERACTIVO COMPACTO) ── */}
-      {showRoomStatusModal && selectedRoomForStatus && (() => {
-        const operStatus = selectedRoomForStatus.operStatus;
-
-        // Formateador de fecha/hora de la última actualización
-        const formatLastUpdated = (dateStr?: string) => {
-          if (!dateStr) return '—';
-          try {
-            return format(parseISO(dateStr), "d 'de' MMMM, h:mm a", { locale: es });
-          } catch (e) {
-            return dateStr;
-          }
-        };
-
-        const isCleanTerminated = operStatus === 'limpia';
-
-        return (
-          <div className="fixed inset-0 z-[9999] flex flex-col justify-end bg-zinc-950/40 backdrop-blur-sm animate-in fade-in duration-200">
-            <div onClick={() => setShowRoomStatusModal(false)} className="absolute inset-0" />
-            <div className="relative bg-white rounded-t-[32px] shadow-2xl p-6 space-y-6 animate-in slide-in-from-bottom-8 duration-300 w-full max-w-md mx-auto">
-
-              {/* Header */}
-              <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-black text-zinc-900">Habitación {selectedRoomForStatus.room_number}</h3>
-                    {isCleanTerminated && (
-                      <span className="inline-flex items-center gap-1 text-[9px] font-black text-blue-700 bg-blue-50 border border-blue-100 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                        Inspección Pendiente
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-zinc-400 font-bold mt-0.5">
-                    {isCleanTerminated ? 'Control de Calidad y Aprobación de Renta' : 'Información Operativa de la Habitación'}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowRoomStatusModal(false)}
-                  className="w-8 h-8 rounded-full bg-zinc-100 flex items-center justify-center text-zinc-500 cursor-pointer hover:bg-zinc-200"
-                >
-                  <X size={15} strokeWidth={2.5} />
-                </button>
-              </div>
-
-              {/* Contenido Condicional */}
-              {isCleanTerminated ? (
-                // CASO AZUL: Inspección y Aprobación
-                <div className="space-y-5">
-                  <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 space-y-3.5 shadow-sm">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center font-bold">
-                        🧹
-                      </div>
-                      <div>
-                        <p className="text-[12px] font-black text-blue-800 uppercase tracking-wider">Limpieza Finalizada</p>
-                        <p className="text-[10px] text-blue-600 font-bold">La habitación está lista para control físico.</p>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-blue-200/40 pt-3 space-y-2 text-[12px]">
-                      <div className="flex justify-between items-center text-zinc-700">
-                        <span className="font-bold text-zinc-400">Limpiado por:</span>
-                        <span className="font-extrabold text-blue-900">{selectedRoomForStatus.updated_by || 'Personal de Limpieza'}</span>
-                      </div>
-                      <div className="flex justify-between items-center text-zinc-700">
-                        <span className="font-bold text-zinc-400">Hora de término:</span>
-                        <span className="font-bold text-zinc-800">{formatLastUpdated(selectedRoomForStatus.updated_at)}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-[12px] text-zinc-500 font-medium leading-relaxed bg-zinc-50 border border-zinc-200/60 p-3.5 rounded-xl">
-                    ℹ️ **Instrucciones de Administrador:** Puedes aprobar directamente la inspección para habilitarla o reportar algún detalle técnico a mantenimiento si no cumple el estándar.
-                  </p>
-
-                  <div className="flex flex-col gap-2.5 pt-2">
-                    <button
-                      onClick={() => handleUpdateRoomStatus('disponible')}
-                      className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[13px] tracking-wide uppercase py-4 rounded-2xl transition-all cursor-pointer shadow-md shadow-emerald-600/15 flex items-center justify-center gap-2 active:scale-[0.98]"
-                    >
-                      <CheckCircle2 size={16} strokeWidth={2.5} />
-                      <span>Aprobar Inspección (Marcar Disponible)</span>
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setShowRoomStatusModal(false);
-                        router.push(`/mantenimiento?action=new_task&room=${selectedRoomForStatus.room_number}`);
-                      }}
-                      className="w-full bg-rose-50 hover:bg-rose-100 text-rose-650 border border-rose-200 font-bold text-[12px] py-3.5 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                    >
-                      <Wrench size={14} />
-                      <span>Reportar Daño o Detalle Técnico (MTTO)</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                // CASO RESTO (Verde, Amarillo, Rojo): Tarjeta Informativa e interactiva con botones rápidos
-                <div className="space-y-5">
-                  <div className="flex justify-center">
-                    {(() => {
-                      let bg = 'bg-zinc-150 text-zinc-700 border-zinc-200';
-                      let label = 'Desconocido';
-                      let desc = '';
-
-                      if (operStatus === 'disponible') {
-                        bg = 'bg-emerald-500 text-white border-emerald-600 shadow-lg shadow-emerald-500/10';
-                        label = '🟢 Disponible';
-                        desc = 'La habitación se encuentra limpia, inspeccionada y lista para recibir huéspedes de check-in inmediato.';
-                      } else if (operStatus === 'ocupada') {
-                        const activeRes = reservas.find(r => {
-                          const isActiveToday = (r.check_in <= todayStr && r.check_out > todayStr) || (r.check_in === todayStr);
-                          return matchesRoomNumber(r, selectedRoomForStatus.room_number) && isActiveToday && !r.checked_out && r.status !== 'cancelled';
-                        });
-
-                        if (activeRes) {
-                          const checkInFormatted = activeRes.check_in ? format(new Date(activeRes.check_in + 'T12:00:00'), 'd MMM', { locale: es }) : '—';
-                          const checkOutFormatted = activeRes.check_out ? format(new Date(activeRes.check_out + 'T12:00:00'), 'd MMM', { locale: es }) : '—';
-
-                          return (
-                            <div className="w-full border border-zinc-200/80 rounded-[24px] p-5 space-y-5 shadow-[0_2px_12px_rgba(0,0,0,0.02)] bg-white text-left font-sans">
-                              {/* Fila 1: Nombre y Habitación */}
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <h4 className="text-[17px] font-black text-zinc-900 leading-tight truncate">{activeRes.guest_name}</h4>
-                                  <p className="text-[11px] font-extrabold text-zinc-400 mt-0.5 uppercase tracking-wider leading-none">ID: {activeRes.id}</p>
-                                </div>
-                                <span className="bg-zinc-950 text-white font-bold text-[12px] px-3.5 py-2 rounded-xl text-right inline-block max-w-[170px] truncate leading-none">
-                                  {activeRes.room_name || activeRes.room}
-                                </span>
-                              </div>
-
-                              {/* Fila 2: Estancia y Canal */}
-                              <div className="grid grid-cols-2 gap-4 border-t border-zinc-100 pt-4">
-                                <div>
-                                  <span className="text-[9px] font-black text-zinc-400 uppercase tracking-widest mb-1.5 block">Estancia</span>
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="bg-zinc-50 border border-zinc-200/80 px-2.5 py-1.5 rounded-lg text-[13px] font-bold text-zinc-800 leading-none">
-                                      {checkInFormatted}
-                                    </span>
-                                    <span className="text-zinc-400 font-bold">→</span>
-                                    <span className="bg-zinc-50 border border-zinc-200/80 px-2.5 py-1.5 rounded-lg text-[13px] font-bold text-zinc-800 leading-none">
-                                      {checkOutFormatted}
-                                    </span>
-                                    <span className="bg-zinc-950 text-white font-black text-[10.5px] px-2 py-0.5 rounded-full shrink-0 leading-none">
-                                      {activeRes.nights}n
-                                    </span>
-                                  </div>
-                                </div>
-
-                                <div>
-                                  <span className="text-[9px] font-black text-zinc-400 uppercase tracking-widest mb-1.5 block">Canal / Origen</span>
-                                  <span className="bg-zinc-50 border border-zinc-200/80 px-3.5 py-1.5 rounded-full text-[13px] font-bold text-zinc-800 inline-block leading-none">
-                                    {activeRes.channel || 'Directo'}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Fila 3: Acciones (WhatsApp) */}
-                              {activeRes.guest_phone && (() => {
-                                let waPhone = activeRes.guest_phone.replace(/\D/g, '');
-                                if (waPhone.startsWith('521') && waPhone.length === 13) waPhone = '52' + waPhone.substring(3);
-                                else if (waPhone.length === 10) waPhone = '52' + waPhone;
-                                return (
-                                  <div className="flex justify-end pt-1">
-                                    <a
-                                      href={`https://wa.me/${waPhone}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="border border-emerald-250 hover:bg-emerald-50 text-emerald-600 font-bold text-[12.5px] px-4 py-2.5 rounded-xl flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
-                                    >
-                                      <Phone size={13} className="text-emerald-500 fill-emerald-500/10" />
-                                      <span>WhatsApp</span>
-                                    </a>
-                                  </div>
-                                );
-                              })()}
-                            </div>
-                          );
-                        }
-
-                        bg = 'bg-zinc-100 text-zinc-500 border-zinc-200';
-                        label = '⚪ Ocupada / Reservada';
-                        desc = 'La habitación cuenta con una estancia activa o una llegada programada para el día de hoy, por lo que no está disponible para nuevos walk-ins.';
-                      } else if (operStatus === 'salida_hoy') {
-                        bg = 'bg-rose-50/90 text-rose-700 border-rose-200';
-                        label = '🔴 Esperando Salida (Check-Out Hoy)';
-                        desc = 'El huésped tiene salida programada para hoy. En espera de confirmar Check-Out en Recepción para iniciar limpieza profunda de salida.';
-                      } else if (operStatus === 'sucio_checkout') {
-                        bg = 'bg-rose-500 text-white border-rose-600 shadow-lg shadow-rose-500/10';
-                        label = '🔴 Check Out';
-                        desc = 'Se ha dado salida al huésped. El cuarto requiere una limpieza profunda de salida para volver a rentarse.';
-                      } else if (operStatus === 'en_limpieza' || operStatus === 'limpieza_programada') {
-                        bg = 'bg-amber-400 text-white border-amber-500 shadow-lg shadow-amber-450/10';
-                        label = '🟡 Limpieza Programada';
-                        desc = 'Se requiere limpieza ordinaria (Stayover diario, cada 3er día o checkout programado para hoy) basada en reservas de Beds24.';
-                      } else if (operStatus === 'limpieza_profunda') {
-                        bg = 'bg-orange-500 text-white border-orange-600 shadow-lg shadow-orange-500/10';
-                        label = '🟠 Limpieza Profunda Forzada';
-                        desc = 'Esta habitación requiere una limpieza profunda completa. Al finalizar, la habitación se marcará como Disponible (Verde) y se registrará en el historial.';
-                      }
-
-                      return (
-                        <div className="w-full space-y-4">
-                          <div className={`p-4 border rounded-2xl text-center ${bg}`}>
-                            <span className="text-[14px] font-black tracking-wide uppercase">{label}</span>
-                          </div>
-
-                          <div className="bg-zinc-50 border border-zinc-200/60 rounded-2xl p-4 space-y-3">
-                            <p className="text-[12px] text-zinc-500 font-semibold leading-relaxed">
-                              {desc}
-                            </p>
-
-                            {(selectedRoomForStatus.updated_by || selectedRoomForStatus.updated_at) && (
-                              <div className="border-t border-zinc-200/40 pt-3 space-y-1.5 text-[11px] text-zinc-400 font-bold">
-                                {selectedRoomForStatus.updated_by && (
-                                  <div className="flex justify-between">
-                                    <span>Última acción por:</span>
-                                    <span className="font-extrabold text-zinc-700">{selectedRoomForStatus.updated_by}</span>
-                                  </div>
-                                )}
-                                {selectedRoomForStatus.updated_at && (
-                                  <div className="flex justify-between">
-                                    <span>Fecha/Hora:</span>
-                                    <span className="font-bold text-zinc-700">{formatLastUpdated(selectedRoomForStatus.updated_at)}</span>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-
-                  <div className="pt-2 space-y-2">
-                    {/* Botones rápidos de control de estatus para el Administrador */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        onClick={() => handleUpdateRoomStatus('disponible')}
-                        className="py-3 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl font-bold text-[11px] transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <span>🟢 Marcar Disponible</span>
-                      </button>
-                      <button
-                        onClick={() => handleUpdateRoomStatus('limpia')}
-                        className="py-3 px-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold text-[11px] transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <span>🔵 Marcar Limpia (Azul)</span>
-                      </button>
-                      <button
-                        onClick={() => handleUpdateRoomStatus('en_limpieza')}
-                        className="py-3 px-2 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl font-bold text-[11px] transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <span>🟡 Iniciar Limpieza</span>
-                      </button>
-                      <button
-                        onClick={() => handleUpdateRoomStatus('sucio_checkout')}
-                        className="py-3 px-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl font-bold text-[11px] transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <span>🔴 Marcar Sucio / Check Out</span>
-                      </button>
-                    </div>
-
-                    {/* Botón especial: Forzar limpieza en habitación ocupada o disponible */}
-                    {(operStatus === 'ocupada' || operStatus === 'disponible') && (
-                      <button
-                        onClick={() => handleUpdateRoomStatus('limpieza_profunda')}
-                        className="w-full py-3.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-300 rounded-xl font-extrabold text-[12px] transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-[0.98]"
-                      >
-                        <span>🧹 Forzar Limpieza</span>
-                      </button>
-                    )}
-
-                    <button
-                      onClick={() => {
-                        setShowRoomStatusModal(false);
-                        router.push(`/mantenimiento?action=new_task&room=${selectedRoomForStatus.room_number}`);
-                      }}
-                      className="w-full mt-1 bg-zinc-900 hover:bg-zinc-950 text-white font-extrabold text-[12px] tracking-wide uppercase py-3.5 rounded-2xl transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98]"
-                    >
-                      <Wrench size={14} />
-                      <span>Reportar Incidencia de Mantenimiento</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* ── MODAL DETALLES DE KPI (GUEST LIST) ── */}
-      {kpiModalType && (() => {
-        let title = 'Detalles';
-        let badgeColor = 'bg-zinc-100 text-zinc-800';
-        let filtered: any[] = [];
-        let roomFiltered: string[] = [];
-        let isCleaningKpi = false;
-
-        if (kpiModalType === 'encasa') {
-          title = 'Huéspedes En Casa';
-          badgeColor = 'bg-zinc-900 text-white';
-          filtered = reservas.filter(r => 
-            r.status !== 'cancelled' && 
-            r.status !== 'cancelado' && 
-            r.check_out > todayStr && 
-            r.checked_in &&
-            !isBlockReservation(r)
-          );
-        } else if (kpiModalType === 'llegan') {
-          title = 'Llegadas Hoy';
-          badgeColor = 'bg-emerald-100 text-emerald-800 border border-emerald-200';
-          filtered = todasLlegadasHoy;
-        } else if (kpiModalType === 'salen') {
-          title = 'Salidas Hoy';
-          badgeColor = 'bg-zinc-150 text-zinc-700 border border-zinc-200';
-          filtered = todasSalidasHoy;
-        } else if (kpiModalType === 'disponibles') {
-          title = 'Habitaciones Disponibles';
-          badgeColor = 'bg-emerald-100 text-emerald-800 border border-emerald-200';
-          isCleaningKpi = true;
-          roomFiltered = ROOMS.filter(r => {
-            const num = parseInt(r, 10);
-            if ((num >= 500 && num <= 507) || (num >= 601 && num <= 607)) return false;
-            const hasResTonight = reservas.some(res => {
-              if (res.status === 'cancelled' || res.status === 'cancelado') return false;
-              const cIn = (res.check_in || res.arrival || '').split('T')[0].split(' ')[0];
-              const cOut = (res.check_out || res.departure || '').split('T')[0].split(' ')[0];
-              return matchesRoomNumber(res, r) && cIn <= todayStr && cOut > todayStr;
-            });
-            return !hasResTonight;
-          });
-        } else if (kpiModalType === 'programada') {
-          title = 'Limpiezas Programadas';
-          badgeColor = 'bg-amber-100 text-amber-800 border border-amber-200';
-          isCleaningKpi = true;
-          roomFiltered = ROOMS.filter(r => {
-            const dbStatus = getRoomDbStatus(r, roomStatuses);
-            const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(r));
-            const s = getRoomOperationalStatus(r, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-            return s === 'limpieza_programada' || s === 'limpieza_profunda';
-          });
-        } else if (kpiModalType === 'checkout') {
-          title = 'Check Out / Salidas';
-          badgeColor = 'bg-rose-100 text-rose-800 border border-rose-200';
-          isCleaningKpi = true;
-          roomFiltered = ROOMS.filter(r => {
-            const dbStatus = getRoomDbStatus(r, roomStatuses);
-            const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(r));
-            const s = getRoomOperationalStatus(r, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-            return s === 'sucio_checkout' || s === 'salida_hoy';
-          });
-        } else if (kpiModalType === 'terminada') {
-          title = 'Limpiezas Terminadas';
-          badgeColor = 'bg-blue-100 text-blue-800 border border-blue-200';
-          isCleaningKpi = true;
-          roomFiltered = ROOMS.filter(r => {
-            const dbStatus = getRoomDbStatus(r, roomStatuses);
-            const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(r));
-            const s = getRoomOperationalStatus(r, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-            return s === 'limpia';
-          });
-        }
-
-        // Ordenar el listado por número de habitación estrictamente numérico
-        const sortedFiltered = [...filtered].sort((a, b) => {
-          const roomA = getUnitDisplay(a.room_name || a.room || '');
-          const roomB = getUnitDisplay(b.room_name || b.room || '');
-          return roomA.localeCompare(roomB, undefined, { numeric: true });
-        });
-
-        const sortedRooms = [...roomFiltered].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-        const totalCount = isCleaningKpi ? sortedRooms.length : sortedFiltered.length;
-
-        return (
-          <div className="fixed inset-0 z-[9999] flex flex-col justify-end bg-zinc-950/40 backdrop-blur-sm animate-in fade-in duration-200">
-            <div onClick={() => setKpiModalType(null)} className="absolute inset-0" />
-            <div className="relative bg-white rounded-t-[32px] shadow-2xl p-6 space-y-4 animate-in slide-in-from-bottom-8 duration-300 w-full max-w-md mx-auto max-h-[85vh] flex flex-col">
-
-              {/* Header */}
-              <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-black text-zinc-900">{title}</h3>
-                  <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider ${badgeColor}`}>
-                    {totalCount}
-                  </span>
-                </div>
-                <button
-                  onClick={() => setKpiModalType(null)}
-                  className="w-8 h-8 rounded-full bg-zinc-100 flex items-center justify-center text-zinc-500 cursor-pointer hover:bg-zinc-200"
-                >
-                  <X size={15} strokeWidth={2.5} />
-                </button>
-              </div>
-
-              {/* List body */}
-              <div className="flex-1 overflow-y-auto space-y-3 pr-1 py-1">
-                {isCleaningKpi ? (
-                  sortedRooms.length === 0 ? (
-                    <div className="p-8 text-center text-zinc-400 text-[13px] font-medium">
-                      No hay habitaciones en esta categoría para hoy.
-                    </div>
-                  ) : (
-                    sortedRooms.map(roomNum => {
-                      const dbStatus = getRoomDbStatus(roomNum, roomStatuses);
-                      const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(roomNum));
-                      const operStatus = getRoomOperationalStatus(roomNum, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-                      const categoryLabel = getRoomCategoryLabel(roomNum);
-
-                      let statusBadge = {
-                        label: 'Disponible',
-                        classes: 'bg-emerald-100 text-emerald-800 border-emerald-300 font-black',
-                        dot: 'bg-emerald-500'
-                      };
-                      if (operStatus === 'salida_hoy') {
-                        statusBadge = { label: 'Salida Hoy (Pendiente)', classes: 'bg-rose-100 text-rose-800 border-rose-300 font-extrabold', dot: 'bg-rose-500' };
-                      } else if (operStatus === 'sucio_checkout') {
-                        statusBadge = { label: 'Check Out Registrado', classes: 'bg-red-600 text-white border-red-700 font-black', dot: 'bg-white' };
-                      } else if (operStatus === 'limpieza_profunda') {
-                        statusBadge = { label: 'Limpieza Profunda', classes: 'bg-orange-500 text-white border-orange-600 font-black', dot: 'bg-orange-200' };
-                      } else if (operStatus === 'limpieza_programada' || isRoomStayoverServiceScheduled(roomNum, reservas, todayStr)) {
-                        statusBadge = { label: 'Limpieza Programada', classes: 'bg-amber-400 text-amber-950 border-amber-500 font-black', dot: 'bg-amber-900' };
-                      } else if (operStatus === 'limpia') {
-                        statusBadge = { label: 'Limpieza Finalizada', classes: 'bg-blue-600 text-white border-blue-700 font-extrabold', dot: 'bg-white' };
-                      }
-
-                      return (
-                        <div
-                          key={roomNum}
-                          onClick={() => {
-                            setKpiModalType(null);
-                            setSelectedRoomForStatus({
-                              room: roomNum,
-                              room_number: roomNum,
-                              operStatus: operStatus,
-                              status: operStatus,
-                              updated_at: dbStatusObj?.updated_at,
-                              updated_by: dbStatusObj?.updated_by
-                            });
-                            setShowRoomStatusModal(true);
-                          }}
-                          className="p-4 border border-zinc-150 rounded-2xl hover:border-zinc-300 hover:bg-zinc-50/50 transition-all cursor-pointer flex items-center justify-between"
-                        >
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[15px] font-black text-zinc-900">Habitación {roomNum}</span>
-                              <span className={`text-[10px] px-2 py-0.5 rounded-full border ${statusBadge.classes}`}>
-                                {statusBadge.label}
-                              </span>
-                            </div>
-                            <p className="text-[11px] font-medium text-zinc-500">{categoryLabel}</p>
-                          </div>
-                          <span className="text-[12px] font-bold text-blue-600 hover:underline">Ver detalle →</span>
-                        </div>
-                      );
-                    })
-                  )
-                ) : (
-                  sortedFiltered.map(r => {
-                    const roomNum = getUnitDisplay(r.room_name || r.room || '');
-                    const dbStatus = getRoomDbStatus(roomNum, roomStatuses);
-                    const dbStatusObj = roomStatuses.find(rs => String(rs.room_number) === String(roomNum));
-                    const operStatus = getRoomOperationalStatus(roomNum, dbStatus, reservas, todayStr, dbStatusObj?.updated_at);
-
-                    let statusBadge = {
-                      label: 'En Casa',
-                      classes: 'bg-zinc-900 text-white font-extrabold',
-                      dot: 'bg-emerald-400'
-                    };
-                    if (r.checked_out) {
-                      statusBadge = {
-                        label: 'Check-out registrado',
-                        classes: 'bg-zinc-100 text-zinc-500 border-zinc-200 font-bold',
-                        dot: 'bg-zinc-300'
-                      };
-                    } else if (r.check_out === todayStr) {
-                      statusBadge = {
-                        label: 'Pendiente check-out',
-                        classes: 'bg-rose-100 text-rose-800 border-rose-300 font-extrabold',
-                        dot: 'bg-rose-500'
-                      };
-                    } else if (r.checked_in) {
-                      statusBadge = {
-                        label: 'En Casa',
-                        classes: 'bg-zinc-900 text-white font-extrabold',
-                        dot: 'bg-emerald-400'
-                      };
-                    } else if (r.check_in === todayStr) {
-                      statusBadge = {
-                        label: 'Pendiente check-in',
-                        classes: 'bg-emerald-100 text-emerald-800 border-emerald-300 font-extrabold',
-                        dot: 'bg-emerald-500'
-                      };
-                    } else {
-                      statusBadge = {
-                        label: 'Confirmada',
-                        classes: 'bg-blue-50 text-blue-800 border-blue-200 font-extrabold',
-                        dot: 'bg-blue-500'
-                      };
-                    }
-
-                    const nightsVal = r.nights || 1;
-                    let cleanPhone = r.guest_phone ? r.guest_phone.replace(/\D/g, '') : '';
-                    if (cleanPhone.startsWith('521') && cleanPhone.length === 13) {
-                      cleanPhone = '52' + cleanPhone.substring(3);
-                    } else if (cleanPhone.length === 10) {
-                      cleanPhone = '52' + cleanPhone;
-                    }
-
-                    return (
-                      <div
-                        key={r.id}
-                        onClick={() => {
-                          setKpiModalType(null);
-                          router.push(`/reservas?id=${r.id}`);
-                        }}
-                        className="p-4 border border-zinc-150 rounded-2xl hover:border-zinc-300 hover:bg-zinc-50/50 transition-all cursor-pointer space-y-2.5"
-                      >
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <h4 className="text-[14px] font-black text-zinc-950 leading-tight">{r.guest_name || 'Huésped Sin Nombre'}</h4>
-                            <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">ID: {r.id}</span>
-                          </div>
-                          <span className="text-[12px] font-black bg-zinc-900 text-white px-3 py-1 rounded-xl shadow-sm">
-                            Hab {roomNum || 'Sin asign'}
-                          </span>
-                        </div>
-
-                        {/* Botón / Badge de Estado del Mapa de Limpieza */}
-                        <div className="pt-0.5">
-                          <span className={`inline-flex items-center gap-1.5 text-[11px] px-3 py-1 rounded-xl border shadow-2xs ${statusBadge.classes}`}>
-                            <span className={`w-2 h-2 rounded-full ${statusBadge.dot}`} />
-                            <span>{statusBadge.label}</span>
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4 text-[12px] pt-1.5 border-t border-zinc-100">
-                          <div>
-                            <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest block mb-1">Estancia</span>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[11px] font-bold text-zinc-800 bg-zinc-100 px-2 py-0.5 rounded border border-zinc-200">
-                                {format(new Date(r.check_in + 'T12:00:00'), 'dd MMM', { locale: es })}
-                              </span>
-                              <span className="text-zinc-400 text-[10px] font-bold">➔</span>
-                              <span className="text-[11px] font-bold text-zinc-800 bg-zinc-100 px-2 py-0.5 rounded border border-zinc-200">
-                                {format(new Date(r.check_out + 'T12:00:00'), 'dd MMM', { locale: es })}
-                              </span>
-                              <span className="text-[9px] font-black bg-zinc-900 text-white px-2 py-0.5 rounded-full">
-                                {nightsVal}n
-                              </span>
-                            </div>
-                          </div>
-                          <div>
-                            <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest block mb-1">Canal / Origen</span>
-                            <p className="font-bold text-zinc-800 bg-zinc-100/50 border border-zinc-100 px-2.5 py-0.5 rounded-xl w-fit">
-                              {r.channel || 'Directo'}
-                            </p>
-                          </div>
-                        </div>
-
-                        {cleanPhone && (
-                          <div className="pt-2 flex justify-end gap-2">
-                            <a
-                              href={`https://wa.me/${cleanPhone}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition-all active:scale-95 shadow-sm"
-                            >
-                              <MessageCircle size={12} className="text-emerald-600" />
-                              WhatsApp
-                            </a>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-            </div>
-          </div>
-        );
-      })()}
+      {kpiModalType && (
+        <KpiSheet
+          type={kpiModalType}
+          rooms={rooms}
+          guests={{ encasa: inHouse, llegan: arrivals, salen: departures }}
+          todayStr={todayStr}
+          showWhatsApp
+          onClose={() => setKpiModalType(null)}
+          onRoom={r => { setKpiModalType(null); setSelectedRoomNum(r.room); }}
+          onGuest={r => router.push(`/reservas?id=${r.id}`)}
+        />
+      )}
 
       {/* Floating Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] bg-zinc-900/95 text-white text-[13px] font-bold py-3.5 px-6 rounded-2xl shadow-2xl backdrop-blur-md border border-zinc-800 flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] bg-zinc-900/95 text-white text-[13px] font-bold py-3.5 px-6 rounded-2xl shadow-2xl border border-zinc-800 flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-4 duration-300">
           <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
           <span>{toastMsg}</span>
         </div>

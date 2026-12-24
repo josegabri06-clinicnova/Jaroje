@@ -42,11 +42,8 @@ async function fetchAllRows(tableName: string, selectFields = '*', filterFn?: (q
   return allRows;
 }
 
-export async function GET(req: Request) {
+export async function GET() {
   try {
-    const { searchParams } = new URL(req.url);
-    const forceSync = searchParams.get('sync') === 'true';
-
     // 1. Obtener todas las reservas de Beds24 (excluyendo categorías virtuales locales para evitar duplicados)
     const dbB24Reservations = await fetchAllRows('beds24_reservations', '*', (q) => q.neq('room_id', '685542').neq('room_id', '685543'));
 

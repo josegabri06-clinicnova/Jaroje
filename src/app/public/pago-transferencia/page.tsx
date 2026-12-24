@@ -1,33 +1,17 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { 
-  Copy, 
-  Check, 
-  Upload, 
-  Loader2, 
-  FileText, 
-  CheckCircle2, 
-  AlertCircle,
-  HelpCircle,
-  MessageSquare,
-  ArrowRight,
-  TrendingUp,
-  Clock,
-  ArrowLeft
-} from 'lucide-react';
+import { AlertCircle, ArrowRight, Check, CheckCircle2, Clock, Copy, HelpCircle, Loader2, Upload } from 'lucide-react';
+import { toUploadFile } from '@/lib/compress-image';
 
-const TRANSLATIONS: Record<'es' | 'en', any> = {
+const TRANSLATIONS = {
   es: {
-    portalTitle: 'Jaroje Condominios',
     pageTitle: 'Pago por Transferencia',
-    securePortal: 'Portal Seguro',
     step1: '1. Transferencia',
     step2: '2. Comprobante',
     step3: '3. Verificación',
-    totalToTransfer: 'Total a transferir',
     bookingLabel: 'Reserva',
     loadingAccount: 'Cargando datos de transferencia...',
     transferDataTitle: 'Datos de Transferencia',
@@ -43,12 +27,9 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     selectOrTakePhoto: 'Selecciona o toma foto del comprobante',
     supportFiles: 'Soporta imágenes (JPG, PNG) y PDF',
     receiptSubmitted: '¡Comprobante Enviado!',
-    successDescription: (bookingId: string) => `Hemos recibido tu comprobante de transferencia con éxito para la reserva #${bookingId}.`,
-    validatingMessage: '📱 Su comprobante está siendo validado. Le avisaremos vía WhatsApp en cuanto sea aprobado.',
     validationTimesTitle: 'Lapsos de validación:',
     validationTime1: 'Lunes a Domingo (9:00 AM — 9:00 PM): 10 a 15 minutos.',
     validationTime2: 'Fuera de horario: Se validará a primera hora del día siguiente.',
-    notifyWhatsapp: 'Notificar por WhatsApp',
     needHelp: '¿Necesitas ayuda? ',
     contactSupport: 'Contactar Soporte',
     copyAccount: 'Copiar Cuenta',
@@ -56,13 +37,10 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     copyConcept: 'Copiar Concepto',
   },
   en: {
-    portalTitle: 'Condominios Jaroje',
     pageTitle: 'Payment by Bank Transfer',
-    securePortal: 'Secure Portal',
     step1: '1. Transfer',
     step2: '2. Receipt',
     step3: '3. Verification',
-    totalToTransfer: 'Total to transfer',
     bookingLabel: 'Reservation',
     loadingAccount: 'Loading transfer details...',
     transferDataTitle: 'Transfer Details',
@@ -78,12 +56,9 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     selectOrTakePhoto: 'Select or take a photo of the receipt',
     supportFiles: 'Supports images (JPG, PNG) and PDF',
     receiptSubmitted: 'Receipt Submitted!',
-    successDescription: (bookingId: string) => `We have successfully received your transfer receipt for reservation #${bookingId}.`,
-    validatingMessage: '📱 Your receipt is being validated. We will notify you via WhatsApp once it is approved.',
     validationTimesTitle: 'Verification turnaround times:',
     validationTime1: 'Monday to Sunday (9:00 AM — 9:00 PM): 10 to 15 minutes.',
     validationTime2: 'After hours: Will be validated first thing the next morning.',
-    notifyWhatsapp: 'Notify on WhatsApp',
     needHelp: 'Need help? ',
     contactSupport: 'Contact Support',
     copyAccount: 'Copy Account Number',
@@ -92,7 +67,7 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
   }
 };
 
-export default function PagoTransferenciaPage() {
+function PagoTransferencia() {
   const searchParams = useSearchParams();
   const bookingId = searchParams.get('bookingId') || searchParams.get('id') || '';
   const rawAmount = searchParams.get('amount') || '';
@@ -110,9 +85,7 @@ export default function PagoTransferenciaPage() {
 
   const [amount, setAmount] = useState<number>(0);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   
@@ -158,51 +131,6 @@ export default function PagoTransferenciaPage() {
     navigator.clipboard.writeText(text);
     setCopiedField(field);
     setTimeout(() => setCopiedField(null), 2000);
-  };
-
-  // Función para comprimir imágenes
-  const compressImage = async (file: File): Promise<Blob | File> => {
-    if (!file.type.startsWith('image/')) return file;
-    
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.src = URL.createObjectURL(file);
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return resolve(file);
-
-        // Max width/height of 1200px
-        const MAX_SIZE = 1200;
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > MAX_SIZE) {
-            height *= MAX_SIZE / width;
-            width = MAX_SIZE;
-          }
-        } else {
-          if (height > MAX_SIZE) {
-            width *= MAX_SIZE / height;
-            height = MAX_SIZE;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        ctx.drawImage(img, 0, 0, width, height);
-
-        canvas.toBlob((blob) => {
-          if (blob) {
-            resolve(new File([blob], file.name, { type: 'image/jpeg' }));
-          } else {
-            resolve(file);
-          }
-        }, 'image/jpeg', 0.85); // 85% calidad
-      };
-      img.onerror = () => resolve(file);
-    });
   };
 
   const allAccounts: Record<string, { banco: string; titular: string; cuenta?: string; clabe?: string; url?: string; isLink?: boolean; description?: string }> = {
@@ -259,12 +187,11 @@ export default function PagoTransferenciaPage() {
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       const file = e.target.files[0];
-      setSelectedFile(file);
       setUploadError(null);
       setUploading(true);
 
       try {
-        const fileToUpload = await compressImage(file);
+        const fileToUpload = await toUploadFile(file, 0.85);
         
         const formData = new FormData();
         formData.append('bookingId', String(bookingId));
@@ -302,7 +229,6 @@ export default function PagoTransferenciaPage() {
 
         const json = await res.json();
         if (res.ok && json.success) {
-          setUploadedUrl(json.receiptUrl);
           setSuccess(true);
         } else {
           setUploadError(json.error || 'Ocurrió un error al procesar el comprobante.');
@@ -316,74 +242,36 @@ export default function PagoTransferenciaPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] flex flex-col items-center justify-center p-4 font-sans select-none">
+    <div className="min-h-screen bg-app flex flex-col items-center justify-center p-4 font-sans select-none">
       
-      {/* Botón de retorno al portal */}
-      {bookingId && (
-        <div className="w-full max-w-md mb-3 flex items-center justify-between px-1">
-          <Link
-            href={`/public/reserva/${bookingId}${lang !== 'es' ? `?lang=${lang}` : ''}`}
-            className="inline-flex items-center gap-2 text-xs font-bold text-zinc-700 hover:text-zinc-950 bg-white hover:bg-zinc-50 border border-zinc-200/90 px-3.5 py-2 rounded-xl transition-all shadow-xs active:scale-95 cursor-pointer"
-          >
-            <ArrowLeft size={14} className="stroke-[2.5]" />
-            <span>{lang === 'en' ? '← Back to My Reservation' : '← Volver a Mi Reserva'}</span>
-          </Link>
-          <span className="text-[11px] font-extrabold text-zinc-400 uppercase tracking-wider">
-            #{bookingId}
-          </span>
-        </div>
-      )}
+      {/* Para volver a la reserva está el botón de la barra superior */}
+      <img src="/logo-jaroje.png" alt="Condominios Jaroje" width={95} height={64} className="mt-2 mb-4 h-16 w-auto" />
 
-      <div className="w-full max-w-md bg-white rounded-3xl border border-zinc-200/80 shadow-xl overflow-hidden">
-        
-        {/* Top Header */}
-        <div className="bg-[#18181b] px-6 py-5 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            {bookingId && (
-              <Link
-                href={`/public/reserva/${bookingId}${lang !== 'es' ? `?lang=${lang}` : ''}`}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 active:scale-90 flex items-center justify-center text-white transition-all cursor-pointer shrink-0"
-                title={lang === 'en' ? 'Back to My Reservation' : 'Volver a Mi Reserva'}
-              >
-                <ArrowLeft size={16} />
-              </Link>
-            )}
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">{t.portalTitle}</span>
-              <h2 className="text-lg font-bold">
-                {method === 'mercadopago' 
-                  ? (lang === 'en' ? 'Card Receipt' : 'Comprobante de Tarjeta') 
-                  : (isWiseMethod 
-                    ? (lang === 'en' ? 'Wise Receipt' : 'Comprobante de Wise') 
-                    : (isPaypalActive
-                      ? (lang === 'en' ? 'PayPal Receipt' : 'Comprobante de PayPal')
-                      : t.pageTitle))}
-              </h2>
-            </div>
-          </div>
-          <div className="bg-[#25D366] text-[10px] font-black px-2.5 py-1 rounded-full uppercase text-zinc-950 flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-zinc-950 animate-ping"></span>
-            {t.securePortal}
-          </div>
+      <div className="w-full max-w-md bg-white rounded-3xl border border-zinc-200/80 shadow-sm overflow-hidden">
+        <div className="px-6 pt-6 text-center">
+          <h2 className="font-display text-[28px] leading-tight text-zinc-900">
+            {method === 'mercadopago' 
+              ? (lang === 'en' ? 'Card Receipt' : 'Comprobante de Tarjeta') 
+              : (isWiseMethod 
+                ? (lang === 'en' ? 'Wise Receipt' : 'Comprobante de Wise') 
+                : (isPaypalActive
+                  ? (lang === 'en' ? 'PayPal Receipt' : 'Comprobante de PayPal')
+                  : t.pageTitle))}
+          </h2>
+          {bookingId && <p className="mt-1 text-[13px] font-medium text-zinc-500">{t.bookingLabel} #{bookingId}</p>}
         </div>
 
         <div className="p-6 space-y-6">
           {/* Progress Indicator */}
-          <div className="flex items-center justify-between px-2 text-[11px] font-bold text-zinc-400 uppercase tracking-wide">
-            <span className="text-blue-600">
-              {method === 'mercadopago' 
-                ? (lang === 'en' ? '1. Card Payment' : '1. Pago Tarjeta') 
-                : (isWiseMethod 
-                  ? (lang === 'en' ? '1. Wise Payment' : '1. Pago Wise') 
-                  : (isPaypalActive
-                    ? (lang === 'en' ? '1. PayPal Payment' : '1. Pago PayPal')
-                    : t.step1))}
-            </span>
-            <ArrowRight size={12} className="text-zinc-300" />
-            <span className={success ? "text-blue-600" : ""}>{t.step2}</span>
-            <ArrowRight size={12} className="text-zinc-300" />
-            <span className={success ? "text-emerald-600" : ""}>{t.step3}</span>
-          </div>
+          <ol className="grid grid-cols-3 gap-2 text-center text-[12px] font-semibold">
+            {[
+              method === 'mercadopago' ? (lang === 'en' ? '1. Card' : '1. Tarjeta') : isWiseMethod ? '1. Wise' : isPaypalActive ? '1. PayPal' : t.step1,
+              t.step2,
+              t.step3,
+            ].map((step, i) => (
+              <li key={step} className={`border-t-[3px] pt-2 ${i === 0 || success ? 'border-brand text-brand' : 'border-zinc-200 text-zinc-500'}`}>{step}</li>
+            ))}
+          </ol>
 
           {!success ? (
             <>
@@ -391,11 +279,11 @@ export default function PagoTransferenciaPage() {
               <div className="bg-zinc-50 border border-zinc-100 rounded-2xl p-5 flex items-center justify-between gap-4">
                 <div className="flex-1 text-left">
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <label htmlFor="amount-input" className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 block">
+                    <label htmlFor="amount-input" className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400 block">
                       {lang === 'en' ? `Booking Declared Amount (${curr})` : `Monto Declarado a la Reserva (${curr})`}
                     </label>
                     {paymentType && (
-                      <span className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                      <span className={`text-[11px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
                         paymentType === 'anticipo'
                           ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
                           : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -409,7 +297,7 @@ export default function PagoTransferenciaPage() {
                     )}
                   </div>
                   <div className="relative flex items-center">
-                    <span className="text-base font-black text-zinc-550 absolute left-2 select-none">$</span>
+                    <span className="text-base font-black text-zinc-600 absolute left-2 select-none">$</span>
                     <input
                       type="number"
                       id="amount-input"
@@ -422,16 +310,10 @@ export default function PagoTransferenciaPage() {
                       placeholder="0.00"
                     />
                   </div>
-                  <span className="text-[9px] text-zinc-400 font-bold block mt-1.5 leading-none">
+                  <span className="text-[11px] text-zinc-400 font-bold block mt-1.5 leading-none">
                     {lang === 'en' ? 'You can edit the amount if you paid a different value' : 'Puedes modificar el monto si realizaste un pago diferente'}
                   </span>
                 </div>
-                {bookingId && (
-                  <div className="text-right self-start mt-1">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">{t.bookingLabel}</p>
-                    <p className="text-sm font-black text-zinc-900 mt-0.5">#{bookingId}</p>
-                  </div>
-                )}
               </div>
 
               {/* Bank Details Card */}
@@ -447,12 +329,12 @@ export default function PagoTransferenciaPage() {
                         <CheckCircle2 size={16} />
                       </div>
                       <div>
-                        <span className="text-[10px] font-bold text-zinc-400 uppercase block">{lang === 'en' ? 'Payment Method' : 'Método de Pago'}</span>
+                        <span className="text-[11px] font-bold text-zinc-400 uppercase block">{lang === 'en' ? 'Payment Method' : 'Método de Pago'}</span>
                         <p className="text-sm font-extrabold text-zinc-900">{lang === 'en' ? 'Credit / Debit Card' : 'Tarjeta de Crédito / Débito'}</p>
                       </div>
                     </div>
                     
-                    <p className="text-xs text-zinc-650 leading-relaxed">
+                    <p className="text-xs text-zinc-600 leading-relaxed">
                       {lang === 'en' 
                         ? 'Please upload the screenshot or receipt of your card payment. We will verify the transaction and confirm your booking.' 
                         : 'Por favor, sube la captura de pantalla o comprobante de tu pago con tarjeta. Validaremos la transacción para confirmar tu reservación.'}
@@ -473,7 +355,7 @@ export default function PagoTransferenciaPage() {
                     {/* Banco */}
                     <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
                       <div className="text-left">
-                        <span className="text-[10px] font-bold text-zinc-400 uppercase block">{t.bankLabel}</span>
+                        <span className="text-[11px] font-bold text-zinc-400 uppercase block">{t.bankLabel}</span>
                         <p className="text-sm font-bold text-zinc-900">{activeAccount.banco}</p>
                       </div>
                     </div>
@@ -481,7 +363,7 @@ export default function PagoTransferenciaPage() {
                     {/* Beneficiario */}
                     <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
                       <div className="text-left">
-                        <span className="text-[10px] font-bold text-zinc-400 uppercase block">{t.beneficiaryLabel}</span>
+                        <span className="text-[11px] font-bold text-zinc-400 uppercase block">{t.beneficiaryLabel}</span>
                         <p className="text-sm font-bold text-zinc-900">{activeAccount.titular}</p>
                       </div>
                     </div>
@@ -507,7 +389,7 @@ export default function PagoTransferenciaPage() {
                     {/* Enlace de Pago Seguro (Wise/PayPal) */}
                     {activeAccount.isLink && (
                       <div className="flex flex-col gap-2 border-b border-zinc-100 pb-3">
-                        <span className="text-[10px] font-bold text-zinc-400 uppercase text-left">{t.platformLabel}</span>
+                        <span className="text-[11px] font-bold text-zinc-400 uppercase text-left">{t.platformLabel}</span>
                         <p className="text-[11px] text-zinc-500 italic text-left">{activeAccount.description}</p>
                         <a
                           href={activeAccount.url}
@@ -566,7 +448,7 @@ export default function PagoTransferenciaPage() {
                     {!activeAccount.isLink && activeAccount.cuenta && (
                       <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
                         <div className="text-left">
-                          <span className="text-[10px] font-bold text-zinc-400 uppercase block">{t.accountNumberLabel}</span>
+                          <span className="text-[11px] font-bold text-zinc-400 uppercase block">{t.accountNumberLabel}</span>
                           <p className="text-sm font-black text-zinc-950 tracking-wider font-mono">{activeAccount.cuenta}</p>
                         </div>
                         <button 
@@ -587,7 +469,7 @@ export default function PagoTransferenciaPage() {
                     {!activeAccount.isLink && activeAccount.clabe && (
                       <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
                         <div className="text-left">
-                          <span className="text-[10px] font-bold text-zinc-400 uppercase block">{t.clabeLabel}</span>
+                          <span className="text-[11px] font-bold text-zinc-400 uppercase block">{t.clabeLabel}</span>
                           <p className="text-sm font-black text-zinc-950 tracking-wider font-mono">{activeAccount.clabe}</p>
                         </div>
                         <button 
@@ -607,7 +489,7 @@ export default function PagoTransferenciaPage() {
                     {/* Concepto */}
                     <div className="flex items-center justify-between">
                       <div className="text-left">
-                        <span className="text-[10px] font-bold text-zinc-400 uppercase block">{t.conceptLabel}</span>
+                        <span className="text-[11px] font-bold text-zinc-400 uppercase block">{t.conceptLabel}</span>
                         <p className="text-sm font-black text-zinc-950 font-mono">{bookingId || 'ID de la reserva'}</p>
                       </div>
                       <button 
@@ -719,7 +601,7 @@ export default function PagoTransferenciaPage() {
               href="https://wa.me/529581168698" 
               target="_blank" 
               rel="noopener noreferrer"
-              className="text-zinc-650 hover:text-zinc-800 underline transition-colors"
+              className="text-zinc-600 hover:text-zinc-800 underline transition-colors"
             >
               {t.contactSupport}
             </a>
@@ -728,5 +610,13 @@ export default function PagoTransferenciaPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function PagoTransferenciaPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-app" />}>
+      <PagoTransferencia />
+    </Suspense>
   );
 }

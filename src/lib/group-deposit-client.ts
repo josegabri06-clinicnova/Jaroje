@@ -1,13 +1,10 @@
+import { sendJson } from '@/lib/send-json';
 /**
  * Envía un anticipo grupal en una sola petición. Devuelve el depósito que quedó en cada habitación guardada y los ids de las que
  * fallaron. Si no se guardó ninguna, lanza un error legible.
  */
 export async function sendGroupDeposit(mainId: unknown, method: string, rooms: { id: string; amount: number }[]) {
-  const res = await fetch('/api/reservas', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: mainId, groupDeposit: { method, rooms } })
-  });
+  const res = await sendJson('/api/reservas', { id: mainId, groupDeposit: { method, rooms } }, 'PUT');
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Error al guardar el anticipo en Beds24');
   return {

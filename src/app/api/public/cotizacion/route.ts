@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { normalizePhone, sendTemplate_Cotizacion, sendWhatsAppCTAButtonMessage, isSpanishOrLatamPhone, upsertConversationMessage } from '@/lib/whatsapp';
+import { normalizePhone, sendTemplate_Cotizacion, isSpanishOrLatamPhone, upsertConversationMessage } from '@/lib/whatsapp';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { checkBookingWindow } from '@/lib/booking-window';
 import { getBeds24Token, getAverageRatesForDates, getPublicNightlyPrice, getChildRoomId } from '@/lib/beds24';
@@ -54,9 +54,7 @@ export async function POST(req: Request) {
       checkOut,
       adults = 2,
       children = 0,
-      rooms = [],
-      totalAmount = 0,
-      depositRequired = 0
+      rooms = []
     } = body;
 
     if (!phone) {

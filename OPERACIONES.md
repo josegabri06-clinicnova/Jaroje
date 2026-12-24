@@ -27,9 +27,6 @@ El administrador puede cambiar dinámicamente las claves de los **cuatro roles**
 4. Presiona **Guardar**.
 *El sistema sincronizará el nuevo PIN automáticamente en la base de datos de Supabase. El cambio se propaga en caliente a todos los dispositivos al instante.*
 
-### 🔄 Sincronización en Caliente con Copiloto IA
-Cuando se realiza un cambio de PIN en Ajustes, el sistema emite el evento global `sync-copilot`. Esto actualiza de forma silenciosa el estado del Copiloto IA sin necesidad de recargar la página, garantizando que el asistente de IA siempre valide con los datos más recientes.
-
 ---
 
 ## 💼 3. Caja de Seguridad y Flujo de Efectivo (`/finanzas`)
@@ -90,24 +87,7 @@ La sección `/analytics` consolida y calcula la salud financiera del hotel media
 
 ---
 
-## 💬 5. Interacción con Jaroje AI Copilot
-
-El chatbot inteligente flotante (`Sparkles`) tiene dos modos de operación automáticos según tus credenciales activas:
-
-1. **Modo Consulta de Recepción (Sin PIN o Rol Recepcionista):**
-   * El chatbot muestra el badge gris `Modo Consulta de Recepción`.
-   * Puede consultar huéspedes en tránsito, habitaciones vacías, check-ins del día o consultar instrucciones de limpieza.
-   * **Bloqueo de Datos Sensibles:** La IA no responderá a consultas sobre nóminas, balance total de sobres o gráficos de egresos.
-2. **Acceso Financiero Sincronizado (Rol Admin + PIN validado):**
-   * El chatbot muestra el badge verde esmeralda `Acceso Financiero Sincronizado`.
-   * Puedes preguntarle de forma natural:
-     * *"¿Cuánto dinero tenemos en total en el sobre de Efectivo?"*
-     * *"¿Cuál fue el beneficio neto del mes pasado?"*
-     * *"¿Cuál es la nómina de Sofía Alarcón de Recepción?"*
-
----
-
-## 📝 6. Registro de Auditoría de Empleados (3 Dígitos)
+## 📝 5. Registro de Auditoría de Empleados (3 Dígitos)
 
 Para cualquier acción que requiera responsabilidad directa (ej. conciliar con Beds24 o firmar el fin de turno), el sistema requiere ingresar el **Código de Empleado oficial de 3 dígitos**:
 

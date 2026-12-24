@@ -2,29 +2,28 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { logout, fetchServerSession, clearServerSessionCache, clearLegacyPinCopies, clearAllActiveEmployees, employeeModuleOf } from '@/lib/auth';
-import { LogOut, Shield, Sparkles, KeyRound, Hammer, RefreshCw, Settings, Package } from 'lucide-react';
+import { logout, fetchServerSession, clearServerSessionCache, clearLegacyPinCopies, clearAllActiveEmployees, employeeModuleOf, type Role } from '@/lib/auth';
+import { LogOut, Shield, Sparkles, KeyRound, Hammer, RefreshCw, Settings, Package, type LucideIcon } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 
-// La campana (historial y avisos, ~1.300 líneas) solo la usa el administrador: se descarga aparte, después de pintar la página,
-// y los demás perfiles nunca la descargan. Mientras llega se reserva su hueco para que la cabecera no salte.
 // Pide el PIN cuando un precio queda por debajo del mínimo (solo lo necesita el administrador)
 const PricePinGate = dynamic(() => import('@/components/PricePinGate'), { ssr: false });
 
 // Pide el código de empleado al entrar (solo Recepción, Limpieza y Mantenimiento lo descargan)
 const EmployeeGate = dynamic(() => import('@/components/EmployeeGate'), { ssr: false });
 
+// La campana (historial y avisos) solo la usa el administrador: se descarga aparte, después de pintar la página, y los demás
+// perfiles nunca la descargan. Mientras llega se reserva su hueco para que la cabecera no salte.
 const NotificationBell = dynamic(() => import('@/components/NotificationBell').then(m => m.NotificationBell), {
   ssr: false,
-  loading: () => <div className="w-9 h-9" aria-hidden />,
+  loading: () => <div className="w-10 h-10" aria-hidden />,
 });
-
-type Role = 'admin' | 'recepcion' | 'staff_limpieza' | 'staff_mantenimiento' | 'staff_inventario' | null;
 
 const PUBLIC_ROUTES = ['/login'];
 
 /** Insignia del perfil en la cabecera */
-const ROLE_BADGES: Record<string, { label: string; className: string; Icon: typeof Shield }> = {
+const ROLE_BADGES: Record<string, { label: string; className: string; Icon: LucideIcon }> = {
   admin: { label: 'Admin', className: 'bg-zinc-900 text-white', Icon: Shield },
   recepcion: { label: 'Recepción', className: 'bg-blue-50 text-blue-700', Icon: KeyRound },
   staff_limpieza: { label: 'Limpieza', className: 'bg-amber-50 text-amber-700', Icon: Sparkles },
@@ -32,7 +31,7 @@ const ROLE_BADGES: Record<string, { label: string; className: string; Icon: type
   staff_inventario: { label: 'Inventario', className: 'bg-emerald-50 text-emerald-700', Icon: Package },
 };
 
-const ICON_BUTTON = 'w-9 h-9 flex items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 transition disabled:opacity-60 cursor-pointer';
+const ICON_BUTTON = 'w-10 h-10 flex items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 active:scale-95 transition-transform disabled:opacity-60 cursor-pointer';
 
 /** Pantalla de inicio de cada rol (también a donde se manda a un rol que entra en una ruta que no tiene) */
 const homeOf = (r: Exclude<Role, null>) =>
@@ -45,6 +44,23 @@ const PERMITTED_ROUTES: Record<string, string[]> = {
   staff_mantenimiento: ['/staff', '/calendario', '/inventario'],
   staff_inventario: ['/inventario'], // solo la pantalla de inventario
 };
+
+const HEADER = 'sticky top-0 z-30 w-full bg-white border-b border-amber-200';
+const LOGO = <img src="/logo-jaroje.png" alt="Condominios Jaroje" width={54} height={36} className="h-9 w-auto" />;
+
+/** Mientras arranca la aplicación: la cabecera y la silueta de una página. Va en el HTML, así se ve antes de que cargue el JavaScript */
+function BootScreen() {
+  return (
+    <>
+      <header className={HEADER}><div className="flex h-15 items-center px-4">{LOGO}</div></header>
+      <div role="status" aria-label="Cargando" className="mx-auto w-full max-w-md space-y-4 px-5 pt-6 animate-pulse">
+        <div className="h-8 w-44 rounded-lg bg-zinc-200/70" />
+        <div className="grid grid-cols-3 gap-2">{[1, 2, 3].map(i => <div key={i} className="h-24 rounded-2xl border border-zinc-200/60 bg-white" />)}</div>
+        {[1, 2, 3].map(i => <div key={i} className="h-28 rounded-2xl border border-zinc-200/60 bg-white" />)}
+      </div>
+    </>
+  );
+}
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const router   = useRouter();
@@ -75,12 +91,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
     // Las páginas públicas (portal de venta, reserva del huésped…) abren al instante para cualquiera: no dependen de la sesión
     // del personal, y un móvil con sesión de personal abierta no debe ser redirigido al abrir el enlace de una plantilla de WhatsApp
-    if (path.startsWith('/public')) {
-      // El rol se lee de localStorage, que no existe al generar la página en el servidor: solo se puede decidir aquí, tras montar
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setChecked(true);
-      return;
-    }
+    if (path.startsWith('/public')) return;
 
     // Con un rol decide si se muestra la página o se redirige (al login, a su panel o fuera de una ruta que su rol no tiene)
     const apply = (r: Role) => {
@@ -142,22 +153,22 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     router.replace('/login');
   };
 
-  if (!checked) return <div className="fixed inset-0 bg-[#fafafa]" />;
+  // Las páginas públicas se devuelven tal cual también al generarlas en el servidor: el huésped recibe el contenido ya en el HTML,
+  // en lugar de una pantalla en blanco hasta que cargue el JavaScript
+  if (pathname?.startsWith('/public')) return <>{children}</>;
 
-  if (pathname?.startsWith('/public')) {
-    return <>{children}</>;
-  }
+  if (!checked) return pathname === '/login' ? <div className="fixed inset-0 bg-app" /> : <BootScreen />;
 
   return (
     <>
-      <header className="sticky top-0 z-30 w-full bg-white/95 border-b border-zinc-200/70">
-        <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+      <header className={HEADER}>
+        <div className="flex h-15 items-center justify-between gap-2 px-4">
           <div className="flex items-center gap-2 min-w-0">
-            <img src="/logo-jaroje.png" alt="Jaroje Condominios" className="h-[34px] w-auto object-contain" />
+            {LOGO}
             {role && ROLE_BADGES[role] && (() => {
               const { label, className, Icon } = ROLE_BADGES[role];
               return (
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide whitespace-nowrap ${className}`}>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${className}`}>
                   <Icon size={10} strokeWidth={2.5} />
                   {label}
                 </span>
@@ -166,47 +177,25 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-0.5">
-            {/* Copilot */}
-            {role && role !== 'staff_mantenimiento' && role !== 'staff_limpieza' && role !== 'staff_inventario' && (
-              <button onClick={() => window.dispatchEvent(new Event('open-copilot'))} className={ICON_BUTTON} aria-label="Abrir Copiloto">
-                <Sparkles size={18} />
-              </button>
-            )}
-
-            {/* Registro Rápido de Finanzas ($) — solo admin */}
+            {/* Campana, PIN de precios y Ajustes: solo administrador */}
             {role === 'admin' && (
-              <button
-                onClick={() => router.push('/finanzas?action=new_movement')}
-                className={`${ICON_BUTTON} font-black text-[19px] leading-none`}
-                aria-label="Registrar movimiento financiero"
-              >
-                $
-              </button>
+              <>
+                <NotificationBell />
+                <PricePinGate />
+                <Link href="/ajustes" className={ICON_BUTTON} aria-label="Ajustes">
+                  <Settings size={19} />
+                </Link>
+              </>
             )}
-
-            {/* Campana — solo admin */}
-            {role === 'admin' && <NotificationBell />}
-            {role === 'admin' && <PricePinGate />}
-
-            {/* Ajustes — solo admin */}
-            {role === 'admin' && (
-              <button onClick={() => router.push('/ajustes')} className={ICON_BUTTON} aria-label="Ir a Ajustes">
-                <Settings size={18} />
-              </button>
-            )}
-
-            {/* Refrescar datos */}
             {role && (
-              <button onClick={handleRefresh} disabled={isRefreshing} className={ICON_BUTTON} aria-label="Refrescar datos">
-                <RefreshCw size={17} className={isRefreshing ? 'animate-spin' : ''} />
-              </button>
-            )}
-
-            {/* Cerrar sesión */}
-            {role && (
-              <button onClick={handleLogout} className={ICON_BUTTON} aria-label="Cerrar sesión">
-                <LogOut size={18} />
-              </button>
+              <>
+                <button onClick={handleRefresh} disabled={isRefreshing} className={ICON_BUTTON} aria-label="Actualizar datos">
+                  <RefreshCw size={18} className={isRefreshing ? 'animate-spin' : ''} />
+                </button>
+                <button onClick={handleLogout} className={ICON_BUTTON} aria-label="Cerrar sesión">
+                  <LogOut size={18} />
+                </button>
+              </>
             )}
           </div>
         </div>

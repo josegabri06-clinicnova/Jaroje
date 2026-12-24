@@ -4,16 +4,11 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import PhoneRequestCard from './PhoneRequestCard';
 import {
-  Calendar,
   User,
-  MapPin,
-  Copy,
-  Check,
+  MapPin, Check,
   CreditCard,
   FileText,
-  Clock,
-  HelpCircle,
-  Users,
+  Clock, Users,
   Compass,
   AlertTriangle,
   Upload,
@@ -23,16 +18,29 @@ import {
   X,
   Home,
   Info,
-  MessageSquare,
-  LogOut,
-  ReceiptText,
-  Lock
+  MessageSquare, ReceiptText,
+  Lock, type LucideIcon
 } from 'lucide-react';
 import { COMMON_PHOTOS, getRoomPhotos } from '@/lib/room-photos';
 import { getRoomTypeKey } from '@/lib/room-type';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { HOTEL_MAPS_URL } from '@/lib/hotel-location';
+import { toUploadFile } from '@/lib/compress-image';
+import { sendJson } from '@/lib/send-json';
+import { PortalHero } from '@/components/PortalHero';
+import { MessageScreen, messageActionClass } from '@/components/MessageScreen';
+
+const TITLE = 'font-display text-[22px] leading-tight text-zinc-900';
+
+function SectionTitle({ icon: Icon, children }: { icon: LucideIcon; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2.5 border-b border-zinc-100 pb-3">
+      <Icon size={19} className="shrink-0 text-brand" />
+      <h3 className={TITLE}>{children}</h3>
+    </div>
+  );
+}
 
 // Mapeo de fichas técnicas por tipo de habitación
 const ROOM_FEATURES: Record<string, { title: string; capacity: number; features: string[] }> = {
@@ -122,69 +130,8 @@ const ROOM_PHOTOS: Record<string, string[]> = {
   'casa': getRoomPhotos('casa', 18)
 };
 
-const PHOTO_CAPTIONS: Record<string, string[]> = {
-  'doble': [
-    'Habitación Doble - Cama principal',
-    'Habitación Doble - Vista general',
-    'Habitación Doble - Baño y detalles',
-    'Habitación Doble - Distribución'
-  ],
-  '1rec': [
-    'Condo 1 Recámara - Sala y comedor',
-    'Condo 1 Recámara - Recámara principal',
-    'Condo 1 Recámara - Cocina equipada',
-    'Condo 1 Recámara - Baño completo',
-    'Condo 1 Recámara - Terraza privada'
-  ],
-  '2rec': [
-    'Condominio 2 Dormitorios - Estancia principal',
-    'Condominio 2 Dormitorios - Recámara principal',
-    'Condominio 2 Dormitorios - Segunda recámara',
-    'Condominio 2 Dormitorios - Cocina equipada',
-    'Condominio 2 Dormitorios - Baño completo',
-    'Condominio 2 Dormitorios - Sala de estar',
-    'Condominio 2 Dormitorios - Comedor',
-    'Condominio 2 Dormitorios - Detalles decoración',
-    'Condominio 2 Dormitorios - Distribución interior',
-    'Condominio 2 Dormitorios - Balcón'
-  ],
-  '3rec': [
-    'Condominio 3 Dormitorios - Sala y comedor familiar',
-    'Condominio 3 Dormitorios - Cocina equipada',
-    'Condominio 3 Dormitorios - Recámara principal King',
-    'Condominio 3 Dormitorios - Segunda recámara familiar',
-    'Condominio 3 Dormitorios - Tercera recámara familiar',
-    'Condominio 3 Dormitorios - Baño completo',
-    'Condominio 3 Dormitorios - Terraza y vista exterior',
-    'Condominio 3 Dormitorios - Distribución recámaras',
-    'Condominio 3 Dormitorios - Detalles cocina',
-    'Condominio 3 Dormitorios - Segunda recámara'
-  ],
-  'casa': [
-    'Casa de Lujo - Estancia principal familiar',
-    'Casa de Lujo - Cocina de granito y antecomedor',
-    'Casa de Lujo - Recámara principal King',
-    'Casa de Lujo - Segunda recámara familiar',
-    'Casa de Lujo - Tercera recámara familiar',
-    'Casa de Lujo - Tina de hidromasaje',
-    'Casa de Lujo - Balcón y terraza superior',
-    'Casa de Lujo - Baño principal',
-    'Casa de Lujo - Acceso independiente',
-    'Casa de Lujo - Sala TV familiar'
-  ]
-};
 
-const COMMON_CAPTIONS = [
-  'Áreas Comunes - Alberca principal',
-  'Áreas Comunes - Patio y jardines',
-  'Áreas Comunes - Entrada y recepción'
-];
 
-const COMMON_CAPTIONS_EN = [
-  'Common Areas - Main pool',
-  'Common Areas - Patio & gardens',
-  'Common Areas - Entrance & front desk'
-];
 
 const ROOM_FEATURES_EN: Record<string, { title: string; capacity: number; features: string[] }> = {
   '1rec': {
@@ -265,73 +212,10 @@ const ROOM_FEATURES_EN: Record<string, { title: string; capacity: number; featur
   }
 };
 
-const PHOTO_CAPTIONS_EN: Record<string, string[]> = {
-  'doble': [
-    'Double Room - Main Bed',
-    'Double Room - General View',
-    'Double Room - Bathroom and Details',
-    'Double Room - Room Layout'
-  ],
-  '1rec': [
-    '1-Bedroom Condo - Living & Dining Area',
-    '1-Bedroom Condo - Main Bedroom',
-    '1-Bedroom Condo - Equipped Kitchen',
-    '1-Bedroom Condo - Full Bathroom',
-    '1-Bedroom Condo - Private Terrace'
-  ],
-  '2rec': [
-    '2-Bedroom Condo - Main Living Area',
-    '2-Bedroom Condo - Bedroom with double beds',
-    '2-Bedroom Condo - Bedroom with King Size bed',
-    '2-Bedroom Condo - Equipped Kitchen',
-    '2-Bedroom Condo - Full Bathroom',
-    '2-Bedroom Condo - Comfortable Living Room',
-    '2-Bedroom Condo - Dining Area',
-    '2-Bedroom Condo - Decoration Details',
-    '2-Bedroom Condo - Interior Distribution',
-    '2-Bedroom Condo - Outdoor Balcony'
-  ],
-  '3rec': [
-    '3-Bedroom Condo - Living & Family Dining Area',
-    '3-Bedroom Condo - Fully Equipped Kitchen',
-    '3-Bedroom Condo - Master Bedroom King',
-    '3-Bedroom Condo - Second Family Bedroom',
-    '3-Bedroom Condo - Third Family Bedroom',
-    '3-Bedroom Condo - Full Bathroom',
-    '3-Bedroom Condo - Balcony and Outdoor View',
-    '3-Bedroom Condo - Bedroom Layout',
-    '3-Bedroom Condo - Kitchen Details',
-    '3-Bedroom Condo - Second Bedroom View'
-  ],
-  'casa': [
-    'Luxury House - Main Family Living Room',
-    'Luxury House - Granite Kitchen & Dining Room',
-    'Luxury House - King Main Bedroom',
-    'Luxury House - Second Family Bedroom',
-    'Luxury House - Third Family Bedroom',
-    'Luxury House - Master Bathroom Hot Tub',
-    'Luxury House - Balcony & Upper Terrace',
-    'Luxury House - Private Full Bathroom',
-    'Luxury House - Independent Entrance',
-    'Luxury House - Ground Floor TV Room'
-  ]
-};
 
-const TRANSLATIONS: Record<'es' | 'en', any> = {
+const TRANSLATIONS = {
   es: {
-    title: 'CONDOMINIOS JAROJE',
-    subtitle: 'Tu paraíso en Huatulco, Oaxaca 🌴',
-    loading: 'Cargando los detalles de tu reservación...',
-    errorTitle: '¡Ups! Algo salió mal',
-    errorText: 'La reservación solicitada no existe o ha sido cancelada.',
-    whatsappContact: 'Contactar por WhatsApp',
-
-    state_solicitud: 'Solicitud recibida',
-    state_pago_pendiente: 'Pago pendiente',
-    state_confirmada: 'Reservación confirmada',
-    state_checkin_pendiente: 'Check-in pendiente',
-    state_hospedado: 'Hospedado',
-    state_finalizada: 'Finalizada',
+    subtitle: 'Tu paraíso en Huatulco, Oaxaca',
 
     stateTitle: 'Estado de la Reservación',
     partialPaymentTitle: 'Saldo Pendiente',
@@ -364,40 +248,15 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     amountSelected: 'Monto a pagar seleccionado',
     optionCard: 'Opción 1: Tarjeta de Crédito / Débito',
     payWithCard: 'Pagar con Tarjeta',
-    cardNote: 'Si realizas tu pago con tarjeta, no es necesario enviar comprobante.',
     optionTransfer: 'Opción 2: Transferencia o Depósito Bancario',
     payWithTransfer: 'Pagar por Transferencia Bancaria',
     uploadTransferReceipt: 'Subir Comprobante de Transferencia',
     transferNote: 'Obtén la cuenta CLABE oficial y sube tu comprobante para validación inmediata.',
 
     featuresTitle: 'Características del Alojamiento',
-    capacity: (c: number) => `Capacidad: ${c} Huéspedes`,
 
     photosTitle: 'Galería de Imágenes',
-    photosDesc: 'Visualiza las fotos reales de tu alojamiento y las hermosas áreas comunes de Condominios Jaroje.',
-    commonAreas: 'Áreas Comunes',
-    bedroomPhotos: 'Fotos del Alojamiento',
-    instructionsTitle: 'Instrucciones para tu Llegada',
-    howToGet: '¿Cómo llegar?',
-    locationLabel: 'Ubicación en Google Maps',
-    openMaps: 'Abrir en Google Maps',
-    receptionLabel: 'Ubicación de la Recepción',
-    checkinRulesTitle: 'Reglas y Horarios de Check-in',
-    checkinHoursTitle: 'Horario de Entrada',
-    checkinHoursDesc: 'El horario oficial de entrada es de 3:00 PM a 8:00 PM.',
-    lastMinuteDesc: 'Si estimas llegar después de las 8:00 PM, avísanos con anticipación.',
-    registerTitle: 'Registro y Firma',
-    registerDesc: 'Al llegar a recepción, te ayudaremos a firmar digitalmente tu contrato de hospedaje.',
-
-    room_casa: 'Casa Vacacional de 3 Dormitorios',
-    room_3rec: 'Condominio de 3 Recámaras',
-    room_2rec: 'Condominio de 2 Recámaras',
-    room_1rec: 'Condominio de 1 Recámara',
-    room_doble: 'Habitación Doble',
-
-    capacityLabel: 'Huéspedes',
     tapToZoom: '🔍 Toca cualquier imagen para abrir en pantalla completa',
-    stayGuide: 'Para garantizar una estancia agradable a todos nuestros huéspedes, te pedimos revisar la guía digital de tu alojamiento:',
     stayGuideBtn: 'GUÍA DE ALOJAMIENTO Y FOTOS',
     wifiInfoBtn: 'WiFi, claves e información',
     stayPolicies: '🚫 Políticas Básicas',
@@ -411,20 +270,7 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     lightboxOf: 'of',
     lightboxControls: 'Toca a los lados para navegar • Condominios Jaroje',
 
-    // Nuevas traducciones para edición de huéspedes e incidencias
-    editGuestsTitle: 'Modificar Huéspedes Registrados',
-    adultsLabel: 'Adultos',
-    childrenLabel: 'Niños (2-12 años)',
-    capacityInfo: (base: number, max: number) => `Capacidad sin costo adicional: ${base} huéspedes. Capacidad máxima: ${max} huéspedes.`,
-    extraChargeInfo: 'Cada persona extra tiene un costo adicional de $500 MXN por noche.',
-    estimatedTotal: 'Total de la estancia estimado:',
-    priceAdjustmentLabel: 'Ajuste por personas adicionales:',
-    maxCapacityExceeded: (max: number) => `La cantidad de huéspedes supera la capacidad máxima de la habitación (${max} personas).`,
-    atLeastOneAdult: 'Debe haber al menos 1 adulto registrado.',
-    confirmChanges: 'Confirmar Cambios',
-    saving: 'Guardando...',
-    editBtn: 'Editar',
-    exitBtn: 'Salir del portal',
+    // Incidencias
 
     maintenanceBtn: '🛠 Reportar un problema',
     maintenanceTitle: 'Reportar Incidencia de Mantenimiento',
@@ -432,13 +278,12 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     maintenanceDescPlaceholder: 'Describe detalladamente el problema para poder ayudarte...',
     sendReport: 'Enviar Reporte',
     reportSuccess: '¡Reporte enviado con éxito! El personal de mantenimiento lo revisará de inmediato.',
-    dniTitle: 'CHECK-IN DIGITAL (DNI, INE o Pasaporte)',
+    dniTitle: 'Check-in digital',
     dniSubtitle: 'Para completar tu check-in digital y agilizar tu llegada, por favor sube una foto de tu identificación oficial (DNI, INE o Pasaporte).',
     dniUploadButton: 'Sube tu Identificación',
     dniUploading: 'Subiendo identificación...',
     dniSuccess: 'Identificación registrada correctamente ✅',
     dniSuccessDesc: 'Hemos recibido tu identificación. Tu check-in digital está completo.',
-    dniError: 'No se pudo subir la identificación. Inténtalo de nuevo.',
     dniChangeButton: 'Cambiar Identificación 🔄',
     verifyTitle: 'Verifica que eres tú',
     verifyDesc: 'Para ver o cambiar tus documentos, escribe los 4 últimos dígitos del teléfono utilizado para tu reserva.',
@@ -450,19 +295,7 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     verifyNeeded: 'Verifica tu identidad para cambiar este documento.',
   },
   en: {
-    title: 'CONDOMINIOS JAROJE',
-    subtitle: 'Your paradise in Huatulco, Oaxaca 🌴',
-    loading: 'Loading your reservation details...',
-    errorTitle: 'Oops! Something went wrong',
-    errorText: 'The requested reservation does not exist or has been cancelled.',
-    whatsappContact: 'Contact on WhatsApp',
-
-    state_solicitud: 'Request received',
-    state_pago_pendiente: 'Awaiting Deposit',
-    state_confirmada: 'Booking confirmed',
-    state_checkin_pendiente: 'Check-in pending',
-    state_hospedado: 'In-house',
-    state_finalizada: 'Completed',
+    subtitle: 'Your paradise in Huatulco, Oaxaca',
 
     stateTitle: 'Reservation Status',
     partialPaymentTitle: 'Balance Due',
@@ -495,40 +328,15 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     amountSelected: 'Selected payment amount',
     optionCard: 'Option 1: Credit / Debit Card',
     payWithCard: 'Pay with Card',
-    cardNote: 'If you pay with a card, sending a receipt is not required.',
     optionTransfer: 'Option 2: Bank Transfer or Cash Deposit',
     payWithTransfer: 'Pay by Bank Transfer',
     uploadTransferReceipt: 'Upload Transfer Receipt',
     transferNote: 'Obtain the official bank details and upload your receipt for immediate verification.',
 
     featuresTitle: 'Accommodation Features',
-    capacity: (c: number) => `Capacity: ${c} Guests`,
 
     photosTitle: 'Photo Gallery',
-    photosDesc: 'View actual photos of your accommodation and the beautiful common areas of Condominios Jaroje.',
-    commonAreas: 'Common Areas',
-    bedroomPhotos: 'Accommodation Photos',
-    instructionsTitle: 'Arrival Instructions',
-    howToGet: 'How to get here?',
-    locationLabel: 'Location on Google Maps',
-    openMaps: 'Open in Google Maps',
-    receptionLabel: 'Front Desk Location',
-    checkinRulesTitle: 'Check-in Rules & Times',
-    checkinHoursTitle: 'Check-in Time',
-    checkinHoursDesc: 'Official entry time is from 3:00 PM to 8:00 PM.',
-    lastMinuteDesc: 'If you expect to arrive after 8:00 PM, please notify us in advance.',
-    registerTitle: 'Registration & Signing',
-    registerDesc: 'Upon arrival at the front desk, we will help you digitally sign your lodging agreement.',
-
-    room_casa: '3-Bedroom Vacation Home',
-    room_3rec: '3-Bedroom Condominium',
-    room_2rec: '2-Bedroom Condominium',
-    room_1rec: '1-Bedroom Condominium',
-    room_doble: 'Double Room',
-
-    capacityLabel: 'Guests',
     tapToZoom: '🔍 Tap any image to open in full screen',
-    stayGuide: 'To ensure a pleasant stay for all our guests, please review your accommodation digital guide:',
     stayGuideBtn: 'ACCOMMODATION GUIDE AND PHOTOS',
     wifiInfoBtn: 'WiFi, keys & info',
     stayPolicies: '🚫 Basic Policies',
@@ -543,19 +351,6 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     lightboxControls: 'Tap the sides to navigate • Condominios Jaroje',
 
     // New translations for guest modification and maintenance incidents
-    editGuestsTitle: 'Modify Registered Guests',
-    adultsLabel: 'Adults',
-    childrenLabel: 'Children (2-12 years)',
-    capacityInfo: (base: number, max: number) => `Included capacity: ${base} guests. Max capacity: ${max} guests.`,
-    extraChargeInfo: 'Each extra person has an additional cost of $500 MXN per night.',
-    estimatedTotal: 'Estimated total stay amount:',
-    priceAdjustmentLabel: 'Extra guests surcharge:',
-    maxCapacityExceeded: (max: number) => `The number of guests exceeds the maximum capacity of the room (${max} people).`,
-    atLeastOneAdult: 'At least 1 adult must be registered.',
-    confirmChanges: 'Confirm Changes',
-    saving: 'Saving...',
-    editBtn: 'Edit',
-    exitBtn: 'Exit portal',
 
     maintenanceBtn: '🛠 Report a problem',
     maintenanceTitle: 'Report a Maintenance Issue',
@@ -563,13 +358,12 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     maintenanceDescPlaceholder: 'Describe the problem in detail so we can help you...',
     sendReport: 'Submit Report',
     reportSuccess: 'Report submitted successfully! The maintenance staff will review it shortly.',
-    dniTitle: 'DIGITAL CHECK-IN (DNI, INE or Passport)',
+    dniTitle: 'Digital check-in',
     dniSubtitle: 'To complete your digital check-in and speed up your arrival, please upload a photo of your official ID (DNI, INE, or Passport).',
     dniUploadButton: 'Upload your ID',
     dniUploading: 'Uploading ID...',
     dniSuccess: 'ID successfully registered ✅',
     dniSuccessDesc: 'We have received your ID. Your digital check-in is complete.',
-    dniError: 'Failed to upload your ID. Please try again.',
     dniChangeButton: 'Change ID 🔄',
     verifyTitle: 'Verify it is you',
     verifyDesc: 'To view or change your documents, please enter the last 4 digits of the phone number used for your reservation.',
@@ -581,112 +375,6 @@ const TRANSLATIONS: Record<'es' | 'en', any> = {
     verifyNeeded: 'Verify your identity to change this document.',
   }
 };
-
-// Función para comprimir imágenes del lado del cliente
-const compressImage = (file: File): Promise<Blob | File> => {
-  return new Promise((resolve) => {
-    // Si no es una imagen (ej. PDF), no comprimir y retornar archivo original
-    if (!file.type.startsWith('image/')) {
-      resolve(file);
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = (event) => {
-      const img = new Image();
-      img.src = event.target?.result as string;
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-
-        // Dimensiones máximas recomendadas para la web
-        const MAX_WIDTH = 1200;
-        const MAX_HEIGHT = 1200;
-
-        if (width > height) {
-          if (width > MAX_WIDTH) {
-            height *= MAX_WIDTH / width;
-            width = MAX_WIDTH;
-          }
-        } else {
-          if (height > MAX_HEIGHT) {
-            width *= MAX_HEIGHT / height;
-            height = MAX_HEIGHT;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, width, height);
-
-        // Convertir a jpeg con calidad del 70% (reduce un archivo de 5MB a ~200KB)
-        canvas.toBlob((blob) => {
-          if (blob) {
-            resolve(new File([blob], file.name.replace(/\.[^/.]+$/, "") + ".jpg", {
-              type: 'image/jpeg',
-              lastModified: Date.now()
-            }));
-          } else {
-            resolve(file);
-          }
-        }, 'image/jpeg', 0.7);
-      };
-    };
-    reader.onerror = () => resolve(file);
-  });
-};
-
-// Cliente-side helper para obtener reglas de capacidad consolidadas del grupo o habitación
-function getGroupCapacityRules(booking: any) {
-  if (!booking) return { base: 6, max: 8 };
-
-  if (booking.rooms_detail && Array.isArray(booking.rooms_detail) && booking.rooms_detail.length > 0) {
-    let totalBase = 0;
-    let totalMax = 0;
-    booking.rooms_detail.forEach((r: any) => {
-      const rules = getCapacityRules(r.room_name || '');
-      totalBase += rules.base;
-      totalMax += rules.max;
-    });
-    return { base: totalBase, max: totalMax };
-  }
-
-  return getCapacityRules(booking.room_name || '');
-}
-
-function getIndividualRoomCapacityRules(booking: any) {
-  if (!booking) return { base: 6, max: 8 };
-  
-  if (booking.rooms_detail && Array.isArray(booking.rooms_detail) && booking.rooms_detail.length > 0) {
-    const currentRoom = booking.rooms_detail.find((r: any) => String(r.room_id) === String(booking.id));
-    if (currentRoom) {
-      return getCapacityRules(currentRoom.room_name || '');
-    }
-  }
-  
-  const firstRoomName = (booking.room_name || '').split(',')[0].trim();
-  return getCapacityRules(firstRoomName);
-}
-
-function getCapacityRules(roomNameOrId: string) {
-  // Si hay múltiples habitaciones (separadas por coma), sumar capacidades
-  const parts = roomNameOrId.split(',').map(p => p.trim()).filter(Boolean);
-  if (parts.length > 1) {
-    let totalBase = 0;
-    let totalMax = 0;
-    parts.forEach(part => {
-      const rules = getCapacityRulesForSingle(part);
-      totalBase += rules.base;
-      totalMax += rules.max;
-    });
-    return { base: totalBase, max: totalMax };
-  }
-  return getCapacityRulesForSingle(roomNameOrId);
-}
 
 function getCapacityRulesForSingle(roomNameOrId: string) {
   const r = (roomNameOrId || '').toLowerCase();
@@ -848,24 +536,15 @@ export default function PublicReservaPage() {
   const [paymentSplit, setPaymentSplit] = useState<'50' | '100'>('50');
   const [lang, setLang] = useState<'es' | 'en'>(() => checkInitialLanguage(queryLang, rawId));
 
-  const rawT = TRANSLATIONS[lang];
+  // En las reservas en dólares, los importes de los textos también van en dólares
   const t = React.useMemo(() => {
-    const clone: any = {};
-    for (const key in rawT) {
-      const val = rawT[key];
-      if (typeof val === 'function') {
-        clone[key] = (...args: any[]) => {
-          const res = val(...args);
-          return isUSD ? res.replace(/500 MXN/g, '25 USD').replace(/MXN/g, 'USD') : res;
-        };
-      } else if (typeof val === 'string') {
-        clone[key] = isUSD ? val.replace(/500 MXN/g, '25 USD').replace(/MXN/g, 'USD') : val;
-      } else {
-        clone[key] = val;
-      }
-    }
-    return clone;
-  }, [rawT, isUSD]);
+    const texts: typeof TRANSLATIONS.es = TRANSLATIONS[lang];
+    if (!isUSD) return texts;
+    const inUsd = (text: string) => text.replace(/500 MXN/g, '25 USD').replace(/MXN/g, 'USD');
+    return Object.fromEntries(Object.entries(texts).map(([key, text]) => [
+      key, typeof text === 'function' ? (...args: unknown[]) => inUsd((text as (...a: unknown[]) => string)(...args)) : inUsd(text),
+    ])) as unknown as typeof TRANSLATIONS.es;
+  }, [lang, isUSD]);
 
   // Sincronizar idioma si cambia el parámetro de búsqueda
   useEffect(() => {
@@ -875,13 +554,6 @@ export default function PublicReservaPage() {
   }, [queryLang]);
 
   // Estados para Modal de Edición de Huéspedes
-  const [showEditGuestsModal, setShowEditGuestsModal] = useState(false);
-  const [showOtaWarningModal, setShowOtaWarningModal] = useState(false);
-  const [tempRooms, setTempRooms] = useState<any[]>([]);
-  const [tempAdults, setTempAdults] = useState(1);
-  const [tempChildren, setTempChildren] = useState(0);
-  const [isUpdatingGuests, setIsUpdatingGuests] = useState(false);
-  const [updateGuestsError, setUpdateGuestsError] = useState('');
 
   // Estados para Modal de Mantenimiento
   const [showMaintenanceModal, setShowMaintenanceModal] = useState(false);
@@ -903,7 +575,6 @@ export default function PublicReservaPage() {
   const [facturaNotes, setFacturaNotas] = useState('');
   const [facturaPdf, setFacturaPdf] = useState<File | null>(null);
   const [facturaPdfName, setFacturaPdfName] = useState('');
-  const [facturaPdfUrl, setFacturaPdfUrl] = useState<string | null>(null);
   const [facturaSubmitting, setFacturaSubmitting] = useState(false);
   const [facturaSuccess, setFacturaSuccess] = useState(false);
   const [facturaError, setFacturaError] = useState('');
@@ -971,23 +642,18 @@ export default function PublicReservaPage() {
       if (!uploadJson.success) throw new Error(uploadJson.error || 'Error subiendo PDF');
 
       const pdfUrl = uploadJson.url;
-      setFacturaPdfUrl(pdfUrl);
 
       // 2. Guardar registro en billing_requests (via el mismo endpoint con JSON)
-      await fetch('/api/public/reserva/factura', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          reservationId: String(booking.id),
-          guestName: booking.guest_name,
-          roomName: booking.room_name,
-          amount: booking.deposit || booking.price || 0,
-          email: facturaEmail,
-          cfdiUse: facturaCfdi,
-          pdfUrl,
-          notes: facturaNotes
-        })
-      });
+      await sendJson('/api/public/reserva/factura', {
+        reservationId: String(booking.id),
+        guestName: booking.guest_name,
+        roomName: booking.room_name,
+        amount: booking.deposit || booking.price || 0,
+        email: facturaEmail,
+        cfdiUse: facturaCfdi,
+        pdfUrl,
+        notes: facturaNotes
+      }, 'PUT');
 
       // 3. Generar mensaje de WhatsApp
       const waMsgLines = [
@@ -1016,24 +682,14 @@ export default function PublicReservaPage() {
     setLang(newLang);
     if (!id) return;
     try {
-      await fetch('/api/public/reserva/change-language', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: String(id), language: newLang })
-      });
+      await sendJson('/api/public/reserva/change-language', { id: String(id), language: newLang });
     } catch (e) {
       console.error("Error updating language preference:", e);
     }
   };
 
-  const [copiedClabe, setCopiedClabe] = useState(false);
-  const [copiedConcept, setCopiedConcept] = useState(false);
 
-  // Estados para carga de comprobante
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Estados para carga de DNI/Pasaporte
   const [uploadingDni, setUploadingDni] = useState(false);
@@ -1052,11 +708,7 @@ export default function PublicReservaPage() {
     setVerifying(true);
     setVerifyError(null);
     try {
-      const res = await fetch('/api/public/reserva/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: String(id), last4: verifyLast4 })
-      });
+      const res = await sendJson('/api/public/reserva/verify', { id: String(id), last4: verifyLast4 });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success) {
         setVerifyLast4('');
@@ -1112,7 +764,7 @@ export default function PublicReservaPage() {
       setUploadingDni(true);
 
       try {
-        const fileToUpload = await compressImage(file);
+        const fileToUpload = await toUploadFile(file);
 
         const formData = new FormData();
         formData.append('id', String(id));
@@ -1142,39 +794,6 @@ export default function PublicReservaPage() {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0 && id) {
-      const file = e.target.files[0];
-      setSelectedFile(file);
-      setUploadError(null);
-      setUploading(true);
-
-      try {
-        const fileToUpload = await compressImage(file);
-
-        const formData = new FormData();
-        formData.append('id', String(id));
-        formData.append('file', fileToUpload);
-
-        const res = await fetch('/api/public/reserva', {
-          method: 'POST',
-          body: formData
-        });
-        const json = await res.json();
-        if (res.ok && json.success) {
-          setUploadedUrl(json.receiptUrl);
-          setReloadKey(k => k + 1);
-        } else {
-          setUploadError(json.code === 'verification_required' ? t.verifyNeeded : (json.error || 'Ocurrió un error al subir el comprobante.'));
-          if (json.code === 'verification_required') setReloadKey(k => k + 1);
-        }
-      } catch (err) {
-        setUploadError('Error de red al intentar subir el archivo.');
-      } finally {
-        setUploading(false);
-      }
-    }
-  };
 
   useEffect(() => {
     const cleanId = id || extractCleanBookingId(rawId);
@@ -1242,11 +861,6 @@ export default function PublicReservaPage() {
     }
   }, [queryAction, rawId, booking, lang]);
 
-  const copyToClipboard = (text: string, setCopied: (v: boolean) => void) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   const formatDateStr = (dateStr: string) => {
     if (!dateStr) return '—';
@@ -1279,9 +893,9 @@ export default function PublicReservaPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center p-6 text-center">
+      <div className="min-h-screen bg-app flex flex-col items-center justify-center p-6 text-center">
         <div className="w-12 h-12 border-4 border-indigo-600/30 border-t-indigo-600 rounded-full animate-spin mb-4" />
-        <p className="text-zinc-650 font-medium text-sm">
+        <p className="text-zinc-600 font-medium text-sm">
           {lang === 'en' ? 'Loading your reservation details...' : 'Cargando los detalles de tu reservación...'}
         </p>
       </div>
@@ -1290,25 +904,12 @@ export default function PublicReservaPage() {
 
   if (error || !booking) {
     return (
-      <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto">
-        <div className="w-16 h-16 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center mb-4 border border-rose-100">
-          <AlertTriangle size={32} />
-        </div>
-        <h2 className="text-zinc-900 font-extrabold text-lg mb-2">
-          {lang === 'en' ? 'Oops! Something went wrong' : '¡Ups! Algo salió mal'}
-        </h2>
-        <p className="text-zinc-600 text-sm mb-6">
-          {error || (lang === 'en' ? 'The requested reservation does not exist or has been cancelled.' : 'La reservación solicitada no existe o ha sido cancelada.')}
-        </p>
-        <a
-          href="https://wa.me/529581168698"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="bg-indigo-600 text-white font-bold text-sm py-3 px-6 rounded-xl shadow-md hover:bg-indigo-700 transition-all cursor-pointer"
-        >
-          {lang === 'en' ? 'Contact on WhatsApp' : 'Contactar por WhatsApp'}
-        </a>
-      </div>
+      <MessageScreen
+        title={lang === 'en' ? 'We could not open your reservation' : 'No pudimos abrir tu reservación'}
+        action={<a href="https://wa.me/529581168698" target="_blank" rel="noopener noreferrer" className={messageActionClass}>{lang === 'en' ? 'Contact us on WhatsApp' : 'Escríbenos por WhatsApp'}</a>}
+      >
+        {error || (lang === 'en' ? 'The requested reservation does not exist or has been cancelled.' : 'La reservación solicitada no existe o ha sido cancelada.')}
+      </MessageScreen>
     );
   }
 
@@ -1317,9 +918,9 @@ export default function PublicReservaPage() {
   if ((booking as any).locked) {
     const firstName = (booking as any).guest_first_name as string | undefined;
     return (
-      <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center p-6 max-w-md mx-auto">
+      <div className="min-h-screen bg-app flex flex-col items-center justify-center p-6 max-w-md mx-auto">
         <div className="w-full bg-white border border-zinc-100 rounded-3xl shadow-sm p-6 space-y-4 text-center">
-          <h1 className="text-zinc-900 font-extrabold text-lg">
+          <h1 className="font-display text-[28px] leading-tight text-zinc-900">
             {lang === 'en' ? `Hello${firstName ? `, ${firstName}` : ''}!` : `¡Hola${firstName ? `, ${firstName}` : ''}!`}
           </h1>
           <p className="text-zinc-600 text-sm">
@@ -1345,12 +946,9 @@ export default function PublicReservaPage() {
   const isRequestStatus = rawStatus === 'request';
   const isBedsConfirmed = rawStatus === 'confirmed' || rawStatus === '1';
 
-  const bPrice = Number(booking.price || 0);
-  const bDeposit = Number(booking.deposit || 0);
 
   const rawChannel = (booking.channel || '').toLowerCase();
   const rawName = (booking.guest_name || '').toLowerCase();
-  const rawNotes = (booking.notes || '').toLowerCase();
   const rawSource = ((booking as any).source || (booking as any).apiSource || (booking as any).referer || '').toLowerCase();
 
   // Es OTA únicamente si el canal oficial o la fuente es una agencia de viajes externa (Airbnb, Booking.com, VRBO, Expedia, etc.)
@@ -1497,44 +1095,19 @@ export default function PublicReservaPage() {
 
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-zinc-900 pb-16 font-sans">
-      <header className="bg-gradient-to-br from-teal-600 to-cyan-700 text-white text-center pt-7 pb-8 px-4 rounded-b-[28px] relative overflow-hidden flex flex-col items-center shadow-sm">
-        {/* Logotipo Oficial sobre placa blanca */}
-        <div className="bg-white rounded-2xl px-5 py-2 shadow-md mb-3">
-          <img 
-            src="/logo-jaroje-transparente.png" 
-            alt="Jaroje Condominios" 
-            className="h-20 md:h-24 object-contain" 
-          />
-        </div>
-
-        <p className="text-white/90 text-[11px] font-bold tracking-wider uppercase">{t.subtitle}</p>
-
-        {/* Selector de Idioma Centrado (sobre cabecera turquesa) */}
-        <div className="mt-4 flex items-center gap-1.5 bg-white/15 p-1 rounded-full border border-white/20 z-20 text-[10px] font-extrabold">
-          <button
-            onClick={() => changeLanguage('es')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'es' ? 'bg-white text-teal-700 shadow-sm font-black' : 'text-white/80 hover:text-white'}`}
-          >
-            <span>ESP</span>
-            <span>🇪🇸</span>
-          </button>
-          <button
-            onClick={() => changeLanguage('en')}
-            className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center gap-1 ${lang === 'en' ? 'bg-white text-teal-700 shadow-sm font-black' : 'text-white/80 hover:text-white'}`}
-          >
-            <span>ENG</span>
-            <span>🇺🇸</span>
-          </button>
-        </div>
-      </header>
+    <div className="min-h-screen bg-app text-zinc-900 pb-16 font-sans">
+      <PortalHero title="Condominios Jaroje" subtitle={t.subtitle} right={
+        <button type="button" onClick={() => changeLanguage(lang === 'es' ? 'en' : 'es')} className="cursor-pointer rounded-full border border-zinc-200 bg-white px-4 py-2.5 text-[13px] font-bold text-zinc-800">
+          {lang === 'es' ? 'English' : 'Español'}
+        </button>
+      } />
 
       <main className="max-w-md mx-auto px-4 mt-6 space-y-5">
 
         {/* 1. BARRA DE PROGRESO */}
         {currentState === 'liberada' ? (
           <div className="bg-rose-50 border border-rose-200 rounded-2xl p-5 text-center shadow-sm space-y-4">
-            <div className="w-12 h-12 bg-rose-105 text-rose-600 rounded-full flex items-center justify-center mx-auto mb-3 border border-rose-100">
+            <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto mb-3 border border-rose-100">
               <AlertTriangle size={24} />
             </div>
             <h3 className="text-rose-900 font-extrabold text-base tracking-tight uppercase">
@@ -1546,7 +1119,7 @@ export default function PublicReservaPage() {
             <div className="pt-1 border-t border-rose-100">
               <p className="text-[11px] text-rose-600 font-semibold mb-2.5">
                 {lang === 'en'
-                  ? '¿Would you like to book again with us?'
+                  ? 'Would you like to book again with us?'
                   : '¿Te gustaría hospedarte nuevamente con nosotros?'}
               </p>
               <a
@@ -1557,7 +1130,7 @@ export default function PublicReservaPage() {
               >
                 🏨 {lang === 'en' ? 'Book Again' : 'Reservar Nuevamente'}
               </a>
-              <p className="text-[10px] text-rose-500 mt-2 italic">
+              <p className="text-[11px] text-rose-500 mt-2 italic">
                 {lang === 'en'
                   ? 'Check availability and rates directly on our booking page.'
                   : 'Consulta disponibilidad y tarifas directamente en nuestra página de reservas.'}
@@ -1565,55 +1138,23 @@ export default function PublicReservaPage() {
             </div>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4 overflow-hidden relative">
-            <div className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest block border-b border-zinc-100 pb-1.5 mb-2.5">
-              {t.stateTitle}
-            </div>
-
-            <div className="flex justify-between items-center relative select-none px-1 overflow-x-auto scrollbar-none gap-4">
-              {/* Línea gris de fondo */}
-              <div className="absolute left-0 right-0 top-[14px] h-[3px] bg-zinc-100 rounded-full z-0" />
-
-              {/* Línea coloreada de progreso activo */}
-              <div
-                className="absolute left-0 top-[14px] h-[3px] bg-teal-600 rounded-full transition-all duration-500 z-0"
-                style={{
-                  width: `${(Math.max(0, activeIndex) / (steps.length - 1)) * 100}%`
-                }}
-              />
-
-              {steps.map((step, idx) => {
-                const isCompleted = idx < activeIndex;
-                const isActive = idx === activeIndex;
-                return (
-                  <div key={step.state} className="flex flex-col items-center relative z-10 flex-shrink-0">
-                    <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-300 ${isCompleted
-                          ? 'bg-teal-600 text-white shadow-sm'
-                          : isActive
-                            ? 'bg-white border-2 border-teal-600 text-teal-600 shadow-md ring-4 ring-teal-50 animate-pulse'
-                            : 'bg-white border border-zinc-250 text-zinc-400'
-                        }`}
-                    >
-                      {isCompleted ? <Check size={14} className="stroke-[3]" /> : idx + 1}
-                    </div>
-                    <span
-                      className={`text-[8.5px] mt-1.5 font-bold tracking-tight text-center max-w-[62px] block leading-tight ${isActive ? 'text-teal-600 font-black' : isCompleted ? 'text-zinc-700' : 'text-zinc-400'
-                        }`}
-                    >
-                      {step.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+          <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm">
+            <p className="text-[12px] font-semibold text-zinc-500">{t.stateTitle} · {lang === 'en' ? 'step' : 'paso'} {activeIndex + 1} {lang === 'en' ? 'of' : 'de'} {steps.length}</p>
+            <p className={`${TITLE} mt-1`}>{steps[activeIndex]?.label}</p>
+            <ol className="mt-3 flex gap-1.5" aria-hidden="true">
+              {steps.map((step, idx) => (
+                <li key={step.state} className={`h-1.5 flex-1 rounded-full ${idx < activeIndex ? 'bg-brand' : idx === activeIndex ? 'bg-gold' : 'bg-zinc-200'}`} />
+              ))}
+            </ol>
+            {steps[activeIndex + 1] && (
+              <p className="mt-2.5 text-[12px] font-medium text-zinc-500">{lang === 'en' ? 'Next' : 'Después'}: {steps[activeIndex + 1].label}</p>
+            )}
           </div>
         )}
 
         {/* 2. MENSAJE SEGÚN EL ESTADO */}
         {currentState !== 'liberada' && (
-          <div className="bg-teal-50/60 border border-teal-100 rounded-2xl p-4 shadow-sm relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-20 h-20 bg-teal-500/5 rounded-full -mr-6 -mt-6 pointer-events-none" />
+          <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-4">
             <p className="text-zinc-800 text-[13px] leading-relaxed font-semibold">
               {statusMessage}
             </p>
@@ -1631,7 +1172,7 @@ export default function PublicReservaPage() {
 
         {/* ALERTA DE PAGO PARCIAL / SALDO PENDIENTE (Solo para reservas directas) */}
         {currentState !== 'liberada' && !isPrepaidOta && booking.deposit > 0 && booking.balance > 0 && (
-          <div className="bg-amber-50 border border-amber-250/30 rounded-2xl p-4 flex gap-3 text-amber-900 text-xs shadow-sm">
+          <div className="bg-amber-50 border border-amber-200/30 rounded-2xl p-4 flex gap-3 text-amber-900 text-xs shadow-sm">
             <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5 animate-pulse" />
             <div className="space-y-1">
               <span className="font-extrabold block text-amber-950 uppercase tracking-wide">{t.partialPaymentTitle}</span>
@@ -1644,28 +1185,25 @@ export default function PublicReservaPage() {
 
         {/* 3. RESUMEN DE LA ESTANCIA */}
         <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
-          <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <FileText size={18} className="text-teal-600" />
-            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{t.summaryTitle}</h3>
-          </div>
+          <SectionTitle icon={FileText}>{t.summaryTitle}</SectionTitle>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{t.guest}</span>
               <strong className="text-zinc-900 font-bold text-[13px] block mt-0.5">{booking.guest_name}</strong>
             </div>
-            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{t.bookingId}</span>
               <strong className="text-zinc-900 font-bold text-[13px] block mt-0.5 flex items-center gap-1.5 flex-wrap">
                 <span>{booking.id}</span>
                 {booking.channel && (
-                  <span className="text-[9px] bg-zinc-200/80 text-zinc-600 font-extrabold px-1.5 py-0.5 rounded-md border border-zinc-300/35 uppercase tracking-wide">
+                  <span className="text-[11px] bg-zinc-200/80 text-zinc-600 font-extrabold px-1.5 py-0.5 rounded-md border border-zinc-300/35 uppercase tracking-wide">
                     {booking.channel}
                   </span>
                 )}
               </strong>
             </div>
-            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100 col-span-2">
+            <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100 col-span-2">
               <span className="text-zinc-500 font-semibold block">{t.accommodation}</span>
               {/* Desglose por habitación */}
               {booking.rooms_detail && booking.rooms_detail.length > 1 ? (
@@ -1709,10 +1247,10 @@ export default function PublicReservaPage() {
                           {!isOta && extraCharge > 0 && (
                             <div className="mt-1.5 flex items-center gap-1.5 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
                               <AlertTriangle size={10} className="text-amber-500 shrink-0" />
-                              <span className="text-amber-700 text-[10.5px] font-semibold">
+                              <span className="text-amber-700 text-[11px] font-semibold">
                                 {lang === 'en'
-                                  ? `${roomExtraGuests} extra guest(s) · +$${extraCharge.toLocaleString()} ${curr}`
-                                  : `${roomExtraGuests} huésped(es) extra · +$${extraCharge.toLocaleString()} ${curr}`}
+                                  ? `${roomExtraGuests} extra guest(s) · +$${extraCharge.toLocaleString('es-MX')} ${curr}`
+                                  : `${roomExtraGuests} huésped(es) extra · +$${extraCharge.toLocaleString('es-MX')} ${curr}`}
                               </span>
                             </div>
                           )}
@@ -1727,21 +1265,21 @@ export default function PublicReservaPage() {
                 </strong>
               )}
             </div>
-            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{t.checkin}</span>
               <span className="text-zinc-900 font-bold text-[11.5px] block mt-0.5">{formatDateStr(booking.check_in)}</span>
-              <span className="text-zinc-500 text-[10px] mt-0.5 block">{t.checkinTime}</span>
+              <span className="text-zinc-500 text-[11px] mt-0.5 block">{t.checkinTime}</span>
             </div>
-            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{t.checkout}</span>
               <span className="text-zinc-900 font-bold text-[11.5px] block mt-0.5">{formatDateStr(booking.check_out)}</span>
-              <span className="text-zinc-500 text-[10px] mt-0.5 block">{t.checkoutTime}</span>
+              <span className="text-zinc-500 text-[11px] mt-0.5 block">{t.checkoutTime}</span>
             </div>
-            <div className="bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
+            <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
               <span className="text-zinc-500 font-semibold block">{lang === 'en' ? 'Nights' : 'Estancia'}</span>
               <strong className="text-zinc-900 font-bold text-[13px] block mt-0.5">{t.nights(booking.nights)}</strong>
             </div>
-            <div className="bg-[#FAF9F6] p-3 rounded-xl border border-zinc-100 flex flex-col justify-between min-h-[110px]">
+            <div className="bg-zinc-50 p-3 rounded-xl border border-zinc-100 flex flex-col justify-between min-h-[110px]">
               <div>
                 <span className="text-zinc-500 font-semibold block mb-1">
                   {lang === 'en' ? 'Registered Guests' : 'Huéspedes registrados'}
@@ -1751,7 +1289,7 @@ export default function PublicReservaPage() {
                 </span>
                 {/* Nota de cargo extra: visible para todas las reservas directas (no OTA) */}
                 {!isOta && (
-                  <span className="text-zinc-700 text-[9.5px] font-normal mt-1 block leading-tight">
+                  <span className="text-zinc-700 text-[11px] font-normal mt-1 block leading-tight">
                     {t.unregisteredGuestNote}
                   </span>
                 )}
@@ -1762,7 +1300,7 @@ export default function PublicReservaPage() {
 
             {booking.notes && booking.notes.trim() && (
               <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-3.5 text-left col-span-2 mt-1 space-y-1">
-                <span className="text-[10px] font-extrabold text-amber-800 uppercase tracking-widest block">
+                <span className="text-[11px] font-extrabold text-amber-800 uppercase tracking-widest block">
                   {lang === 'en' ? '📝 Special Instructions / Observations' : '📝 Observaciones de tu Reservación'}
                 </span>
                 <p className="text-[11.5px] font-semibold text-amber-950 whitespace-pre-line leading-relaxed">
@@ -1776,10 +1314,7 @@ export default function PublicReservaPage() {
         {/* 4. ESTADO DE CUENTA (Expedia incluida: cobra en el hotel) */}
         {!isPrepaidOta && (
           <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-3.5">
-            <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-              <Clock size={18} className="text-teal-600" />
-              <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{t.accountTitle}</h3>
-            </div>
+            <SectionTitle icon={Clock}>{t.accountTitle}</SectionTitle>
 
             {/* Desglose de Pagos Colapsable */}
             {booking && booking.rooms_detail && booking.rooms_detail.length > 0 && (
@@ -1792,7 +1327,7 @@ export default function PublicReservaPage() {
                   <span className="flex items-center gap-1.5">
                     💵 {lang === 'en' ? 'Payment Breakdown' : 'Desglose de pagos'}
                   </span>
-                  <span className="text-[10px] text-zinc-400">
+                  <span className="text-[11px] text-zinc-400">
                     {showPaymentBreakdown ? '▲ ' + (lang === 'en' ? 'Hide' : 'Ocultar') : '▼ ' + (lang === 'en' ? 'Show' : 'Mostrar')}
                   </span>
                 </button>
@@ -1832,7 +1367,7 @@ export default function PublicReservaPage() {
                               <span className="font-semibold text-zinc-900 leading-snug truncate">
                                 🏨 {room.room_name}
                               </span>
-                              <span className="text-[10px] text-zinc-450 leading-normal">
+                              <span className="text-[11px] text-zinc-500 leading-normal">
                                 {detailText}
                               </span>
                             </div>
@@ -1842,7 +1377,7 @@ export default function PublicReservaPage() {
                           </div>
 
                           {/* Desglose de Impuestos Incluidos */}
-                          <div className="mt-1 pl-4 border-l border-zinc-200 space-y-0.5 text-[10px] text-zinc-400 w-full max-w-[280px]">
+                          <div className="mt-1 pl-4 border-l border-zinc-200 space-y-0.5 text-[11px] text-zinc-400 w-full max-w-[280px]">
                             <div className="flex justify-between w-full">
                               <span>{lang === 'en' ? 'Base Rate (excl. tax)' : 'Tarifa base (sin imp.)'}</span>
                               <span className="font-medium">${basePrice.toLocaleString('es-MX', { minimumFractionDigits: 2 })} {curr}</span>
@@ -1865,7 +1400,7 @@ export default function PublicReservaPage() {
             )}
 
             <div className="space-y-2 text-sm">
-              <div className="flex justify-between items-center text-zinc-650">
+              <div className="flex justify-between items-center text-zinc-600">
                 <span>{t.totalEstancia}</span>
                 <strong className="text-zinc-900 font-extrabold">
                   ${(extraChargesTotal > 0 ? basePriceWithoutExtras : booking.price).toLocaleString('es-MX')} {curr}
@@ -1941,17 +1476,12 @@ export default function PublicReservaPage() {
 
           return (
             <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
-              <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-                <CreditCard size={18} className="text-teal-600" />
-                <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">
-                  {hasPaid ? t.paymentTitlePending : t.paymentTitle}
-                </h3>
-              </div>
+              <SectionTitle icon={CreditCard}>{hasPaid ? t.paymentTitlePending : t.paymentTitle}</SectionTitle>
 
               {/* Selector de Anticipo o Total (solo si no ha abonado nada) */}
               {booking.deposit === 0 && (
                 <div className="space-y-2">
-                  <span className="text-[10px] font-extrabold uppercase text-zinc-400 tracking-wider block">{t.selectAmount}</span>
+                  <span className="text-[11px] font-extrabold uppercase text-zinc-400 tracking-wider block">{t.selectAmount}</span>
                   <div className="grid grid-cols-2 gap-2 bg-zinc-50 p-1 rounded-xl border border-zinc-200/40 shadow-inner">
                     <button
                       onClick={() => setPaymentSplit('50')}
@@ -1961,7 +1491,7 @@ export default function PublicReservaPage() {
                         }`}
                     >
                       <span>{t.anticipoSelector}</span>
-                      <span className={`text-[10px] opacity-90 mt-0.5 ${paymentSplit === '50' ? 'text-indigo-200' : 'text-zinc-500'}`}>
+                      <span className={`text-[11px] opacity-90 mt-0.5 ${paymentSplit === '50' ? 'text-indigo-200' : 'text-zinc-500'}`}>
                         ${(Math.ceil(booking.price * 0.5 * 100) / 100).toLocaleString('es-MX', { minimumFractionDigits: 2 })} {curr}
                       </span>
                     </button>
@@ -1973,7 +1503,7 @@ export default function PublicReservaPage() {
                         }`}
                     >
                       <span>{t.totalSelector}</span>
-                      <span className={`text-[10px] opacity-90 mt-0.5 ${paymentSplit === '100' ? 'text-indigo-200' : 'text-zinc-500'}`}>
+                      <span className={`text-[11px] opacity-90 mt-0.5 ${paymentSplit === '100' ? 'text-indigo-200' : 'text-zinc-500'}`}>
                         ${Number(booking.price.toFixed(2)).toLocaleString('es-MX', { minimumFractionDigits: 2 })} {curr}
                       </span>
                     </button>
@@ -1985,7 +1515,7 @@ export default function PublicReservaPage() {
 
               {/* Monto seleccionado explicito */}
               <div className="bg-indigo-50/40 border border-indigo-100/50 rounded-xl p-3.5 text-center">
-                <span className="text-[10px] font-extrabold text-indigo-600 uppercase tracking-wider block">{t.amountSelected}</span>
+                <span className="text-[11px] font-extrabold text-indigo-600 uppercase tracking-wider block">{t.amountSelected}</span>
                 <span className="text-xl font-black text-indigo-950">
                   ${targetAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} {curr}
                 </span>
@@ -2001,7 +1531,7 @@ export default function PublicReservaPage() {
                     <div className="space-y-3.5">
                       {/* Selector de Método USD (Wise vs PayPal) */}
                       <div className="space-y-1.5">
-                        <span className="text-[10px] font-extrabold uppercase text-indigo-600 tracking-wider block">
+                        <span className="text-[11px] font-extrabold uppercase text-indigo-600 tracking-wider block">
                           {lang === 'en' ? 'Select Payment Method (USD)' : 'Selecciona Método de Pago (USD)'}
                         </span>
                         <div className="grid grid-cols-2 gap-2 bg-zinc-100/80 p-1 rounded-xl border border-zinc-200/60 shadow-inner">
@@ -2016,13 +1546,13 @@ export default function PublicReservaPage() {
                           >
                             <span className="flex items-center gap-1">
                               <span>WISE</span>
-                              <span className={`text-[8.5px] font-extrabold px-1.5 py-0.2 rounded-full ${
+                              <span className={`text-[11px] font-extrabold px-1.5 rounded-full ${
                                 usdPaymentMethod === 'wise' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'
                               }`}>
                                 0% FEE
                               </span>
                             </span>
-                            <span className={`text-[10px] opacity-90 mt-0.5 ${usdPaymentMethod === 'wise' ? 'text-emerald-100' : 'text-zinc-500'}`}>
+                            <span className={`text-[11px] opacity-90 mt-0.5 ${usdPaymentMethod === 'wise' ? 'text-emerald-100' : 'text-zinc-500'}`}>
                               ${targetAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD
                             </span>
                           </button>
@@ -2038,13 +1568,13 @@ export default function PublicReservaPage() {
                           >
                             <span className="flex items-center gap-1">
                               <span>PAYPAL</span>
-                              <span className={`text-[8.5px] font-extrabold px-1.5 py-0.2 rounded-full ${
+                              <span className={`text-[11px] font-extrabold px-1.5 rounded-full ${
                                 usdPaymentMethod === 'paypal' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'
                               }`}>
                                 +5% FEE
                               </span>
                             </span>
-                            <span className={`text-[10px] opacity-90 mt-0.5 ${usdPaymentMethod === 'paypal' ? 'text-blue-100' : 'text-zinc-500'}`}>
+                            <span className={`text-[11px] opacity-90 mt-0.5 ${usdPaymentMethod === 'paypal' ? 'text-blue-100' : 'text-zinc-500'}`}>
                               ${paypalTotal.toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD
                             </span>
                           </button>
@@ -2053,7 +1583,7 @@ export default function PublicReservaPage() {
 
                       {usdPaymentMethod === 'wise' ? (
                         <div className="space-y-2">
-                          <span className="text-[10px] font-extrabold uppercase text-[#00A650] tracking-wider block">
+                          <span className="text-[11px] font-extrabold uppercase text-[#00A650] tracking-wider block">
                             {lang === 'en' ? 'Option 1: Wise Payment (No Extra Fee)' : 'Opción 1: Pago vía Wise (Sin Comisión Extra)'}
                           </span>
                           <a
@@ -2072,7 +1602,7 @@ export default function PublicReservaPage() {
                             <Upload size={14} className="text-zinc-200" />
                             {lang === 'en' ? 'Upload Wise Receipt' : 'Subir Comprobante de Wise'}
                           </a>
-                          <p className="text-[10px] text-zinc-500 italic text-center mt-1">
+                          <p className="text-[11px] text-zinc-500 italic text-center mt-1">
                             {lang === 'en'
                               ? 'Please complete your payment on Wise using the green button above, then upload your transaction screenshot or receipt.'
                               : 'Por favor realiza tu pago en Wise usando el botón verde de arriba, y luego sube tu comprobante o captura de pantalla.'}
@@ -2166,7 +1696,7 @@ export default function PublicReservaPage() {
                                   </ul>
                                 </div>
 
-                                <p className="text-[10px] text-zinc-500 italic mt-2 text-center">
+                                <p className="text-[11px] text-zinc-500 italic mt-2 text-center">
                                   {lang === 'en'
                                     ? 'If you have any questions during the process, feel free to let me know — I will be happy to assist.'
                                     : 'Si tienes alguna duda durante el proceso, no dudes en contactarme; con gusto te ayudaré.'}
@@ -2177,7 +1707,7 @@ export default function PublicReservaPage() {
                         </div>
                       ) : (
                         <div className="space-y-3">
-                          <span className="text-[10px] font-extrabold uppercase text-[#0070BA] tracking-wider block">
+                          <span className="text-[11px] font-extrabold uppercase text-[#0070BA] tracking-wider block">
                             {lang === 'en' ? 'Option 2: PayPal Payment (+5% Fee)' : 'Opción 2: Pago vía PayPal (+5% Comisión)'}
                           </span>
 
@@ -2221,7 +1751,7 @@ export default function PublicReservaPage() {
                             {lang === 'en' ? 'Upload PayPal Receipt' : 'Subir Comprobante de PayPal'}
                           </a>
 
-                          <p className="text-[10px] text-zinc-500 italic text-center mt-1">
+                          <p className="text-[11px] text-zinc-500 italic text-center mt-1">
                             {lang === 'en'
                               ? 'Please complete your payment on PayPal using the blue button above, then upload your transaction screenshot or receipt.'
                               : 'Por favor realiza tu pago en PayPal usando el botón azul de arriba, y luego sube tu comprobante o captura de pantalla.'}
@@ -2271,7 +1801,7 @@ export default function PublicReservaPage() {
                   {(booking.portal_settings?.show_card_payment !== false) && (
                     <>
                       <div className="space-y-2">
-                        <span className="text-[10px] font-extrabold uppercase text-indigo-600 tracking-wider block">{t.optionCard}</span>
+                        <span className="text-[11px] font-extrabold uppercase text-indigo-600 tracking-wider block">{t.optionCard}</span>
                         <a
                           href="https://link.mercadopago.com.mx/jaroje"
                           target="_blank"
@@ -2300,7 +1830,7 @@ export default function PublicReservaPage() {
 
                   {/* Método 2: Transferencia */}
                   <div className="space-y-2 pt-2">
-                    <span className="text-[10px] font-extrabold uppercase text-zinc-650 tracking-wider block">{t.optionTransfer}</span>
+                    <span className="text-[11px] font-extrabold uppercase text-zinc-600 tracking-wider block">{t.optionTransfer}</span>
                     <a
                       href={`/public/pago-transferencia?id=${booking.id}&amount=${targetAmount}&total=${totalBookingPrice}&paymentType=${paymentType}&name=${encodeURIComponent(booking.guest_name || '')}&phone=${encodeURIComponent(booking.phone || booking.guest_phone || booking.mobile || '')}&lang=${lang}`}
                       className="w-full bg-[#18181b] hover:bg-[#27272a] text-white font-bold text-sm py-3.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
@@ -2315,7 +1845,7 @@ export default function PublicReservaPage() {
                       <Upload size={14} className="text-zinc-600" />
                       {t.uploadTransferReceipt}
                     </a>
-                    <p className="text-[10px] text-zinc-500 italic text-center mt-1">{t.transferNote}</p>
+                    <p className="text-[11px] text-zinc-500 italic text-center mt-1">{t.transferNote}</p>
                   </div>
                 </>
               )}
@@ -2326,12 +1856,7 @@ export default function PublicReservaPage() {
         {/* SECCIÓN HISTORIAL DE COMPROBANTES DE TRANSFERENCIA (Solo si hay comprobantes subidos) */}
         {booking && booking.transfer_receipts && booking.transfer_receipts.length > 0 && (
           <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
-            <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-              <FileText size={18} className="text-zinc-650" />
-              <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">
-                {lang === 'en' ? 'Payment Receipts History' : 'Historial de Comprobantes'}
-              </h3>
-            </div>
+            <SectionTitle icon={FileText}>{lang === 'en' ? 'Payment receipts' : 'Tus comprobantes'}</SectionTitle>
             {renderVerifyBox()}
 
             <div className="space-y-3">
@@ -2344,10 +1869,10 @@ export default function PublicReservaPage() {
                 }) : '';
 
                 return (
-                  <div key={r.id} className="p-3.5 rounded-xl border border-zinc-150/80 bg-zinc-50/50 space-y-2">
+                  <div key={r.id} className="p-3.5 rounded-xl border border-zinc-200/80 bg-zinc-50/50 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-col">
-                        <span className="text-[9px] font-extrabold uppercase tracking-wider text-zinc-400 leading-none mb-1">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400 leading-none mb-1">
                           {r.status === 'approved' 
                             ? (lang === 'en' ? 'Approved Amount' : 'Monto Aprobado')
                             : (lang === 'en' ? 'Declared Amount' : 'Monto Declarado')}
@@ -2356,7 +1881,7 @@ export default function PublicReservaPage() {
                           {curr}${Number(r.amount || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                         </span>
                         {dateVal && (
-                          <span className="text-[10px] text-zinc-400 font-bold mt-0.5">
+                          <span className="text-[11px] text-zinc-400 font-bold mt-0.5">
                             {dateVal}
                           </span>
                         )}
@@ -2364,19 +1889,19 @@ export default function PublicReservaPage() {
                       
                       {/* Badge de estado */}
                       {r.status === 'pending' && (
-                        <span className="px-2.5 py-1 bg-amber-50 border border-amber-200 text-amber-700 font-black uppercase text-[9px] rounded-full flex items-center gap-1 select-none">
+                        <span className="px-2.5 py-1 bg-amber-50 border border-amber-200 text-amber-700 font-black uppercase text-[11px] rounded-full flex items-center gap-1 select-none">
                           <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse" />
                           {lang === 'en' ? 'In Review' : 'En revisión'}
                         </span>
                       )}
                       {r.status === 'approved' && (
-                        <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-emerald-700 font-black uppercase text-[9px] rounded-full flex items-center gap-1 select-none">
+                        <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-emerald-700 font-black uppercase text-[11px] rounded-full flex items-center gap-1 select-none">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
                           {lang === 'en' ? 'Approved' : 'Aprobado'}
                         </span>
                       )}
                       {r.status === 'rejected' && (
-                        <span className="px-2.5 py-1 bg-rose-50 border border-rose-200 text-rose-700 font-black uppercase text-[9px] rounded-full flex items-center gap-1 select-none">
+                        <span className="px-2.5 py-1 bg-rose-50 border border-rose-200 text-rose-700 font-black uppercase text-[11px] rounded-full flex items-center gap-1 select-none">
                           <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
                           {lang === 'en' ? 'Rejected' : 'Rechazado'}
                         </span>
@@ -2391,7 +1916,7 @@ export default function PublicReservaPage() {
                     )}
 
                     {r.status === 'pending' && (
-                      <p className="text-[10.5px] text-zinc-500 font-semibold leading-snug">
+                      <p className="text-[11px] text-zinc-500 font-semibold leading-snug">
                         {lang === 'en' 
                           ? 'We are verifying your transfer. Your booking status is safe.'
                           : 'Estamos validando tu transferencia. Tu reservación está protegida de cancelación.'}
@@ -2399,7 +1924,7 @@ export default function PublicReservaPage() {
                     )}
 
                     {r.status === 'approved' && (
-                      <p className="text-[10.5px] text-emerald-700 font-semibold leading-snug">
+                      <p className="text-[11px] text-emerald-700 font-semibold leading-snug">
                         {lang === 'en' 
                           ? 'This payment has been successfully confirmed and applied to your booking.'
                           : 'Este pago ha sido confirmado y aplicado a tu reservación exitosamente.'}
@@ -2408,12 +1933,12 @@ export default function PublicReservaPage() {
 
                     {r.receipt_url && (
 
-                    <div className="pt-1.5 flex items-center justify-between border-t border-zinc-150/40 mt-1">
+                    <div className="pt-1.5 flex items-center justify-between border-t border-zinc-200/40 mt-1">
                       <a
                         href={r.receipt_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-[10.5px] font-bold text-indigo-650 hover:text-indigo-800 flex items-center gap-1 cursor-pointer select-none"
+                        className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer select-none"
                       >
                         <FileText size={12} />
                         {lang === 'en' ? 'View Document' : 'Ver Comprobante'}
@@ -2436,10 +1961,10 @@ export default function PublicReservaPage() {
                 <User size={20} className="text-indigo-600" />
               </div>
               <div>
-                <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">
+                <h3 className={TITLE}>
                   {t.dniTitle}
                 </h3>
-                <p className="text-[10.5px] text-zinc-500 font-medium leading-tight mt-0.5">
+                <p className="text-[11px] text-zinc-500 font-medium leading-tight mt-0.5">
                   {lang === 'en' ? 'Complete your digital check-in' : 'Completa tu check-in digital'}
                 </p>
               </div>
@@ -2476,7 +2001,7 @@ export default function PublicReservaPage() {
                       href={uploadedDniUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10.5px] font-extrabold rounded-lg transition-colors border border-indigo-100 shadow-xs cursor-pointer"
+                      className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-extrabold rounded-lg transition-colors border border-indigo-100 shadow-xs cursor-pointer"
                     >
                       {lang === 'en' ? 'Open PDF' : 'Abrir PDF'}
                     </a>
@@ -2484,7 +2009,7 @@ export default function PublicReservaPage() {
                 ) : (
                   <div 
                     onClick={() => setZoomImage(uploadedDniUrl)}
-                    className="relative rounded-xl overflow-hidden border border-zinc-200 shadow-sm max-w-xs mx-auto cursor-zoom-in hover:brightness-95 transition-all bg-white"
+                    className="relative rounded-xl overflow-hidden border border-zinc-200 shadow-sm max-w-xs mx-auto cursor-zoom-in-95 hover:brightness-95 transition-all bg-white"
                   >
                     <img
                       src={uploadedDniUrl}
@@ -2515,7 +2040,7 @@ export default function PublicReservaPage() {
                   <Check size={16} className="shrink-0" />
                   <span>{lang === 'en' ? 'Check-in Completed ✅' : 'Check-in Completado ✅'}</span>
                 </div>
-                <p className="text-[11px] text-zinc-650 leading-relaxed font-medium">
+                <p className="text-[11px] text-zinc-600 leading-relaxed font-medium">
                   {lang === 'en' 
                     ? 'Your registration has been completed by reception. Welcome to Condominios Jaroje!' 
                     : 'Tu registro ha sido completado por la recepción. ¡Bienvenido a Condominios Jaroje!'}
@@ -2523,7 +2048,7 @@ export default function PublicReservaPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                <p className="text-[12.5px] text-zinc-650 leading-relaxed font-medium">
+                <p className="text-[12.5px] text-zinc-600 leading-relaxed font-medium">
                   {t.dniSubtitle}
                 </p>
 
@@ -2566,10 +2091,10 @@ export default function PublicReservaPage() {
                 <ReceiptText size={20} className="text-indigo-600" />
               </div>
               <div>
-                <h3 className="font-extrabold text-zinc-900 text-[13.5px] uppercase tracking-wider">
+                <h3 className={TITLE}>
                   {lang === 'en' ? 'Invoice Request' : 'Solicitar Factura'}
                 </h3>
-                <p className="text-[10.5px] text-zinc-500 font-medium leading-tight mt-0.5">
+                <p className="text-[11px] text-zinc-500 font-medium leading-tight mt-0.5">
                   {lang === 'en' ? 'Upload your Constancia and we will send you your CFDI in 48 hrs.' : 'Sube tu Constancia de Situación Fiscal y te enviamos tu CFDI en 48 hrs hábiles.'}
                 </p>
               </div>
@@ -2581,7 +2106,6 @@ export default function PublicReservaPage() {
                 setFacturaNotas('');
                 setFacturaPdf(null);
                 setFacturaPdfName('');
-                setFacturaPdfUrl(null);
                 setFacturaSuccess(false);
                 setFacturaError('');
                 setFacturaWhatsappMsg('');
@@ -2590,29 +2114,26 @@ export default function PublicReservaPage() {
               className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
             >
               <ReceiptText size={17} />
-              {lang === 'en' ? '📄 Request Invoice' : '📄 Solicitar Factura'}
+              {lang === 'en' ? 'Request Invoice' : 'Solicitar Factura'}
             </button>
-            <p className="text-[9.5px] text-zinc-400 text-center mt-2 italic">❌ NO REFACTURAMOS</p>
+            <p className="text-[11px] text-zinc-400 text-center mt-2 italic">❌ NO REFACTURAMOS</p>
           </div>
         )}
 
         {/* 6. CARACTERÍSTICAS DEL ALOJAMIENTO */}
         <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
-          <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <Home size={18} className="text-teal-600" />
-            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{t.featuresTitle}</h3>
-          </div>
+          <SectionTitle icon={Home}>{t.featuresTitle}</SectionTitle>
 
           <div className="space-y-3.5">
-            <div className="bg-[#FAF9F6] border border-zinc-200/40 rounded-xl p-3 flex items-center text-xs">
+            <div className="bg-zinc-50 border border-zinc-200/40 rounded-xl p-3 flex items-center text-xs">
               <span className="text-zinc-700 font-extrabold uppercase tracking-wide">
                 {featuresData.title}
               </span>
             </div>
 
-            <ul className="grid grid-cols-1 gap-2 text-xs text-zinc-650">
+            <ul className="grid grid-cols-1 gap-2 text-xs text-zinc-600">
               {featuresData.features.map((feature, index) => (
-                <li key={index} className="flex items-start gap-2 bg-[#FAF9F6] border border-zinc-100 p-2.5 rounded-xl">
+                <li key={index} className="flex items-start gap-2 bg-zinc-50 border border-zinc-100 p-2.5 rounded-xl">
                   <span className="text-indigo-600 mt-0.5 font-bold leading-none">•</span>
                   <span className="font-medium text-zinc-700">{feature}</span>
                 </li>
@@ -2623,13 +2144,10 @@ export default function PublicReservaPage() {
 
         {/* 7. CARRUSEL DE FOTOGRAFÍAS */}
         <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-4">
-          <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <Compass size={18} className="text-teal-600" />
-            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{t.photosTitle}</h3>
-          </div>
+          <SectionTitle icon={Compass}>{t.photosTitle}</SectionTitle>
 
           <div className="relative group">
-            <div className="flex gap-3 overflow-x-auto snap-x scrollbar-none pb-2 px-1">
+            <div className="flex gap-3 overflow-x-auto snap-x no-scrollbar pb-2 px-1">
               {photos.map((src, index) => (
                 <div
                   key={index}
@@ -2640,28 +2158,25 @@ export default function PublicReservaPage() {
                 </div>
               ))}
             </div>
-            <p className="text-[10px] text-zinc-400 text-center mt-1.5 italic">{t.tapToZoom}</p>
+            <p className="text-[11px] text-zinc-400 text-center mt-1.5 italic">{t.tapToZoom}</p>
           </div>
         </div>
 
         {/* 8. INFORMACIÓN PARA TU ESTANCIA */}
         <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-3.5">
-          <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <Info size={18} className="text-teal-600" />
-            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{lang === 'en' ? 'Stay Information' : 'Información para tu estancia'}</h3>
-          </div>
+          <SectionTitle icon={Info}>{lang === 'en' ? 'Stay Information' : 'Información para tu estancia'}</SectionTitle>
 
-          <div className="space-y-3 text-xs leading-relaxed text-zinc-650">
+          <div className="space-y-3 text-xs leading-relaxed text-zinc-600">
             {/* WiFi Block */}
             {isConfirmed ? (
               <>
                 <button
                   onClick={() => setShowWifiInfo(!showWifiInfo)}
-                  className="w-full py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-bold rounded-xl text-center flex items-center justify-center gap-2 border border-zinc-350/40 transition-all cursor-pointer select-none"
+                  className="w-full py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-bold rounded-xl text-center flex items-center justify-center gap-2 border border-zinc-300/40 transition-all cursor-pointer select-none"
                 >
                   <span>📶</span>
                   {t.wifiInfoBtn}
-                  <span className="text-[10px] text-zinc-400">
+                  <span className="text-[11px] text-zinc-400">
                     {showWifiInfo ? '▲' : '▼'}
                   </span>
                 </button>
@@ -2669,21 +2184,21 @@ export default function PublicReservaPage() {
                   <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4.5 space-y-4 animate-in fade-in slide-in-from-top-3 duration-200">
                     {/* Wi-Fi & Keys Section */}
                     <div className="space-y-2 text-left">
-                      <h4 className="font-extrabold text-zinc-900 text-[11px] uppercase tracking-wider flex items-center gap-1.5 border-b border-zinc-150 pb-1">
+                      <h4 className="font-extrabold text-zinc-900 text-[11px] uppercase tracking-wider flex items-center gap-1.5 border-b border-zinc-200 pb-1">
                         🔑 {lang === 'en' ? 'Access & Credentials' : 'Acceso y Claves'}
                       </h4>
                       {booking.access_codes ? (
                       <div className="grid grid-cols-3 gap-2 text-[11px]">
-                        <div className="bg-white p-2 rounded-lg border border-zinc-150 text-center">
-                          <span className="text-zinc-500 block text-[9px] font-semibold uppercase">{lang === 'en' ? 'WiFi Network' : 'Red WiFi'}</span>
+                        <div className="bg-white p-2 rounded-lg border border-zinc-200 text-center">
+                          <span className="text-zinc-500 block text-[11px] font-semibold uppercase">{lang === 'en' ? 'WiFi Network' : 'Red WiFi'}</span>
                           <strong className="text-zinc-900 font-extrabold select-all">{booking.access_codes.wifiNetwork}</strong>
                         </div>
-                        <div className="bg-white p-2 rounded-lg border border-zinc-150 text-center">
-                          <span className="text-zinc-500 block text-[9px] font-semibold uppercase">{lang === 'en' ? 'Password' : 'Contraseña'}</span>
+                        <div className="bg-white p-2 rounded-lg border border-zinc-200 text-center">
+                          <span className="text-zinc-500 block text-[11px] font-semibold uppercase">{lang === 'en' ? 'Password' : 'Contraseña'}</span>
                           <strong className="text-zinc-900 font-extrabold select-all">{booking.access_codes.wifiPassword}</strong>
                         </div>
-                        <div className="bg-white p-2 rounded-lg border border-zinc-150 text-center">
-                          <span className="text-zinc-500 block text-[9px] font-semibold uppercase">{lang === 'en' ? 'Gate Code' : 'Código de Portón'}</span>
+                        <div className="bg-white p-2 rounded-lg border border-zinc-200 text-center">
+                          <span className="text-zinc-500 block text-[11px] font-semibold uppercase">{lang === 'en' ? 'Gate Code' : 'Código de Portón'}</span>
                           <strong className="text-zinc-900 font-extrabold select-all">{booking.access_codes.gateCode}</strong>
                         </div>
                       </div>
@@ -2698,7 +2213,7 @@ export default function PublicReservaPage() {
 
                     {/* Important Info Section */}
                     <div className="space-y-2 text-left">
-                      <h4 className="font-extrabold text-zinc-900 text-[11px] uppercase tracking-wider flex items-center gap-1.5 border-b border-zinc-150 pb-1">
+                      <h4 className="font-extrabold text-zinc-900 text-[11px] uppercase tracking-wider flex items-center gap-1.5 border-b border-zinc-200 pb-1">
                         ℹ️ {lang === 'en' ? 'Important Information' : 'Información importante'}
                       </h4>
                       <ul className="space-y-1.5 pl-1 text-[11.5px] text-zinc-700">
@@ -2723,20 +2238,20 @@ export default function PublicReservaPage() {
 
                     {/* Schedules Section */}
                     <div className="space-y-2 text-left">
-                      <h4 className="font-extrabold text-zinc-900 text-[11px] uppercase tracking-wider flex items-center gap-1.5 border-b border-zinc-150 pb-1">
+                      <h4 className="font-extrabold text-zinc-900 text-[11px] uppercase tracking-wider flex items-center gap-1.5 border-b border-zinc-200 pb-1">
                         ⏰ {lang === 'en' ? 'Schedules' : 'Horarios'}
                       </h4>
                       <div className="grid grid-cols-3 gap-2 text-[11px] text-zinc-700">
-                        <div className="bg-white p-2 rounded-lg border border-zinc-150 text-center flex flex-col justify-center">
-                          <span className="text-zinc-500 block text-[9px] font-semibold uppercase">{lang === 'en' ? 'Pool' : 'Alberca'}</span>
+                        <div className="bg-white p-2 rounded-lg border border-zinc-200 text-center flex flex-col justify-center">
+                          <span className="text-zinc-500 block text-[11px] font-semibold uppercase">{lang === 'en' ? 'Pool' : 'Alberca'}</span>
                           <span className="font-bold text-zinc-800 leading-tight">9:00 – 22:00</span>
                         </div>
-                        <div className="bg-white p-2 rounded-lg border border-zinc-150 text-center flex flex-col justify-center">
-                          <span className="text-zinc-500 block text-[9px] font-semibold uppercase">{lang === 'en' ? 'Reception' : 'Recepción'}</span>
+                        <div className="bg-white p-2 rounded-lg border border-zinc-200 text-center flex flex-col justify-center">
+                          <span className="text-zinc-500 block text-[11px] font-semibold uppercase">{lang === 'en' ? 'Reception' : 'Recepción'}</span>
                           <span className="font-bold text-zinc-800 leading-tight">8:00 – 20:00</span>
                         </div>
-                        <div className="bg-white p-2 rounded-lg border border-zinc-150 text-center flex flex-col justify-center">
-                          <span className="text-zinc-500 block text-[9px] font-semibold uppercase">WhatsApp</span>
+                        <div className="bg-white p-2 rounded-lg border border-zinc-200 text-center flex flex-col justify-center">
+                          <span className="text-zinc-500 block text-[11px] font-semibold uppercase">WhatsApp</span>
                           <span className="font-bold text-zinc-800 leading-tight">9:00 – 16:00</span>
                         </div>
                       </div>
@@ -2746,7 +2261,7 @@ export default function PublicReservaPage() {
               </>
             ) : (
               <div className="bg-amber-50/60 border border-amber-100 rounded-xl p-3 mt-2 text-center">
-                <span className="text-amber-800 text-[10.5px] font-bold block">
+                <span className="text-amber-800 text-[11px] font-bold block">
                   {lang === 'en'
                     ? '📶 Wi-Fi details and access codes will be enabled automatically once your deposit is registered.'
                     : '📶 Los datos de Wi-Fi y claves se habilitarán automáticamente una vez registrado tu anticipo.'}
@@ -2759,11 +2274,11 @@ export default function PublicReservaPage() {
               <>
                 <button
                   onClick={() => setShowCancellationPolicies(!showCancellationPolicies)}
-                  className="w-full py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-bold rounded-xl text-center flex items-center justify-center gap-2 border border-zinc-350/40 transition-all cursor-pointer select-none mt-2"
+                  className="w-full py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-bold rounded-xl text-center flex items-center justify-center gap-2 border border-zinc-300/40 transition-all cursor-pointer select-none mt-2"
                 >
                   <span>📋</span>
                   {lang === 'en' ? 'Cancellation Policies' : 'Políticas de Cancelación'}
-                  <span className="text-[10px] text-zinc-400">
+                  <span className="text-[11px] text-zinc-400">
                     {showCancellationPolicies ? '▲' : '▼'}
                   </span>
                 </button>
@@ -2793,8 +2308,8 @@ export default function PublicReservaPage() {
               </>
             )}
 
-            <div className="bg-[#FAF9F6] border border-zinc-200/50 rounded-xl p-3 space-y-2 mt-2">
-              <h4 className="font-extrabold text-zinc-900 uppercase text-[10px] tracking-wide">{t.stayPolicies}</h4>
+            <div className="bg-zinc-50 border border-zinc-200/50 rounded-xl p-3 space-y-2 mt-2">
+              <h4 className="font-extrabold text-zinc-900 uppercase text-[11px] tracking-wide">{t.stayPolicies}</h4>
               <ul className="list-disc pl-4 space-y-1">
                 <li>{t.policyPets}</li>
                 <li>{t.policySmoke}</li>
@@ -2806,13 +2321,10 @@ export default function PublicReservaPage() {
 
         {/* 9. CÓMO LLEGAR */}
         <div className="bg-white rounded-2xl p-5 border border-zinc-200/60 shadow-sm space-y-3.5">
-          <div className="flex items-center gap-2 border-b border-zinc-100 pb-2.5">
-            <MapPin size={18} className="text-teal-600" />
-            <h3 className="font-extrabold text-zinc-900 text-[14.5px] uppercase tracking-wider">{lang === 'en' ? 'Location & Directions' : 'Ubicación y Cómo Llegar'}</h3>
-          </div>
+          <SectionTitle icon={MapPin}>{lang === 'en' ? 'Location & Directions' : 'Ubicación y Cómo Llegar'}</SectionTitle>
 
           <div className="space-y-3 text-xs">
-            <p className="text-zinc-650 leading-relaxed whitespace-pre-line">{t.locationDesc}</p>
+            <p className="text-zinc-600 leading-relaxed whitespace-pre-line">{t.locationDesc}</p>
             <a
               href={HOTEL_MAPS_URL}
               target="_blank"
@@ -2846,7 +2358,7 @@ export default function PublicReservaPage() {
                 setMaintenanceSuccess(false);
                 setShowMaintenanceModal(true);
               }}
-              className="w-full bg-zinc-800 hover:bg-zinc-750 text-white font-extrabold text-sm py-4 rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer text-center border border-zinc-700"
+              className="w-full bg-zinc-800 hover:bg-zinc-700 text-white font-extrabold text-sm py-4 rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer text-center border border-zinc-700"
             >
               {t.maintenanceBtn}
             </button>
@@ -2866,7 +2378,7 @@ export default function PublicReservaPage() {
 
       {/* MODAL SOLICITAR FACTURA */}
       {showFacturaModal && booking && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[95vh] flex flex-col">
             {/* Header */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 bg-indigo-600 text-white">
@@ -2948,7 +2460,7 @@ export default function PublicReservaPage() {
                         ) : (
                           <span className="text-[11.5px] font-semibold text-zinc-500">Toca aquí para seleccionar tu PDF</span>
                         )}
-                        <span className="text-[10px] text-zinc-400 block mt-0.5">Máx. 10 MB · Solo PDF</span>
+                        <span className="text-[11px] text-zinc-400 block mt-0.5">Máx. 10 MB · Solo PDF</span>
                       </div>
                       <input type="file" accept=".pdf,application/pdf" className="hidden" onChange={handleFacturaPdfChange} />
                     </label>
@@ -2969,7 +2481,7 @@ export default function PublicReservaPage() {
                   </div>
 
                   {/* Aviso importante */}
-                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-[10.5px] text-amber-800 font-semibold leading-relaxed">
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-800 font-semibold leading-relaxed">
                     ⏳ Recibirás tu factura en un plazo de <strong>48 horas hábiles</strong> por este medio.<br />
                     <span className="text-red-600 font-extrabold">❌ NO REFACTURAMOS.</span>
                   </div>
@@ -3022,7 +2534,7 @@ export default function PublicReservaPage() {
                     <p className="text-[12px] text-zinc-800 font-bold">
                       Recibirás tu factura en un plazo de 48 horas hábiles.
                     </p>
-                    <p className="text-[10px] text-zinc-400 italic">
+                    <p className="text-[11px] text-zinc-400 italic">
                       El botón abrirá WhatsApp con todos los datos de tu solicitud prellenados.
                     </p>
                   </div>
@@ -3041,7 +2553,7 @@ export default function PublicReservaPage() {
       )}
 
       {/* Footer */}
-      <footer className="text-center text-zinc-500 text-[10px] mt-12 px-4 space-y-1">
+      <footer className="text-center text-zinc-500 text-[11px] mt-12 px-4 space-y-1">
         <p>{t.footerRights}</p>
         <p>{t.footerHelp}</p>
       </footer>
@@ -3087,307 +2599,21 @@ export default function PublicReservaPage() {
             </button>
           </div>
 
-          <div className="text-center text-zinc-500 text-[10px] pb-2">
+          <div className="text-center text-zinc-500 text-[11px] pb-2">
             {t.lightboxControls}
-          </div>
-        </div>
-      )}
-
-      {/* MODAL EDITAR HUÉSPEDES */}
-      {showEditGuestsModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-zinc-150 animate-in fade-in zoom-in-95 duration-200 max-h-[85vh] flex flex-col">
-            <div className="flex justify-between items-center border-b border-zinc-100 pb-3 shrink-0">
-              <h3 className="font-black text-zinc-900 text-base uppercase tracking-wider">{t.editGuestsTitle}</h3>
-              <button
-                onClick={() => setShowEditGuestsModal(false)}
-                className="text-zinc-400 hover:text-zinc-650 p-1.5 rounded-full hover:bg-zinc-100 transition-all cursor-pointer animate-none"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="mt-4 overflow-y-auto pr-1 flex-1 space-y-5">
-              {/* Información de capacidades */}
-              <div className="bg-[#FAF9F6] border border-zinc-200/50 rounded-2xl p-3.5 space-y-1.5 text-xs text-zinc-650">
-                <p className="font-bold text-zinc-800">
-                  {booking.rooms_detail && booking.rooms_detail.length > 1
-                    ? `Capacidad máxima del grupo: ${booking.rooms_detail.reduce((sum: number, r: any) => sum + getIndividualRoomCapacityRules(r).max, 0)} huéspedes.`
-                    : t.capacityInfo(getIndividualRoomCapacityRules(booking).base, getIndividualRoomCapacityRules(booking).max)}
-                </p>
-                <p className="text-[11px] text-zinc-500">
-                  {t.extraChargeInfo}
-                </p>
-              </div>
-
-              {/* Lista de Habitaciones para Editar */}
-              <div className="space-y-6 divide-y divide-zinc-100">
-                {(() => {
-                  const updateRoomCount = (idx: number, field: 'numAdult' | 'numChild', val: number) => {
-                    setTempRooms(prev => prev.map((r, i) => {
-                      if (i === idx) {
-                        const newVal = Math.max(field === 'numAdult' ? 1 : 0, val);
-                        const total = field === 'numAdult' ? newVal + r.numChild : r.numAdult + newVal;
-                        if (total > r.max) return r;
-                        return { ...r, [field]: newVal };
-                      }
-                      return r;
-                    }));
-                  };
-
-                  return tempRooms.map((room, idx) => (
-                    <div key={idx} className="pt-4 first:pt-0">
-                      <h4 className="font-black text-zinc-850 text-xs uppercase mb-2.5 flex items-center gap-1.5">
-                        🏨 {room.room_name}
-                      </h4>
-                      
-                      <div className="bg-[#FAF9F6] border border-zinc-200/35 rounded-xl px-3 py-1.5 mb-3 text-[10.5px] text-zinc-500 font-semibold inline-block">
-                        Capacidad base: {room.base} · Máxima: {room.max}
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3.5">
-                        {/* Controles de Adultos */}
-                        <div className="flex items-center justify-between bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
-                          <div>
-                            <span className="font-bold text-zinc-800 text-xs block">{t.adultsLabel}</span>
-                            <span className="text-[9px] text-zinc-400 block">Edad 13+</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => updateRoomCount(idx, 'numAdult', room.numAdult - 1)}
-                              disabled={room.numAdult <= 1}
-                              className="w-7 h-7 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-855 flex items-center justify-center font-bold text-sm transition-all disabled:opacity-40 cursor-pointer select-none"
-                            >
-                              -
-                            </button>
-                            <span className="font-bold text-sm text-zinc-900 w-4 text-center">{room.numAdult}</span>
-                            <button
-                              type="button"
-                              onClick={() => updateRoomCount(idx, 'numAdult', room.numAdult + 1)}
-                              disabled={room.numAdult + room.numChild >= room.max}
-                              className="w-7 h-7 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-855 flex items-center justify-center font-bold text-sm transition-all disabled:opacity-40 cursor-pointer select-none"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Controles de Niños */}
-                        <div className="flex items-center justify-between bg-[#FAF9F6] p-2.5 rounded-xl border border-zinc-100">
-                          <div>
-                            <span className="font-bold text-zinc-800 text-xs block">{t.childrenLabel}</span>
-                            <span className="text-[9px] text-zinc-400 block">Edad 2-12</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => updateRoomCount(idx, 'numChild', room.numChild - 1)}
-                              disabled={room.numChild <= 0}
-                              className="w-7 h-7 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-855 flex items-center justify-center font-bold text-sm transition-all disabled:opacity-40 cursor-pointer select-none"
-                            >
-                              -
-                            </button>
-                            <span className="font-bold text-sm text-zinc-900 w-4 text-center">{room.numChild}</span>
-                            <button
-                              type="button"
-                              onClick={() => updateRoomCount(idx, 'numChild', room.numChild + 1)}
-                              disabled={room.numAdult + room.numChild >= room.max}
-                              className="w-7 h-7 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-855 flex items-center justify-center font-bold text-sm transition-all disabled:opacity-40 cursor-pointer select-none"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ));
-                })()}
-              </div>
-
-              {/* Cálculo en vivo de tarifas si aplica */}
-              {(() => {
-                const totalTemp = tempRooms.reduce((sum, r) => sum + r.numAdult + r.numChild, 0);
-                const totalOriginal = (booking.rooms_detail && booking.rooms_detail.length > 1)
-                  ? booking.rooms_detail.reduce((sum: number, r: any) => sum + (r.individual_num_adult !== undefined ? r.individual_num_adult : r.num_adult) + (r.individual_num_child !== undefined ? r.individual_num_child : r.num_child), 0)
-                  : (booking.individual_num_adult !== undefined ? booking.individual_num_adult : booking.num_adult) + (booking.individual_num_child !== undefined ? booking.individual_num_child : booking.num_child);
-
-                const groupBase = (booking.rooms_detail && booking.rooms_detail.length > 1)
-                  ? booking.rooms_detail.reduce((sum: number, r: any) => sum + getIndividualRoomCapacityRules(r).base, 0)
-                  : getIndividualRoomCapacityRules(booking).base;
-
-                const originalExtra = Math.max(0, totalOriginal - groupBase);
-                const newExtra = Math.max(0, totalTemp - groupBase);
-                const diff = newExtra - originalExtra;
-                // Solo se muestran aumentos: una bajada solo devuelve lo realmente cobrado por extras, y eso lo decide el servidor
-                const adj = Math.max(0, diff * EXTRA_GUEST_CHARGE * booking.nights);
-                const estNewPrice = booking.price + adj;
-
-                if (adj === 0) return null;
-
-                return (
-                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 space-y-1.5 text-xs text-amber-900">
-                    <div className="flex justify-between font-bold">
-                      <span>{t.priceAdjustmentLabel}</span>
-                      <span>{adj > 0 ? `+$${adj}` : `-$${Math.abs(adj)}`} {curr}</span>
-                    </div>
-                    <div className="flex justify-between font-extrabold text-[13px] border-t border-amber-200/50 pt-1.5">
-                      <span>{t.estimatedTotal}</span>
-                      <span>${estNewPrice} {curr}</span>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {updateGuestsError && (
-                <div className="text-red-600 bg-red-50 border border-red-200 p-3 rounded-2xl text-xs font-bold flex items-center gap-1.5">
-                  <AlertTriangle size={14} className="shrink-0" />
-                  <span>{updateGuestsError}</span>
-                </div>
-              )}
-            </div>
-
-            {/* Botones de acción */}
-            <div className="flex gap-2.5 pt-4 border-t border-zinc-100 mt-4 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowEditGuestsModal(false)}
-                className="flex-1 py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-bold rounded-xl text-center text-xs transition-all cursor-pointer"
-              >
-                {lang === 'en' ? 'Cancel' : 'Cancelar'}
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  setUpdateGuestsError('');
-                  setIsUpdatingGuests(true);
-                  try {
-                    const res = await fetch('/api/public/reserva/update-guests', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        bookingId: booking.id,
-                        rooms: tempRooms.map(r => ({
-                          bookingId: r.bookingId,
-                          numAdult: r.numAdult,
-                          numChild: r.numChild
-                        }))
-                      })
-                    });
-                    const json = await res.json();
-                    if (json.success) {
-                      setBooking((prev: any) => {
-                        const newRoomsDetail = prev.rooms_detail ? prev.rooms_detail.map((r: any) => {
-                          const update = tempRooms.find(tr => String(tr.bookingId) === String(r.room_id || r.id));
-                          if (update) {
-                            return {
-                              ...r,
-                              num_adult: update.numAdult,
-                              num_child: update.numChild,
-                              individual_num_adult: update.numAdult,
-                              individual_num_child: update.numChild
-                            };
-                          }
-                          return r;
-                        }) : null;
-
-                        const mainUpdate = tempRooms.find(tr => String(tr.bookingId) === String(prev.id));
-                        const individualAdults = mainUpdate ? mainUpdate.numAdult : prev.individual_num_adult;
-                        const individualChildren = mainUpdate ? mainUpdate.numChild : prev.individual_num_child;
-
-                        const totalAdults = tempRooms.reduce((sum, r) => sum + r.numAdult, 0);
-                        const totalChildren = tempRooms.reduce((sum, r) => sum + r.numChild, 0);
-
-                        return {
-                          ...prev,
-                          rooms_detail: newRoomsDetail,
-                          individual_num_adult: individualAdults,
-                          individual_num_child: individualChildren,
-                          num_adult: totalAdults,
-                          num_child: totalChildren,
-                          price: json.price,
-                          balance: json.balance
-                        };
-                      });
-                      setShowEditGuestsModal(false);
-                    } else {
-                      setUpdateGuestsError(json.error || 'Error al guardar');
-                    }
-                  } catch (e: any) {
-                    setUpdateGuestsError(e.message || 'Error de conexión');
-                  } finally {
-                    setIsUpdatingGuests(false);
-                  }
-                }}
-                disabled={isUpdatingGuests}
-                className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-center text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
-              >
-                {isUpdatingGuests && <Loader2 className="animate-spin" size={14} />}
-                {isUpdatingGuests ? (lang === 'en' ? 'Saving...' : 'Guardando...') : (lang === 'en' ? 'Confirm Changes' : 'Confirmar Cambios')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL ADVERTENCIA PARA OTAs */}
-      {showOtaWarningModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-[100] flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-zinc-150 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex justify-between items-center border-b border-zinc-100 pb-3">
-              <h3 className="font-black text-zinc-900 text-base uppercase tracking-wider">
-                {lang === 'en' ? 'Modify Booking' : 'Modificar Reserva'}
-              </h3>
-              <button
-                onClick={() => setShowOtaWarningModal(false)}
-                className="text-zinc-400 hover:text-zinc-650 p-1.5 rounded-full hover:bg-zinc-100 transition-all cursor-pointer animate-none"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-4 text-sm text-zinc-650 leading-relaxed font-medium">
-              <div className="w-12 h-12 bg-amber-50 text-amber-500 rounded-full flex items-center justify-center mx-auto border border-amber-100 mb-2">
-                <Info size={24} />
-              </div>
-              <p className="text-center text-zinc-800 font-extrabold text-[14px]">
-                {lang === 'en'
-                  ? `Reservation via ${booking.channel}`
-                  : `Reservación realizada mediante ${booking.channel}`}
-              </p>
-              <p className="text-center text-xs">
-                {lang === 'en'
-                  ? `Since your booking was made through ${booking.channel}, we are unable to modify the guest details directly from this portal.`
-                  : `Dado que tu reservación se realizó a través de ${booking.channel}, no es posible modificar el número de huéspedes o la distribución desde este portal.`}
-              </p>
-              <p className="text-center text-xs text-zinc-500">
-                {lang === 'en'
-                  ? `Please log in to your ${booking.channel} account to request any modifications. This ensures your rates, policies, and booking details stay correctly updated.`
-                  : `Por favor, ingresa a tu cuenta en la aplicación o página de ${booking.channel} para solicitar el cambio. Esto garantiza que tus tarifas, políticas e información queden actualizados de forma segura.`}
-              </p>
-            </div>
-
-            <div className="mt-6">
-              <button
-                onClick={() => setShowOtaWarningModal(false)}
-                className="w-full py-3.5 bg-zinc-950 hover:bg-black text-white font-bold text-xs rounded-xl uppercase tracking-wider transition-all shadow-md active:scale-98 cursor-pointer"
-              >
-                {lang === 'en' ? 'Close' : 'Cerrar'}
-              </button>
-            </div>
           </div>
         </div>
       )}
 
       {/* MODAL INCIDENCIA MANTENIMIENTO */}
       {showMaintenanceModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-zinc-150 animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-zinc-200 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex justify-between items-center border-b border-zinc-100 pb-3">
-              <h3 className="font-black text-zinc-900 text-base uppercase tracking-wider">{t.maintenanceTitle}</h3>
+              <h3 className={TITLE}>{t.maintenanceTitle}</h3>
               <button
                 onClick={() => setShowMaintenanceModal(false)}
-                className="text-zinc-400 hover:text-zinc-650 p-1.5 rounded-full hover:bg-zinc-100 transition-all cursor-pointer animate-none"
+                className="text-zinc-400 hover:text-zinc-600 p-1.5 rounded-full hover:bg-zinc-100 transition-all cursor-pointer animate-none"
               >
                 <X size={18} />
               </button>
@@ -3409,7 +2635,7 @@ export default function PublicReservaPage() {
                 <>
                   {/* Ubicación */}
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold tracking-wider text-zinc-500 block">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-zinc-500 block">
                       {t.maintenanceTypeLabel}
                     </label>
                     {(() => {
@@ -3419,7 +2645,7 @@ export default function PublicReservaPage() {
                         <select
                           value={maintenanceType}
                           onChange={(e) => setMaintenanceType(e.target.value)}
-                          className="w-full bg-[#FAF9F6] border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 focus:outline-none focus:border-indigo-500 font-bold transition-all cursor-pointer"
+                          className="w-full bg-zinc-50 border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 focus:outline-none focus:border-indigo-500 font-bold transition-all cursor-pointer"
                         >
                           <option value={roomOptionVal}>{roomOptionVal}</option>
                           <option value="Alberca">{lang === 'en' ? 'Pool 🏊‍♂️' : 'Alberca 🏊‍♂️'}</option>
@@ -3434,7 +2660,7 @@ export default function PublicReservaPage() {
 
                   {/* Descripción */}
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold tracking-wider text-zinc-500 block">
+                    <label className="text-[11px] uppercase font-bold tracking-wider text-zinc-500 block">
                       {lang === 'en' ? 'Details' : 'Detalles del Reporte'}
                     </label>
                     <textarea
@@ -3442,7 +2668,7 @@ export default function PublicReservaPage() {
                       onChange={(e) => setMaintenanceDesc(e.target.value)}
                       placeholder={t.maintenanceDescPlaceholder}
                       rows={4}
-                      className="w-full bg-[#FAF9F6] border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 focus:outline-none focus:border-indigo-500 font-medium transition-all"
+                      className="w-full bg-zinc-50 border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 focus:outline-none focus:border-indigo-500 font-medium transition-all"
                     />
                   </div>
 
@@ -3472,14 +2698,10 @@ export default function PublicReservaPage() {
                         setMaintenanceError('');
                         setIsSubmittingMaintenance(true);
                         try {
-                          const res = await fetch('/api/public/reserva/report-maintenance', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                              bookingId: booking.id,
-                              type: maintenanceType,
-                              description: maintenanceDesc
-                            })
+                          const res = await sendJson('/api/public/reserva/report-maintenance', {
+                            bookingId: booking.id,
+                            type: maintenanceType,
+                            description: maintenanceDesc
                           });
                           const json = await res.json();
                           if (json.success) {
@@ -3508,7 +2730,7 @@ export default function PublicReservaPage() {
       )}
       {zoomImage && (
         <div 
-          className="fixed inset-0 z-[300] bg-black/95 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+          className="fixed inset-0 z-[300] bg-black/95 flex items-center justify-center p-4 animate-in fade-in duration-200"
           onClick={() => setZoomImage(null)}
         >
           <button 

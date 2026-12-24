@@ -10,7 +10,7 @@ import { getSessionFromRequest } from '@/lib/session';
 import { airbnbFigures, bookingPriceExcludesTax } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { isTestGuest } from '@/lib/cancellation-policy';
-import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment, cleanGuestEmail } from '@/lib/beds24';
+import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment, cleanGuestEmail } from '@/lib/beds24';
 import { parseGroupDeposit, registerGroupDeposit } from '@/lib/group-deposit';
 import { beds24FetchTracked } from '@/lib/beds24-credits';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
@@ -27,8 +27,8 @@ import {
   roomOccupiedMessage,
   type ReactivationRoomSlot,
 } from '@/lib/reactivation-guard';
-import { 
-  sendTemplate1_SolicitudRecibida, 
+import {
+  sendTemplate1_SolicitudRecibida,
   sendTemplate3_ReservacionConfirmada,
   sendTemplate4_DisponibilidadLiberada,
   detectLanguageFromPhone,
@@ -241,7 +241,7 @@ export async function GET(req: Request) {
         // local_reservas no tiene columna updated_at: las canceladas se acotan por created_at
         localQuery = localQuery.or(`and(status.neq.cancelled,check_out.gte.${yesterdayStr}),and(status.eq.cancelled,created_at.gte.${oneMonthAgoIso})`);
       }
-      const { data, error } = await localQuery;
+      const { data } = await localQuery;
       
       if (data) {
         localRawData = data;
@@ -662,7 +662,6 @@ export async function POST(req: Request) {
 
             const isPrepaidOTA = ['airbnb', 'booking', 'vrbo'].some(ota => String(data.channel || '').toLowerCase().includes(ota));
             const isConfirmed = isCourtesy || isPrepaidOTA || Number(bookingForWA.deposit || 0) > 0 || Number((bookingForWA as any).actualPaid || 0) > 0;
-            const templateName = isConfirmed ? 'reservacion_confirmada' : 'solicitud_recibida';
 
             const { data: existingLog } = await supabase
               .from('whatsapp_logs')
@@ -891,7 +890,6 @@ export async function POST(req: Request) {
 
           const isPrepaidOTA = ['airbnb', 'booking', 'vrbo'].some(ota => String(body.channel || '').toLowerCase().includes(ota));
           const isConfirmed = isCourtesy || isPrepaidOTA || Number(bookingForWA.deposit || 0) > 0 || Number((bookingForWA as any).actualPaid || 0) > 0;
-          const templateName = isConfirmed ? 'reservacion_confirmada' : 'solicitud_recibida';
 
           const { data: existingLog } = await supabase
             .from('whatsapp_logs')
@@ -2437,8 +2435,6 @@ async function updateReservation(req: Request) {
         const arrivalChanged = arrival && arrival !== currentBooking.arrival;
         const departureChanged = departure && departure !== currentBooking.departure;
         roomTypeChanged = String(currentParent.roomId || '').trim() !== String(newParent.roomId || '').trim();
-        // También detectar cambio de unitId dentro del mismo tipo (ej: 301 → 302)
-        const unitChanged = roomName && (String(currentBooking.roomId) !== String(newRoomId) || String(currentBooking.unitId || '1') !== String(newUnitId));
 
         // Recalcular si cambiaron las fechas O si cambió el tipo de habitación (upgrade/downgrade de categoría)
         if ((arrivalChanged || departureChanged || roomTypeChanged) && arrival && departure && newRoomId) {
@@ -2493,7 +2489,6 @@ async function updateReservation(req: Request) {
               console.warn("[Reservas PUT] Error cargando reglas o descuentos:", pricingLoadErr);
             }
 
-            const { getDirectTotalForStay } = await import('@/lib/beds24');
             const targetRoomString = roomName || currentBooking.room || currentBooking.roomName || '';
             const cleanRoomNum = targetRoomString.replace(/[^0-9]/g, '');
             let numAdults = Number(currentBooking.numAdult || 1);

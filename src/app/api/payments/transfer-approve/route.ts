@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { addBeds24Payment, addBeds24GroupPayment, getBeds24Token, isOtaBeds24Booking } from '@/lib/beds24';
+import { addBeds24GroupPayment, getBeds24Token, isOtaBeds24Booking } from '@/lib/beds24';
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
-import { sendTemplate11_PagoAnticipoRecibido, sendTemplate3_ReservacionConfirmada, sendTemplate2_UltimoAviso, sendTemplate_ComprobanteRechazado, sendTemplate_AnticipoAprobado, sendTemplate_PagoTotalAprobado } from '@/lib/whatsapp';
+import { sendTemplate11_PagoAnticipoRecibido, sendTemplate3_ReservacionConfirmada, sendTemplate_ComprobanteRechazado, sendTemplate_AnticipoAprobado, sendTemplate_PagoTotalAprobado } from '@/lib/whatsapp';
 import { maskPhone } from '@/lib/log-mask';
 import { hotelToday } from '@/lib/hotel-date';
 import { addToAccountBalance } from '@/lib/ota-accounts';
@@ -65,7 +65,6 @@ export async function POST(req: Request) {
       let guestName = 'Huésped';
       let phone = '';
       let price = 0;
-      let guestsCount = '1';
       let checkIn = '';
       let checkOut = '';
       let numAdult = 1;
@@ -108,7 +107,6 @@ export async function POST(req: Request) {
         guestName = localRes.guest_name || 'Huésped';
         phone = localRes.phone || '';
         price = Number(localRes.price || 0);
-        guestsCount = String(Number(localRes.num_adult || 1) + Number(localRes.num_child || 0));
         checkIn = localRes.check_in || '';
         checkOut = localRes.check_out || '';
         numAdult = Number(localRes.num_adult || 1);
@@ -180,7 +178,6 @@ export async function POST(req: Request) {
               phone = normalizePhone(rawB.phone || rawB.mobile || rawB.guestPhone || rawB.guestMobile || '', rawB.country2 || rawB.country || rawB.guestCountry2 || rawB.guestCountry);
               price = Number(rawB.price || 0);
               newDeposit = Number(rawB.deposit || 0);
-              guestsCount = String(Number(rawB.numAdult || 1) + Number(rawB.numChild || 0));
               checkIn = rawB.arrival || '';
               checkOut = rawB.departure || '';
               numAdult = Number(rawB.numAdult || 1);

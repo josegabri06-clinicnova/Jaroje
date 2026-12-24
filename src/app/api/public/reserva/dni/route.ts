@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { getBeds24Bookings, getBeds24Token } from '@/lib/beds24';
+import { getBeds24Bookings } from '@/lib/beds24';
 import { isGuestAuthorized, grantGuestAccess, normalizeBookingId, guestFileRef } from '@/lib/guest-auth';
 import { filesProxyUrl } from '@/lib/storage-files';
 import { requireGuestWriteAccess, mayAuthorizeUploader } from '@/lib/guest-access';
@@ -116,7 +116,7 @@ export async function POST(req: Request) {
     const filePath = `guest_dni_${guestId}_${Date.now()}_${randomSuffix}.${safeExt}`;
 
     // 3. Subir a Supabase Storage (bucket: 'dni_images')
-    const { data: uploadData, error: uploadError } = await supabase.storage
+    const { error: uploadError } = await supabase.storage
       .from('dni_images')
       .upload(filePath, file, {
         contentType: file.type || 'image/jpeg',

@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Phone, Check, Loader2 } from 'lucide-react';
 import { ALL_COUNTRY_CODES, POPULAR_COUNTRY_CODES } from '@/lib/country-dial-codes';
+import { sendJson } from '@/lib/send-json';
 
 const TEXT = {
   es: {
@@ -56,11 +57,7 @@ export default function PhoneRequestCard({ bookingId, lang, onSaved }: { booking
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch('/api/public/reserva/phone', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: bookingId, dialCode, national, lang }),
-      });
+      const res = await sendJson('/api/public/reserva/phone', { id: bookingId, dialCode, national, lang });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success) {
         setDone(json.whatsappSent ? 'sent' : 'saved');

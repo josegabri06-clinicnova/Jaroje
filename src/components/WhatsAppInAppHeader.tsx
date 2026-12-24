@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 import { ArrowLeft, ShieldCheck, MessageCircle } from 'lucide-react';
 import { useSearchParams, usePathname, useRouter } from 'next/navigation';
 

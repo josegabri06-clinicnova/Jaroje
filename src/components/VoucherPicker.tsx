@@ -25,7 +25,7 @@ export function VoucherPicker({ method, file, onChange }: { method: string | nul
         <span className="text-[11px] font-extrabold text-amber-950 uppercase tracking-wider flex items-center gap-1.5">
           <CreditCard size={13} className="text-amber-600" /> Voucher TPV / Comprobante
         </span>
-        <span className="text-[9px] font-extrabold text-red-600 bg-red-100 border border-red-200 px-2 py-0.5 rounded-full uppercase tracking-wider">* Obligatorio</span>
+        <span className="text-[10px] font-extrabold text-red-600 bg-red-100 border border-red-200 px-2 py-0.5 rounded-full uppercase tracking-wider">* Obligatorio</span>
       </div>
       <p className="text-[10.5px] text-amber-900 font-medium leading-relaxed">
         Pago con <strong>{method === 'tarjeta' ? 'Tarjeta (TPV)' : 'Transferencia'}</strong>: adjunta la foto del comprobante para continuar.

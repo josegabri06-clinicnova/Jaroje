@@ -277,7 +277,7 @@ async function processConmutadorCall(req: Request) {
       console.warn('[Webhook Conmutador] Tope de envíos sin contraseña alcanzado: la llamada queda para envío manual.');
     } else {
       try {
-        sendResult = await sendTemplate_BienvenidoConmutador(cleanPhone, resolvedCallerName, lang);
+        sendResult = await sendTemplate_BienvenidoConmutador(cleanPhone, lang);
         if (sendResult?.success && callRecord?.id) {
           await supabase
             .from('conmutador_calls')

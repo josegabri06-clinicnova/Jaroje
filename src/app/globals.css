@@ -1,9 +1,124 @@
 @import "tailwindcss";
 
-/* Colores de la marca en un solo sitio. Se usan como clases de Tailwind: bg-booking, text-airbnb, bg-directo/10…
-   Si se cambia un color aquí, cambia en toda la aplicación (insignias de canal, barras del calendario, gráficos). */
+/* Diseño de la aplicación en un solo sitio: si se cambia un color aquí, cambia en todas las pantallas.
+   La paleta sale del logo y del propio hotel (marrón y dorado del rótulo, verde de las palmeras, azul del mar). Se redefinen las gamas de
+   Tailwind que ya usaba la aplicación, así que las clases son las de siempre (bg-zinc-100, text-blue-600…). */
 @theme {
-  --color-app: #fafafa;        /* fondo de la aplicación */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-cormorant), Georgia, 'Times New Roman', serif; /* títulos */
+  --font-display--font-feature-settings: 'lnum'; /* cifras de altura normal: sin esto el 1 parece una i */
+  /* Los pesos más altos de Inter quedaban muy duros en pantallas llenas de cifras */
+  --font-weight-bold: 650;
+  --font-weight-extrabold: 700;
+  --font-weight-black: 750;
+
+  --color-app: #faf7f1;        /* fondo de la aplicación */
+  --color-brand: #8a4b1f;      /* marrón del logo, para enlaces y lo que está activo */
+  --color-gold: #d9a441;       /* dorado del sol del logo */
+
+  /* Neutros cálidos: textos, bordes y botones oscuros */
+  --color-zinc-50: #faf8f4;
+  --color-zinc-100: #f4efe7;
+  --color-zinc-200: #e8dfd2;
+  --color-zinc-300: #d6c8b6;
+  --color-zinc-400: #917f6e;
+  --color-zinc-500: #756455;
+  --color-zinc-600: #5f4f42;
+  --color-zinc-700: #4d3d31;
+  --color-zinc-800: #3e2e23;
+  --color-zinc-900: #321f13;
+  --color-zinc-950: #22140b;
+
+  /* Terracota: acento del portal del huésped */
+  --color-indigo-50: #fbf4ea;
+  --color-indigo-100: #f6e6d0;
+  --color-indigo-200: #ecd0a8;
+  --color-indigo-300: #dcae76;
+  --color-indigo-400: #c78544;
+  --color-indigo-500: #ad672d;
+  --color-indigo-600: #8a4b1f;
+  --color-indigo-700: #713c19;
+  --color-indigo-800: #5b3117;
+  --color-indigo-900: #4a2915;
+  --color-indigo-950: #2c170b;
+
+  /* Azul mar: acciones y habitaciones limpias */
+  --color-blue-50: #eef6fa;
+  --color-blue-100: #d8eaf3;
+  --color-blue-200: #b4d5e6;
+  --color-blue-300: #82b8d3;
+  --color-blue-400: #4a95ba;
+  --color-blue-500: #2a78a1;
+  --color-blue-600: #1d6189;
+  --color-blue-700: #194e6f;
+  --color-blue-800: #18425c;
+  --color-blue-900: #17384d;
+  --color-blue-950: #0e2433;
+
+  /* Verde palmera: disponible, pagado, confirmado */
+  --color-emerald-50: #f0f8f1;
+  --color-emerald-100: #dcefdf;
+  --color-emerald-200: #badfc1;
+  --color-emerald-300: #8bc797;
+  --color-emerald-400: #55a768;
+  --color-emerald-500: #358b4b;
+  --color-emerald-600: #27713a;
+  --color-emerald-700: #215a30;
+  --color-emerald-800: #1d4829;
+  --color-emerald-900: #193b23;
+  --color-emerald-950: #0b2112;
+
+  /* Dorado: avisos y limpieza pendiente */
+  --color-amber-50: #fdf8ea;
+  --color-amber-100: #faeec9;
+  --color-amber-200: #f4dc96;
+  --color-amber-300: #edc661;
+  --color-amber-400: #e6b03f;
+  --color-amber-500: #cd9126;
+  --color-amber-600: #a56c17;
+  --color-amber-700: #835316;
+  --color-amber-800: #6b4418;
+  --color-amber-900: #5a3919;
+  --color-amber-950: #351f0a;
+
+  /* Hibisco: salidas, deudas y borrados */
+  --color-rose-50: #fdf3f3;
+  --color-rose-100: #fbe4e4;
+  --color-rose-200: #f6cbcc;
+  --color-rose-300: #eda4a7;
+  --color-rose-400: #de737a;
+  --color-rose-500: #c84c57;
+  --color-rose-600: #b13340;
+  --color-rose-700: #942735;
+  --color-rose-800: #7c2431;
+  --color-rose-900: #6a222d;
+  --color-rose-950: #3a0d15;
+
+  /* Ciruela */
+  --color-violet-50: #f9f5fa;
+  --color-violet-100: #f0e7f2;
+  --color-violet-200: #e0cfe4;
+  --color-violet-300: #c8a8cf;
+  --color-violet-400: #a97ab3;
+  --color-violet-500: #8b5897;
+  --color-violet-600: #72447b;
+  --color-violet-700: #5e3865;
+  --color-violet-800: #4e3154;
+  --color-violet-900: #422b47;
+  --color-violet-950: #28162c;
+  --color-purple-50: var(--color-violet-50);
+  --color-purple-100: var(--color-violet-100);
+  --color-purple-200: var(--color-violet-200);
+  --color-purple-300: var(--color-violet-300);
+  --color-purple-400: var(--color-violet-400);
+  --color-purple-500: var(--color-violet-500);
+  --color-purple-600: var(--color-violet-600);
+  --color-purple-700: var(--color-violet-700);
+  --color-purple-800: var(--color-violet-800);
+  --color-purple-900: var(--color-violet-900);
+  --color-purple-950: var(--color-violet-950);
+
+  /* Colores propios de cada canal y temporada (insignias, barras del calendario, gráficos) */
   --color-booking: #1e3a8a;    /* Booking.com: azul marino */
   --color-airbnb: #e11d48;     /* Airbnb: rosa */
   --color-expedia: #ea7c0c;    /* Expedia: naranja */
@@ -14,28 +129,41 @@
   --color-season-alta: #ef4444;
 }
 
+/* Entrada suave de ventanas y avisos (animate-in fade-in slide-in-from-bottom-8…). Solo opacidad y posición, que el móvil mueve sin
+   recalcular la página, y muy corta para que nada parezca más lento. */
+@keyframes entrar {
+  from { opacity: var(--entrar-opacidad, 1); transform: translate3d(0, var(--entrar-y, 0), 0) scale(var(--entrar-escala, 1)); }
+}
+@utility animate-in { animation: entrar 160ms ease-out; }
+@utility fade-in { --entrar-opacidad: 0; }
+@utility zoom-in-95 { --entrar-escala: 0.97; }
+@utility slide-in-from-bottom-* { --entrar-y: calc(--value(integer) * 3px); }
+@utility slide-in-from-top-* { --entrar-y: calc(--value(integer) * -3px); }
+@media (prefers-reduced-motion: reduce) {
+  .animate-in { animation: none; }
+}
+
+/* Hueco para la barra inferior del iPhone */
+@utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
 :root {
   color-scheme: light;
 }
 
 html, body {
-  background-color: #fafafa !important;
-  color: #111827 !important;
-}
-
-/* Forzar modo claro bloqueando preferencias del sistema (MacOS/iOS Dark Mode) */
-@media (prefers-color-scheme: dark) {
-  html, body {
-    background-color: #fafafa !important;
-    color: #111827 !important;
-  }
+  background-color: var(--color-app);
+  color: var(--color-zinc-900);
 }
 
 body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* PIN Login: Shake animation (compatible con App Router) */
+/* PIN incorrecto en la entrada */
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
   20% { transform: translateX(-10px); }
@@ -48,6 +176,14 @@ body {
 @media (max-width: 768px) {
   input, select, textarea {
     font-size: 16px !important;
+  }
+}
+
+/* Móviles de menos de 350 px de ancho: que quepa la fecha entera */
+@media (max-width: 350px) {
+  input[type="date"] {
+    padding-inline: 0.5rem !important;
+    letter-spacing: -0.03em;
   }
 }
 

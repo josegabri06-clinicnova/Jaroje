@@ -80,7 +80,7 @@ export async function POST(req: Request) {
     const safeExt = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'heic'].includes(rawExt || '') ? rawExt : 'jpg';
     const filePath = `${guestId}_${Date.now()}.${safeExt}`;
 
-    const { data: uploadData, error: uploadError } = await supabase.storage
+    const { error: uploadError } = await supabase.storage
       .from('transfer-receipts')
       .upload(filePath, file, {
         contentType: file.type,

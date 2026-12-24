@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { getBeds24Bookings, getBeds24BookingsForArrival, isWithinFullListingWindow, getBeds24Token, getUnitName, JAROJE_CATALOG, detectAndAdjustGroupGuests, clearBeds24Cache, areBookingsInSameGroup, isInvoicePayment, isDummyOrInvalidPhone, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal } from '@/lib/beds24';
-import { normalizePhone, detectLanguageFromPhone } from '@/lib/whatsapp';
+import { getBeds24Bookings, getBeds24BookingsForArrival, isWithinFullListingWindow, getBeds24Token, getUnitName, JAROJE_CATALOG, detectAndAdjustGroupGuests, areBookingsInSameGroup, isInvoicePayment, isDummyOrInvalidPhone, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal } from '@/lib/beds24';
+import { detectLanguageFromPhone } from '@/lib/whatsapp';
 import { isGuestAuthorized, grantGuestAccess, normalizeBookingId, guestFileRef, guestFileUrl, hasUsablePhone } from '@/lib/guest-auth';
 import { filesProxyUrl } from '@/lib/storage-files';
 import { checkGuestAccess, firstNameOf, mayAuthorizeUploader, requireGuestWriteAccess } from '@/lib/guest-access';
@@ -81,13 +81,6 @@ export async function GET(req: Request) {
     // ¿Puede ver los ARCHIVOS sin volver a verificarse? Solo quien entró verificado (cookie firmada de esta reserva).
     const guestAuthorized = access.reason === 'cookie';
 
-    // Obtener el listado de comprobantes de transferencia de la reserva
-    const { data: transferReceipts } = await supabase
-      .from('transfer_receipts')
-      .select('id, amount, status, receipt_url, notes, created_at')
-      .eq('booking_id', Number(bookingId))
-      .order('created_at', { ascending: false });
-
     // 1. Buscar en local_reservas de Supabase (por ID local o por nota B24:ID de Beds24)
     let localRes = null;
     const { data: resById } = await supabase
@@ -142,18 +135,12 @@ export async function GET(req: Request) {
 
       let siblingLocal: any[] = [];
       try {
-        const cleanStr = (s: string) => s.toLowerCase().trim().replace(/\s+/g, ' ');
-        const mainName = cleanStr(localRes.guest_name || '');
-        const mainPhone = (localRes.phone || '').trim();
-
         const { data: siblings } = await supabase
           .from('local_reservas')
           .select('id, guest_name, phone, price, deposit, unit_id, num_adult, num_child, status, channel')
           .eq('check_in', localRes.check_in)
           .neq('id', localRes.id);
 
-        const localChannel = (localRes.channel || '').toLowerCase();
-        const isLocalOta = ['booking.com', 'airbnb', 'expedia'].some(c => localChannel.includes(c));
 
         if (siblings && siblings.length > 0) {
           siblingLocal = siblings.filter(s => areBookingsInSameGroup(localRes, s));
@@ -368,7 +355,6 @@ export async function GET(req: Request) {
 
             const totalRevenue = (rawB.price !== undefined && rawB.price !== null && rawB.price !== '') ? Number(rawB.price) : 0;
             const calculatedCharges = totalInvoiceCharges > 0 ? totalInvoiceCharges : totalRevenue;
-            const calculatedBalance = Math.max(0, calculatedCharges - actualPaid);
 
             const depositVal = (rawB.deposit !== undefined && Number(rawB.deposit) > 0)
               ? Number(rawB.deposit)
@@ -469,14 +455,6 @@ export async function GET(req: Request) {
 
       let siblingBeds24: any[] = [];
       try {
-        const cleanStr = (s: string) => s.toLowerCase().trim().replace(/\s+/g, ' ');
-        const mainName = cleanStr(booking.guest_name || '');
-        const mainPhone = booking.guest_phone || booking.phone || booking.mobile || '';
-        const phoneNum = mainPhone ? normalizePhone(mainPhone) : '';
-
-        const mainChannel = (booking.channel || '').toLowerCase();
-        const isMainOta = ['booking.com', 'airbnb', 'expedia'].some(c => mainChannel.includes(c));
-
         siblingBeds24 = allBeds24.filter(r => areBookingsInSameGroup(booking, r));
       } catch (err) {
         console.error("Error al buscar hermanos Beds24 en ruta GET:", err);
@@ -634,7 +612,7 @@ export async function POST(req: Request) {
     const filePath = `${guestId}_${Date.now()}.${fileExt}`;
 
     // 3. Subir directamente como File/Blob a Supabase Storage
-    const { data: uploadData, error: uploadError } = await supabase.storage
+    const { error: uploadError } = await supabase.storage
       .from('payment_receipts')
       .upload(filePath, file, {
         contentType: file.type,

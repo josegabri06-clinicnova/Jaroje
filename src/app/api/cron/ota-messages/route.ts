@@ -1,12 +1,10 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { 
-  checkAndProcessOtaGuestReplies, 
-  sendOtaWelcomeMessage, 
-  hasOtaMessageBeenSent,
-  isOtaChannel,
-  isDummyOrInvalidPhone,
+import {
+  checkAndProcessOtaGuestReplies,
+  sendOtaWelcomeMessage,
+  hasOtaMessageBeenSent, isDummyOrInvalidPhone,
   processOta20MinuteFallback
 } from '@/lib/beds24-messages';
 

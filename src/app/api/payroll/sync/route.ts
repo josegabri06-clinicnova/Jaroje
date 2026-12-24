@@ -163,7 +163,7 @@ export async function POST(req: Request) {
 }
 
 // GET — Obtener en tiempo real los datos y celdas calculadas del Google Sheet en vivo
-export async function GET(req: Request) {
+export async function GET() {
   try {
     // 1. Obtener la URL configurada en los ajustes de Supabase
     const { data: urlSetting, error: urlError } = await supabase

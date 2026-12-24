@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import {
-  TrendingUp, TrendingDown, BarChart3, DollarSign, RefreshCw, Moon, AlertCircle, Download, Calendar, User, Briefcase, Layers, ChevronDown, Info, ShieldCheck, Percent, Clock
+  TrendingUp, TrendingDown, BarChart3, DollarSign, RefreshCw, Moon, AlertCircle, Download, Calendar, User, Briefcase, ChevronDown, Percent, Clock
 } from 'lucide-react';
 import { StatTile } from '@/components/ui/StatTile';
 import { InfoStat } from '@/components/InfoStat';
@@ -10,6 +10,11 @@ import type { StatKey } from '@/lib/analytics-info';
 import { CHANNEL_HEX, channelKey } from '@/lib/channels';
 import { BEDS24_ROOMS, amountInPeriod, availableNights, averageStayNights, daysInPeriod, guestsOfStay, isBalanceAdjustment, isBeds24Room, isBlock, isCheckinInPeriod, isOperatingExpense, isSoldStay, isCountedStay, isFinancialExpense, isInvestmentExpense, isUnconfirmed, nightsInPeriod, periodBounds } from '@/lib/analytics-metrics';
 import { DEFAULT_RATES, fetchExchangeRates, stayInMXN, toMXN, type ExchangeRates } from '@/lib/currency';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Tabs } from '@/components/ui/Tabs';
+import { useRefresh } from '@/lib/use-refresh';
+import { sendJson } from '@/lib/send-json';
+import { downloadCsv } from '@/lib/download';
 
 // Ingresos, comisión e impuestos retenidos de una reserva que corresponden al periodo (criterio de devengo)
 const getStayRevenueInPeriod = (r: any, start: string, end: string) =>
@@ -29,6 +34,8 @@ const QUICK_RANGES: { id: QuickRange; label: string }[] = [
   { id: 'this_year', label: 'Año Actual' },
   { id: 'all', label: 'Todo' },
 ];
+
+const Skeleton = () => <div className="h-7 bg-zinc-100 rounded-lg animate-pulse w-24" />;
 
 /** Desde y hasta de cada botón rápido; "Todo" va sin fechas */
 function quickRangeDates(type: QuickRange, now: Date): [string, string] {
@@ -117,14 +124,14 @@ function DoubleBarChart({
           <p className="text-[11px] text-zinc-400 font-semibold mt-0.5">{description}</p>
         </div>
         
-        <div className="bg-[#fafafa] border border-zinc-200/60 rounded-2xl p-3 flex items-center justify-between gap-4 min-w-[240px]">
+        <div className="bg-app border border-zinc-200/60 rounded-2xl p-3 flex items-center justify-between gap-4 min-w-[240px]">
           <div className="flex-1 space-y-1">
             <div className="flex justify-between items-baseline gap-2">
-              <span className="text-[9px] text-zinc-400 font-extrabold uppercase">{prevYear}:</span>
+              <span className="text-[10px] text-zinc-400 font-extrabold uppercase">{prevYear}:</span>
               <span className="text-[12px] font-extrabold text-zinc-500">{formatValue(prevTotal)}</span>
             </div>
             <div className="flex justify-between items-baseline gap-2">
-              <span className="text-[9px] text-zinc-400 font-extrabold uppercase">{currYear}:</span>
+              <span className="text-[10px] text-zinc-400 font-extrabold uppercase">{currYear}:</span>
               <span className="text-[14px] font-black text-zinc-900">{formatValue(currTotal)}</span>
             </div>
           </div>
@@ -148,7 +155,7 @@ function DoubleBarChart({
                 return (
                   <span 
                     key={idx} 
-                    className="absolute right-2 text-[9px] font-bold text-zinc-400 whitespace-nowrap transition-all translate-y-1/2" 
+                    className="absolute right-2 text-[10px] font-bold text-zinc-400 whitespace-nowrap transition-all translate-y-1/2" 
                     style={{ bottom: `${pct}%` }}
                   >
                     {formatCompactValue(tickVal)}
@@ -157,7 +164,7 @@ function DoubleBarChart({
               })}
             </div>
 
-            <div className="flex-1 h-full relative border-l border-r border-zinc-150 px-1">
+            <div className="flex-1 h-full relative border-l border-r border-zinc-200 px-1">
               {ticks.map((tickVal, idx) => {
                 const pct = range > 0 ? ((tickVal - minVal) / range) * 100 : 0;
                 return (
@@ -201,7 +208,7 @@ function DoubleBarChart({
                           }`}
                           style={{ ...prevStyle, left: 'calc(50% - 16px)' }}
                         >
-                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 bg-zinc-950 text-white text-[9px] font-bold px-2 py-1 rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-30 pointer-events-none">
+                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 bg-zinc-950 text-white text-[10px] font-bold px-2 py-1 rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-30 pointer-events-none">
                             {prevYear} · {item.label}: {formatValue(item.prevVal)}
                           </div>
                         </div>
@@ -212,7 +219,7 @@ function DoubleBarChart({
                           }`}
                           style={{ ...currStyle, right: 'calc(50% - 16px)' }}
                         >
-                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 bg-zinc-950 text-white text-[9px] font-bold px-2 py-1 rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-30 pointer-events-none">
+                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 bg-zinc-950 text-white text-[10px] font-bold px-2 py-1 rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-30 pointer-events-none">
                             {currYear} · {item.label}: {formatValue(item.currVal)}
                           </div>
                         </div>
@@ -229,7 +236,7 @@ function DoubleBarChart({
                 return (
                   <span 
                     key={idx} 
-                    className="absolute left-2 text-[9px] font-bold text-zinc-400 whitespace-nowrap transition-all translate-y-1/2" 
+                    className="absolute left-2 text-[10px] font-bold text-zinc-400 whitespace-nowrap transition-all translate-y-1/2" 
                     style={{ bottom: `${pct}%` }}
                   >
                     {formatCompactValue(tickVal)}
@@ -254,7 +261,7 @@ function DoubleBarChart({
         </div>
       </div>
 
-      <div className="flex justify-center items-center gap-5 pt-2 select-none border-t border-zinc-150/60">
+      <div className="flex justify-center items-center gap-5 pt-2 select-none border-t border-zinc-200/60">
         <span className="flex items-center gap-1.5 text-[10px] font-bold text-zinc-500">
           <span className={`w-2.5 h-2.5 rounded-md ${bgClassPrev}`} /> {prevYear} (Año Anterior)
         </span>
@@ -360,11 +367,7 @@ export default function AnalyticsPage() {
     setIsSyncing(true);
     setSyncProgress(mode === 'full' ? 'Sincronizando histórico multianual Beds24 (2024-2027)...' : 'Sincronizando reservas recientes...');
     try {
-      const res = await fetch('/api/analytics/sync', { 
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode })
-      });
+      const res = await sendJson('/api/analytics/sync', { mode });
       const json = await res.json();
       if (json.success) {
         alert(`✅ Sincronización con Beds24 completada.\n\nPeriodo: ${json.from} al ${json.to}\nTotal reservas importadas: ${json.count}`);
@@ -381,6 +384,7 @@ export default function AnalyticsPage() {
     }
   };
 
+  useRefresh(fetchData);
   useEffect(() => { 
     fetchData(); 
   }, []);
@@ -418,14 +422,7 @@ export default function AnalyticsPage() {
       ...rows.map(e => e.join(','))
     ].join('\n');
 
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `rendimiento_habitaciones_${startDate || 'todo'}_${endDate || 'todo'}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(csvContent, `rendimiento_habitaciones_${startDate || 'todo'}_${endDate || 'todo'}.csv`);
   };
 
   // ── CÓMPUTO DE SECCIÓN 1: CANTIDADES (FILTRADO POR FECHAS) ────────────────
@@ -495,10 +492,6 @@ export default function AnalyticsPage() {
       .reduce((sum, f) => sum + toMXN(f.amount, f.currency, rates), 0);
   }, [filteredFinanzas, rates]);
 
-  // Utilidad Bruta Operativa = Ingresos Devengados - Egresos Jaroje
-  const utilidadBrutaPeriodo = useMemo(() => {
-    return ingresosDevengados - egresosJarojePeriodo;
-  }, [ingresosDevengados, egresosJarojePeriodo]);
 
   // Utilidad Neta = Ingresos Netos (post-comisiones) - Egresos operativos - Gastos financieros. La obra y los ajustes no restan.
   // Con un canal elegido es solo su ingreso neto: los gastos son de todo el hotel y no se pueden cargar a un canal
@@ -786,7 +779,7 @@ export default function AnalyticsPage() {
   }, [finanzas, reservas, selectedYoYYear, previousYoYYear, firstDataDay, rates]);
 
   // ── SECCIÓN AUXILIAR: BREAKDOWN DE CANALES BEDS24 (FILTRADO POR RANGO) ────
-  const { channelData, totalNochesCanales, reservasRevenuePeriodo } = useMemo(() => {
+  const { channelData, totalNochesCanales } = useMemo(() => {
     const range = periodBounds(reservas, startDate, endDate);
 
     let totalN = 0;
@@ -837,37 +830,25 @@ export default function AnalyticsPage() {
     };
   }, [reservas, startDate, endDate]);
 
-  const Skeleton = () => <div className="h-7 bg-zinc-150 rounded-lg animate-pulse w-24" />;
-
   return (
-    <div className="space-y-6 pb-24 bg-[#fafafa]">
+    <div className="space-y-6 pb-24 bg-app">
       
       {/* ── CABECERA DEL MÓDULO ────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Analytics</h2>
-            <span className="bg-blue-50 text-blue-700 border border-blue-200/80 px-2 py-0.5 rounded-full text-[10px] font-black tracking-wider uppercase">
-              Beds24 BI
-            </span>
-          </div>
-          <p className="text-[12px] font-semibold text-zinc-400 mt-0.5">
-            Auditoría Contable, Ocupación y Análisis Histórico Multianual
-          </p>
-        </div>
+        <SectionHeader title="Analytics" subtitle="Contabilidad, ocupación y comparativa entre años" />
 
         {/* Acciones de Sincronización y Recarga */}
         <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
           <button
             onClick={() => handleSync('full')}
             disabled={isSyncing || isLoading}
-            className={`px-3.5 py-2.5 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-white bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-200 disabled:text-zinc-400 rounded-xl shadow-sm transition-all ${
+            className={`px-3.5 py-2.5 flex items-center gap-2 text-[12px] font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-200 disabled:text-zinc-400 rounded-xl shadow-sm transition-all ${
               isSyncing ? 'animate-pulse' : 'active:scale-95'
             } cursor-pointer`}
             title="Sincronizar todo el historial de Beds24 (2024-2027)"
           >
             <RefreshCw size={13} className={isSyncing ? 'animate-spin' : ''} />
-            <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar Histórico Beds24'}</span>
+            <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar histórico de Beds24'}</span>
           </button>
 
           <button
@@ -877,19 +858,9 @@ export default function AnalyticsPage() {
             title="Sincronización rápida de los últimos 60 días"
           >
             <RefreshCw size={12} />
-            <span className="hidden md:inline">Sync Rápido</span>
+            <span>Últimos 60 días</span>
           </button>
 
-          <button
-            onClick={fetchData}
-            disabled={isLoading || isSyncing}
-            className={`w-10 h-10 flex items-center justify-center text-zinc-500 bg-white hover:bg-zinc-50 border border-zinc-200/80 rounded-xl shadow-sm transition-all ${
-              isLoading ? 'opacity-50' : 'active:scale-95'
-            } cursor-pointer`}
-            title="Recargar vista local"
-          >
-            <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
-          </button>
         </div>
       </div>
 
@@ -919,30 +890,10 @@ export default function AnalyticsPage() {
       )}
 
       {/* ── NAVEGADOR DE PESTAÑAS (TABS) ──────────────────────────────────── */}
-      <div className="flex bg-zinc-100 p-1 border border-zinc-200/50 rounded-2xl shadow-sm select-none">
-        <button
-          onClick={() => setActiveTab('cantidades')}
-          className={`flex-1 py-3 text-[13px] font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer ${
-            activeTab === 'cantidades' 
-              ? 'bg-white text-zinc-950 shadow-sm border border-zinc-200/20' 
-              : 'text-zinc-500 hover:text-zinc-800'
-          }`}
-        >
-          <DollarSign size={15} />
-          Cantidades & KPIs
-        </button>
-        <button
-          onClick={() => setActiveTab('graficas')}
-          className={`flex-1 py-3 text-[13px] font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer ${
-            activeTab === 'graficas' 
-              ? 'bg-white text-zinc-950 shadow-sm border border-zinc-200/20' 
-              : 'text-zinc-500 hover:text-zinc-800'
-          }`}
-        >
-          <BarChart3 size={15} />
-          Gráficas Históricas (YoY)
-        </button>
-      </div>
+      <Tabs value={activeTab} onChange={setActiveTab} options={[
+        { id: 'cantidades', label: 'Cantidades', icon: <DollarSign size={15} /> },
+        { id: 'graficas', label: 'Gráficas por año', icon: <BarChart3 size={15} /> },
+      ]} />
 
       {/* ────────────────── CONTENIDO: PESTAÑA CANTIDADES ────────────────── */}
       {activeTab === 'cantidades' && (
@@ -980,8 +931,8 @@ export default function AnalyticsPage() {
 
             {/* Inputs de Fechas */}
             <div className="flex flex-row items-center gap-3 flex-wrap md:flex-nowrap pt-2 border-t border-zinc-100">
-              <div className="relative flex-1 bg-[#fafafa] border border-zinc-200/80 p-2 rounded-2xl shadow-sm flex items-center justify-between gap-2 px-3.5 min-w-[140px] cursor-pointer hover:bg-zinc-50 transition-colors">
-                <span className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest">Desde</span>
+              <div className="relative flex-1 bg-app border border-zinc-200/80 p-2 rounded-2xl shadow-sm flex items-center justify-between gap-2 px-3.5 min-w-[140px] cursor-pointer hover:bg-zinc-50 transition-colors">
+                <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">Desde</span>
                 <span className="text-[12px] font-black text-zinc-800 pr-0.5">
                   {startDate ? startDate : 'Seleccionar'}
                 </span>
@@ -992,8 +943,8 @@ export default function AnalyticsPage() {
                   className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                 />
               </div>
-              <div className="relative flex-1 bg-[#fafafa] border border-zinc-200/80 p-2 rounded-2xl shadow-sm flex items-center justify-between gap-2 px-3.5 min-w-[140px] cursor-pointer hover:bg-zinc-50 transition-colors">
-                <span className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest">Hasta</span>
+              <div className="relative flex-1 bg-app border border-zinc-200/80 p-2 rounded-2xl shadow-sm flex items-center justify-between gap-2 px-3.5 min-w-[140px] cursor-pointer hover:bg-zinc-50 transition-colors">
+                <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">Hasta</span>
                 <span className="text-[12px] font-black text-zinc-800 pr-0.5">
                   {endDate ? endDate : 'Seleccionar'}
                 </span>
@@ -1082,7 +1033,7 @@ export default function AnalyticsPage() {
                 </span>
                   <InfoStat stat="utilidad" className="text-indigo-300 hover:text-white" />
                 </span>
-                <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black ${
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
                   utilidadNetaPeriodo >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
                 }`}>
                   {utilidadNetaPeriodo >= 0 ? '+' : '-'} {selectedChannel !== 'all' ? 'Ingresos - Comisiones - Retenidos' : 'Ingresos Netos - Egresos - Financieros'}
@@ -1360,10 +1311,10 @@ export default function AnalyticsPage() {
               </button>
             </div>
 
-            <div className="overflow-x-auto border border-zinc-150 rounded-2xl">
+            <div className="overflow-x-auto border border-zinc-200 rounded-2xl">
               <table className="w-full text-left border-collapse min-w-[600px]">
                 <thead>
-                  <tr className="bg-zinc-50 border-b border-zinc-150 select-none">
+                  <tr className="bg-zinc-50 border-b border-zinc-200 select-none">
                     <th 
                       onClick={() => {
                         if (sortField === 'roomName') {

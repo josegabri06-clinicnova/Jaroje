@@ -6,17 +6,13 @@ import { useState, useEffect, useMemo } from 'react';
 import { createDbClient } from '@/lib/db-client';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { 
-  ArrowDownLeft, ArrowUpRight, Plus, Download, Search, Edit2, X, Wallet, Landmark, 
-  PiggyBank, Globe, Lock, Trash2, RefreshCw, ArrowLeftRight, Settings, ArrowDown, 
-  ArrowUp, Eye, Share2, ArrowLeft, ArrowRight, Percent, Calendar, Building2, 
-  ExternalLink, TrendingUp, CheckCircle2, Filter, Layers, Tag, ChevronRight, 
-  FileSpreadsheet, AlertCircle, Sparkles, Receipt
+import {
+  ArrowDownLeft, ArrowUpRight, Plus, Download, X, Wallet, Landmark,
+  PiggyBank, Globe, Lock, Trash2, ArrowLeftRight, Settings, Eye, Share2, ArrowLeft, ArrowRight, Percent
 } from 'lucide-react';
 import Link from 'next/link';
 import TaxSummary from '@/components/TaxSummary';
 import { Employee, validatePinAsync, getActiveEmployee } from '@/lib/auth';
-import { computeOtaSplit } from '@/lib/beds24-pure';
 import { effectiveOtaCommission, sumDailyRatesMxn, bookingCommissionLines, bookingRetainedTaxes } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, toMXN, type ExchangeRates } from '@/lib/currency';
@@ -24,6 +20,19 @@ import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
 import { needsReconciliation, isReconciled, reconciliation, looksLikeTypo, parseAmount, evaluateAmount, isExpression, netAfterCardFee, heldByAccount, shownBalance } from '@/lib/card-reconciliation';
 import { isManualOtaEntry } from '@/lib/channels';
 import { csvCell } from '@/lib/csv';
+import { normalizeText } from '@/lib/format';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { IconButton } from '@/components/ui/IconButton';
+import { Tabs } from '@/components/ui/Tabs';
+import { useRefresh } from '@/lib/use-refresh';
+import { useListInParts } from '@/lib/use-list-in-parts';
+import { logEmployee, sendJson } from '@/lib/send-json';
+import { ENVELOPES, sortAccounts, type Account } from '@/lib/accounts';
+import { AccountsManager, NewAccountSheet } from '@/components/AccountsManager';
+import { SearchBox } from '@/components/ui/SearchBox';
+import { DateRangeFields } from '@/components/ui/DateRangeFields';
+import { downloadCsv, downloadReport } from '@/lib/download';
+import { ExportSheet } from '@/components/ui/ExportSheet';
 
 /** Firma de las acciones que solo puede hacer el administrador (Finanzas exige su sesión y su PIN) */
 const ADMIN_SIGNATURE: Employee = { employee_num: '999', full_name: 'Administrador', department: 'recepcion' };
@@ -39,18 +48,7 @@ const OTA_INFO: Record<OtaKey, { name: string; invoice: string; formula: string;
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
 
-const normalizeText = (text: string) => 
-  (text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
  
-type Account = {
-  id: string;
-  name: string;
-  group_type: 'EFECTIVO' | 'BANCOS' | 'AHORROS' | 'EXTRANJERO' | 'CUENTAS X COBRAR' | 'CUENTAS X PAGAR' | 'COMISIONES';
-  balance: number;
-  currency: string;
-  sort_index?: number;
-};
  
 type FinanceRecord = {
   id: string;
@@ -123,7 +121,6 @@ const getLocalDateString = (d: Date = new Date()) => {
   return `${year}-${month}-${day}`;
 };
  
-const ENVELOPES = Array.from({ length: 99 }, (_, i) => 'S' + String(i + 1).padStart(2, '0'));
 
 export default function FinanzasPage() {
   // PIN Locking System (Removido por solicitud del cliente: entrada directa)
@@ -143,43 +140,16 @@ export default function FinanzasPage() {
   const [transferDate, setTransferDate] = useState(getLocalDateString());
   const [transferDescription, setTransferDescription] = useState('');
  
-  const [showAddAccountModal, setShowAddAccountModal] = useState(false);
-  const [accName, setAccName] = useState('');
-  const [accGroupType, setAccGroupType] = useState<'EFECTIVO' | 'BANCOS' | 'AHORROS' | 'EXTRANJERO' | 'CUENTAS X COBRAR' | 'CUENTAS X PAGAR' | 'COMISIONES'>('EFECTIVO');
-  const [accBalance, setAccBalance] = useState('');
-  const [accCurrency, setAccCurrency] = useState('MXN');
-  const [isSavingAcc, setIsSavingAcc] = useState(false);
+  const [newAccountGroup, setNewAccountGroup] = useState<Account['group_type'] | null>(null);
  
   // Filtros de rango de fechas en Registro
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [filterAccountId, setFilterAccountId] = useState<string>('todo');
-  const [showAccountOrderModal, setShowAccountOrderModal] = useState(false);
+  const [showAccounts, setShowAccounts] = useState(false);
   const [showExportChoiceModal, setShowExportChoiceModal] = useState(false);
   const [showPreviewReportModal, setShowPreviewReportModal] = useState(false);
-  const [renamingAccount, setRenamingAccount] = useState<string | null>(null);
-  const [renamingNewName, setRenamingNewName] = useState('');
  
-  const OFFICIAL_ORDER = [
-    'EFE PEND',
-    'EFE HUX',
-    'EFE TRC',
-    'EFE USD',
-    'HSBC FISCAL',
-    'MERCADO PAGO',
-    'BANAMEX',
-    'SANTANDER',
-    'BBVA RICKY',
-    'INV. ROL',
-    'INV LAU',
-    'BOOKING',
-    'WISE',
-    'PAYPAL',
-    'BBVA €',
-    'IBC ROL',
-    'IBC LAU',
-    'IBC ROLY'
-  ];
  
   const financeGroups = [
     { type: 'EFECTIVO', title: 'Efectivo', icon: Wallet, color: 'text-emerald-600', bg: 'bg-emerald-50', iconColor: 'text-emerald-600' },
@@ -239,7 +209,6 @@ export default function FinanzasPage() {
           if (isValid) {
             sessionStorage.setItem('jaroje_session_pin', pinInput);
             setPinLocked(false);
-            window.dispatchEvent(new Event('sync-copilot'));
           } else {
             setPinError(true);
             setPinInput('');
@@ -295,60 +264,10 @@ export default function FinanzasPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   // Filtros específicos para la liquidación mensual de comisiones OTAs (Booking / Expedia)
-  const [otaPeriodFilter, setOtaPeriodFilter] = useState<'historico' | 'futuras' | 'mes_actual' | 'mes_anterior' | 'este_ano' | 'custom'>('mes_actual');
-  const [otaStartDate, setOtaStartDate] = useState('');
-  const [otaEndDate, setOtaEndDate] = useState('');
-  const [otaStatusFilter, setOtaStatusFilter] = useState<'todos' | 'activos' | 'finalizadas' | 'canceladas'>('activos');
+  const [otaPeriodFilter, setOtaPeriodFilter] = useState<'historico' | 'mes_actual' | 'mes_anterior' | 'este_ano'>('mes_actual');
   const [otaSearchQuery, setOtaSearchQuery] = useState('');
 
-  const [accountsOrder, setAccountsOrder] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Cargar el orden de cuentas guardado en el arranque o usar el oficial
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const version = localStorage.getItem('jaroje_accounts_order_version');
-      if (version !== 'v3') {
-        // Force reset to the new official order once
-        localStorage.setItem('jaroje_accounts_order_version', 'v3');
-        localStorage.setItem('jaroje_accounts_order', JSON.stringify(OFFICIAL_ORDER.map(x => x.trim().toUpperCase())));
-        setAccountsOrder(OFFICIAL_ORDER.map(x => x.trim().toUpperCase()));
-        return;
-      }
-
-      const saved = localStorage.getItem('jaroje_accounts_order');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setAccountsOrder(parsed.map(x => String(x).trim().toUpperCase()));
-            return;
-          }
-        } catch (e) {
-          console.warn("Error parsing saved accounts order:", e);
-        }
-      }
-      setAccountsOrder(OFFICIAL_ORDER.map(x => x.trim().toUpperCase()));
-    }
-  }, []);
-
-  // Auto-sincronizar el orden de cuentas cuando Supabase cargue nuevas cuentas
-  useEffect(() => {
-    if (accounts.length > 0 && accountsOrder.length > 0) {
-      const activeNames = accounts.map(a => a.name.trim().toUpperCase());
-      const currentOrdered = accountsOrder.filter(name => activeNames.includes(name));
-      const missing = activeNames.filter(name => !currentOrdered.includes(name));
-      
-      if (missing.length > 0) {
-        const merged = [...currentOrdered, ...missing];
-        setAccountsOrder(merged);
-        localStorage.setItem('jaroje_accounts_order', JSON.stringify(merged));
-      } else if (currentOrdered.length !== accountsOrder.length) {
-        setAccountsOrder(currentOrdered);
-        localStorage.setItem('jaroje_accounts_order', JSON.stringify(currentOrdered));
-      }
-    }
-  }, [accounts, accountsOrder]);
 
   // Conciliar: el movimiento abierto y el importe que escribe el gerente
   const [reconcileRecord, setReconcileRecord] = useState<FinanceRecord | null>(null);
@@ -371,7 +290,6 @@ export default function FinanzasPage() {
   const [formEnvelope, setFormEnvelope] = useState('');
   const [formDate, setFormDate] = useState(getLocalDateString());
   const [isSaving, setIsSaving] = useState(false);
-
 
 
   // States for absolute resetting of finances
@@ -423,23 +341,9 @@ export default function FinanzasPage() {
     }
   };
 
+  useRefresh(fetchData);
   useEffect(() => {
     fetchData();
-    
-    // Abrir automáticamente el modal si viene desde el botón FAB del más
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('action') === 'new_movement') {
-        setEditingRecord(null);
-        setFormType('gasto');
-        setFormCategory('Proveedores');
-        setFormAmount('');
-        setFormDescription('');
-        setFormEnvelope('');
-        setFormDate(getLocalDateString());
-        setShowMoveModal(true);
-      }
-    }
   }, []);
 
   const convertToMXN = (balance: number, currency: string) => toMXN(balance, currency, rates);
@@ -517,26 +421,22 @@ export default function FinanzasPage() {
         try {
           const activeEmp = getActiveEmployee('recepcion');
           const matchedAcc = accounts.find(a => a.id === formAccountId)?.name || 'Desconocido';
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: activeEmp?.employee_num || '999',
-              employee_name: activeEmp?.full_name || 'Administrador',
-              department: activeEmp?.department || 'recepcion',
-              module: 'finanzas',
-              action: 'movimiento_financiero',
-              details: JSON.stringify({
-                text: `Movimiento Contable (ID: ${editingRecord.id}) - Actualizó ${selectedType === 'ingreso' ? 'Ingreso' : 'Gasto'} de $${evaluatedAmount} en cuenta ${matchedAcc} (${newRecord.category}).`,
-                finance: {
-                  type: selectedType,
-                  amount: evaluatedAmount,
-                  category: newRecord.category,
-                  account: matchedAcc,
-                  description: newRecord.description,
-                  id: editingRecord.id
-                }
-              })
+          await sendJson('/api/employee-logs', {
+            employee_num: activeEmp?.employee_num || '999',
+            employee_name: activeEmp?.full_name || 'Administrador',
+            department: activeEmp?.department || 'recepcion',
+            module: 'finanzas',
+            action: 'movimiento_financiero',
+            details: JSON.stringify({
+              text: `Movimiento Contable (ID: ${editingRecord.id}) - Actualizó ${selectedType === 'ingreso' ? 'Ingreso' : 'Gasto'} de $${evaluatedAmount} en cuenta ${matchedAcc} (${newRecord.category}).`,
+              finance: {
+                type: selectedType,
+                amount: evaluatedAmount,
+                category: newRecord.category,
+                account: matchedAcc,
+                description: newRecord.description,
+                id: editingRecord.id
+              }
             })
           });
         } catch (logErr) {
@@ -558,25 +458,21 @@ export default function FinanzasPage() {
         try {
           const activeEmp = getActiveEmployee('recepcion');
           const matchedAcc = accounts.find(a => a.id === formAccountId)?.name || 'Desconocido';
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: activeEmp?.employee_num || '999',
-              employee_name: activeEmp?.full_name || 'Administrador',
-              department: activeEmp?.department || 'recepcion',
-              module: 'finanzas',
-              action: 'movimiento_financiero',
-              details: JSON.stringify({
-                text: `Movimiento Contable - Creó nuevo ${selectedType === 'ingreso' ? 'Ingreso' : 'Gasto'} de $${evaluatedAmount} en cuenta ${matchedAcc} (${newRecord.category}).`,
-                finance: {
-                  type: selectedType,
-                  amount: evaluatedAmount,
-                  category: newRecord.category,
-                  account: matchedAcc,
-                  description: newRecord.description
-                }
-              })
+          await sendJson('/api/employee-logs', {
+            employee_num: activeEmp?.employee_num || '999',
+            employee_name: activeEmp?.full_name || 'Administrador',
+            department: activeEmp?.department || 'recepcion',
+            module: 'finanzas',
+            action: 'movimiento_financiero',
+            details: JSON.stringify({
+              text: `Movimiento Contable - Creó nuevo ${selectedType === 'ingreso' ? 'Ingreso' : 'Gasto'} de $${evaluatedAmount} en cuenta ${matchedAcc} (${newRecord.category}).`,
+              finance: {
+                type: selectedType,
+                amount: evaluatedAmount,
+                category: newRecord.category,
+                account: matchedAcc,
+                description: newRecord.description
+              }
             })
           });
         } catch (logErr) {
@@ -617,27 +513,23 @@ export default function FinanzasPage() {
       try {
         const activeEmp = getActiveEmployee('recepcion');
         const matchedAcc = accounts.find(a => a.id === editingRecord.account_id)?.name || 'Desconocido';
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: activeEmp?.employee_num || '999',
-            employee_name: activeEmp?.full_name || 'Administrador',
-            department: activeEmp?.department || 'recepcion',
-            module: 'finanzas',
-            action: 'movimiento_financiero',
-            details: JSON.stringify({
-              text: `Movimiento Contable (ID: ${editingRecord.id}) - Eliminó ${editingRecord.type === 'ingreso' ? 'Ingreso' : 'Gasto'} de $${editingRecord.amount} en cuenta ${matchedAcc} (${editingRecord.category || 'Sin categoría'}).`,
-              finance: {
-                type: editingRecord.type,
-                amount: editingRecord.amount,
-                category: editingRecord.category || 'Sin categoría',
-                account: matchedAcc,
-                description: editingRecord.description,
-                id: editingRecord.id,
-                deleted: true
-              }
-            })
+        await sendJson('/api/employee-logs', {
+          employee_num: activeEmp?.employee_num || '999',
+          employee_name: activeEmp?.full_name || 'Administrador',
+          department: activeEmp?.department || 'recepcion',
+          module: 'finanzas',
+          action: 'movimiento_financiero',
+          details: JSON.stringify({
+            text: `Movimiento Contable (ID: ${editingRecord.id}) - Eliminó ${editingRecord.type === 'ingreso' ? 'Ingreso' : 'Gasto'} de $${editingRecord.amount} en cuenta ${matchedAcc} (${editingRecord.category || 'Sin categoría'}).`,
+            finance: {
+              type: editingRecord.type,
+              amount: editingRecord.amount,
+              category: editingRecord.category || 'Sin categoría',
+              account: matchedAcc,
+              description: editingRecord.description,
+              id: editingRecord.id,
+              deleted: true
+            }
           })
         });
       } catch (logErr) {
@@ -724,29 +616,25 @@ export default function FinanzasPage() {
       // Registrar auditoría de transferencia
       try {
         const activeEmp = getActiveEmployee('recepcion');
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: activeEmp?.employee_num || '999',
-            employee_name: activeEmp?.full_name || 'Administrador',
-            department: activeEmp?.department || 'recepcion',
-            module: 'finanzas',
-            action: 'movimiento_financiero',
-            details: JSON.stringify({
-              text: `Traspaso de Fondos - Realizó un traspaso de $${convertedFromAmount} ${fromAcc.currency} desde ${fromAcc.name} a ${toAcc.name} (Monto recibido: $${convertedToAmount} ${toAcc.currency}).`,
-              finance: {
-                type: 'traspaso',
-                amount: convertedFromAmount,
-                currency: fromAcc.currency,
-                toAmount: convertedToAmount,
-                toCurrency: toAcc.currency,
-                account: fromAcc.name,
-                toAccount: toAcc.name,
-                description: transferDescription || 'Traspaso de fondos',
-                date: transferDate || getLocalDateString()
-              }
-            })
+        await sendJson('/api/employee-logs', {
+          employee_num: activeEmp?.employee_num || '999',
+          employee_name: activeEmp?.full_name || 'Administrador',
+          department: activeEmp?.department || 'recepcion',
+          module: 'finanzas',
+          action: 'movimiento_financiero',
+          details: JSON.stringify({
+            text: `Traspaso de Fondos - Realizó un traspaso de $${convertedFromAmount} ${fromAcc.currency} desde ${fromAcc.name} a ${toAcc.name} (Monto recibido: $${convertedToAmount} ${toAcc.currency}).`,
+            finance: {
+              type: 'traspaso',
+              amount: convertedFromAmount,
+              currency: fromAcc.currency,
+              toAmount: convertedToAmount,
+              toCurrency: toAcc.currency,
+              account: fromAcc.name,
+              toAccount: toAcc.name,
+              description: transferDescription || 'Traspaso de fondos',
+              date: transferDate || getLocalDateString()
+            }
           })
         });
       } catch (logErr) {
@@ -769,86 +657,6 @@ export default function FinanzasPage() {
     }
   };
 
-  // Lógica para Agregar Cuentas/Sobres
-  const handleAddAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!accName) return alert("Por favor ingresa un nombre para la cuenta");
-
-    setIsSavingAcc(true);
-    const balanceNum = Number(accBalance) || 0;
-
-    try {
-      const { error } = await supabase.from('accounts').insert([{
-        name: accName,
-        group_type: accGroupType,
-        balance: balanceNum,
-        currency: accCurrency
-      }]);
-
-      if (error) throw error;
-
-      // Si se abre con balance inicial, registrar movimiento contable de ajuste de ingreso
-      if (balanceNum > 0) {
-        // Encontrar la cuenta creada
-        const { data: newAcc } = await supabase.from('accounts').select('id').eq('name', accName).single();
-        if (newAcc) {
-          await supabase.from('finances').insert([{
-            type: 'ingreso',
-            amount: balanceNum,
-            category: 'Ajuste',
-            description: 'Saldo inicial de apertura de la cuenta',
-            account_id: newAcc.id,
-            payment_method: 'efectivo',
-            date: getLocalDateString()
-          }]);
-        }
-      }
-
-      alert("✅ Cuenta creada con éxito.");
-      setShowAddAccountModal(false);
-      setAccName('');
-      setAccBalance('');
-      setAccCurrency('MXN');
-      fetchData();
-    } catch (err: any) {
-      console.error(err);
-      alert("❌ Error al crear la cuenta: " + err.message);
-    } finally {
-      setIsSavingAcc(false);
-    }
-  };
-
-  // Lógica para Eliminar Cuentas de Forma Segura (Preservando Integridad)
-  const handleDeleteAccount = async (accountId: string) => {
-    const acc = accounts.find(a => a.id === accountId);
-    if (!acc) return;
-
-    if (acc.balance !== 0) {
-      if (!confirm(`⚠️ Esta cuenta tiene un saldo activo de $${Math.round(acc.balance).toLocaleString('es-MX')} ${acc.currency}. Si la eliminas, perderás este saldo en el total general. ¿Deseas continuar?`)) {
-        return;
-      }
-    } else {
-      if (!confirm(`¿Seguro que deseas eliminar la cuenta "${acc.name}"?`)) {
-        return;
-      }
-    }
-
-    try {
-      // 1. Poner en nulo el id de cuenta de los movimientos para mantener reportes globales sin FK error
-      await supabase.from('finances').update({ account_id: null }).eq('account_id', accountId);
-
-      // 2. Eliminar la cuenta
-      const { error } = await supabase.from('accounts').delete().eq('id', accountId);
-      if (error) throw error;
-
-      alert("✅ Cuenta eliminada con éxito.");
-      fetchData();
-    } catch (err: any) {
-      console.error(err);
-      alert("❌ Error al eliminar la cuenta: " + err.message);
-    }
-  };
-
   const downloadBackupCSV = (onlyAccountId?: string) => {
     const rows = onlyAccountId ? records.filter(r => r.account_id === onlyAccountId) : records;
     if (rows.length === 0) return;
@@ -865,14 +673,7 @@ export default function FinanzasPage() {
         currencyOf(r.account_id)
       ].join(","))
     ].join("\n");
-    const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `RESPALDO_FINANZAS_PRE_RESET_${format(new Date(), 'yyyy-MM-dd_HH-mm')}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(csvContent, `RESPALDO_FINANZAS_PRE_RESET_${format(new Date(), 'yyyy-MM-dd_HH-mm')}.csv`);
   };
 
   const handleResetFinances = async () => {
@@ -1001,17 +802,10 @@ export default function FinanzasPage() {
       }
 
       try {
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: ADMIN_SIGNATURE.employee_num,
-            employee_name: ADMIN_SIGNATURE.full_name,
-            department: ADMIN_SIGNATURE.department,
-            module: 'finanzas',
-            action: 'cobro_conciliado',
-            details: `Concilió un cobro: llegaron $${change.amount} (estimado $${estimate}) a ${current.accounts?.name || 'la cuenta'}: ${cleanDescription(current.description, current.accounts?.name, current.payment_method)}`
-          })
+        await logEmployee(ADMIN_SIGNATURE, {
+          module: 'finanzas',
+          action: 'cobro_conciliado',
+          details: `Concilió un cobro: llegaron $${change.amount} (estimado $${estimate}) a ${current.accounts?.name || 'la cuenta'}: ${cleanDescription(current.description, current.accounts?.name, current.payment_method)}`
         });
       } catch (logErr) {
         console.warn('No se pudo registrar la auditoría de la conciliación:', logErr);
@@ -1083,182 +877,31 @@ export default function FinanzasPage() {
     return matchTime && matchDateRange && matchSearch && matchAccount;
   });
 
-  const isMobileOrPWA = () => {
-    if (typeof window === 'undefined') return false;
-    const userAgent = navigator.userAgent || navigator.vendor || (window as any).opera;
-    const isMobile = /android|iphone|ipad|ipod/i.test(userAgent);
-    const isStandalone = (window.navigator as any).standalone || window.matchMedia('(display-mode: standalone)').matches;
-    return isMobile || isStandalone;
-  };
+  const [shownRecords, recordsEnd] = useListInParts(filteredRecords, [filterType, startDate, endDate, searchQuery, filterAccountId].join('|'), 40);
 
   const exportToCSV = () => {
     if (filteredRecords.length === 0) return alert("No hay datos para exportar.");
     setShowExportChoiceModal(true);
   };
 
-  const executeDownloadFinanceReport = () => {
-    setShowExportChoiceModal(false);
-    
-    // Si es móvil o modo PWA standalone, delegamos al Web Share API para abrir el modal nativo "Guardar en Archivos"
-    // Esto evita que iOS PWA navegue dentro del contenedor y secuestre la pantalla con una vista de archivo estática.
-    if (isMobileOrPWA()) {
-      executeShareFinanceReport();
-      return;
-    }
-
-    const url = `/api/finances/export?time=${filterType}&startDate=${startDate}&endDate=${endDate}&account=${filterAccountId}&search=${encodeURIComponent(searchQuery)}`;
-    
-    // Force opening in external browser window/tab to prevent PWA container lock-out
-    const link = document.createElement('a');
-    link.href = url;
-    link.target = '_blank';
-    link.setAttribute('download', `Finanzas_Jaroje_${getLocalDateString()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const executeShareFinanceReport = async () => {
-    const url = `/api/finances/export?time=${filterType}&startDate=${startDate}&endDate=${endDate}&account=${filterAccountId}&search=${encodeURIComponent(searchQuery)}`;
-    
-    try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("Error al obtener los datos");
-      const csvText = await response.text();
-      
-      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
-      const filename = `Finanzas_Jaroje_${getLocalDateString()}.csv`;
-      const file = new File([blob], filename, { type: 'text/csv' });
-      
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: 'Reporte de Finanzas',
-          text: 'Reporte financiero exportado desde StaySync'
-        });
-      } else {
-        const blobUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.setAttribute('download', filename);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(blobUrl);
-      }
-    } catch (err) {
-      console.error(err);
-      window.open(url, '_blank');
-    }
-  };
-
-  const sortAccounts = (accs: any[]) => {
-    return [...accs].sort((a, b) => {
-      const sortA = a.sort_index !== undefined && a.sort_index !== null ? a.sort_index : 999;
-      const sortB = b.sort_index !== undefined && b.sort_index !== null ? b.sort_index : 999;
-      if (sortA !== sortB) return sortA - sortB;
-      
-      const nameA = a.name.trim().toUpperCase();
-      const nameB = b.name.trim().toUpperCase();
-      return nameA.localeCompare(nameB);
-    });
-  };
-
-  const moveAccount = async (accName: string, direction: 'up' | 'down') => {
-    // 1. Obtener la lista ordenada actual
-    const sorted = sortAccounts(accounts);
-    const index = sorted.findIndex(a => a.name.trim().toUpperCase() === accName.trim().toUpperCase());
-    if (index === -1) return;
-
-    const targetIndex = index + (direction === 'up' ? -1 : 1);
-    if (targetIndex < 0 || targetIndex >= sorted.length) return;
-
-    // Reordenar el arreglo localmente
-    const newSorted = [...sorted];
-    const [movedItem] = newSorted.splice(index, 1);
-    newSorted.splice(targetIndex, 0, movedItem);
-
-    // Asignar a cada elemento su índice secuencial
-    const updatedAccounts = accounts.map(a => {
-      const newIdx = newSorted.findIndex(item => item.id === a.id);
-      return { ...a, sort_index: newIdx };
-    });
-    setAccounts(updatedAccounts);
-
-    // Actualizar en Supabase en segundo plano todos los que cambiaron su índice
-    try {
-      const promises = updatedAccounts.map(a => 
-        supabase.from('accounts').update({ sort_index: a.sort_index }).eq('id', a.id)
-      );
-      await Promise.all(promises);
-    } catch (e) {
-      console.error("Error al guardar el nuevo orden en Supabase:", e);
-    }
-  };
-
-  const handleRenameAccount = async (accId: string, currentName: string) => {
-    const clean = renamingNewName.trim();
-    if (!clean) return alert("El nombre no puede estar vacío.");
-    
-    const duplicate = accounts.find(a => a.id !== accId && a.name.trim().toUpperCase() === clean.toUpperCase());
-    if (duplicate) return alert(`Ya existe una cuenta con el nombre "${clean}".`);
-    
-    setIsSavingAcc(true);
-    const { error } = await supabase
-      .from('accounts')
-      .update({ name: clean })
-      .eq('id', accId);
-      
-    setIsSavingAcc(false);
-    if (error) {
-      console.error(error);
-      alert("Error al renombrar cuenta en Supabase");
-    } else {
-      setAccounts(accounts.map(a => a.id === accId ? { ...a, name: clean } : a));
-      setRenamingAccount(null);
-      setRenamingNewName('');
-      
-      try {
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: '999',
-            employee_name: 'Administrador',
-            department: 'recepcion',
-            module: 'finanzas',
-            action: 'renombrar_cuenta',
-            details: JSON.stringify({
-              text: `Cuenta "${currentName}" - Renombró cuenta a "${clean}".`,
-              account: {
-                oldName: currentName,
-                newName: clean
-              }
-            })
-          })
-        });
-      } catch (err) {
-        console.error("Error al registrar auditoría:", err);
-      }
-    }
-  };
+  const downloadFinanceReport = () => downloadReport(
+    `/api/finances/export?${new URLSearchParams({ time: filterType, startDate, endDate, account: filterAccountId, search: searchQuery })}`,
+    `Finanzas_Jaroje_${getLocalDateString()}.csv`,
+    'Reporte de Finanzas',
+  );
 
   const otaPeriodLabels: Record<string, string> = {
     historico: 'Histórico Completo',
-    futuras: 'Futuras / Próximas',
     mes_actual: 'Este Mes',
     mes_anterior: 'Mes Anterior',
-    este_ano: 'Este Año',
-    custom: 'Rango Personalizado'
+    este_ano: 'Este Año'
   };
 
   const otaPeriodShort: Record<string, string> = {
     historico: 'Todo',
-    futuras: 'Próximas',
     mes_actual: 'Este Mes',
     mes_anterior: 'Mes Ant.',
-    este_ano: 'Este Año',
-    custom: 'Rango'
+    este_ano: 'Este Año'
   };
 
   const getOtaReservationMetrics = (r: any, otaType: OtaKey) => {
@@ -1381,7 +1024,6 @@ export default function FinanzasPage() {
 
   const otaAnalytics = useMemo(() => {
     const today = new Date();
-    const todayStr = format(today, 'yyyy-MM-dd');
     const currentYear = today.getFullYear();
 
     const firstDayCurrentMonth = format(new Date(today.getFullYear(), today.getMonth(), 1), 'yyyy-MM-dd');
@@ -1397,24 +1039,15 @@ export default function FinanzasPage() {
       const inView = reservations.filter(r => (r.channel || '').toLowerCase().includes(otaKey)).filter(r => {
         const inDate = r.check_in || '';
         const outDate = r.check_out || '';
-        const isCancelled = r.status === 'cancelled';
-
         const refDate = outDate || inDate;
 
-        // 1. Filtro de estado
-        if (otaStatusFilter === 'activos' && isCancelled) return false;
-        if (otaStatusFilter === 'finalizadas' && (isCancelled || outDate > todayStr)) return false;
-        if (otaStatusFilter === 'canceladas' && !isCancelled) return false;
+        // 1. Las canceladas no cuentan
+        if (r.status === 'cancelled') return false;
 
         // 2. Filtro de periodo (las facturas mensuales de OTAs se cortan por fecha de check-out)
-        if (otaPeriodFilter === 'futuras' && refDate < todayStr) return false;
         if (otaPeriodFilter === 'mes_actual' && (refDate < firstDayCurrentMonth || refDate > lastDayCurrentMonth)) return false;
         if (otaPeriodFilter === 'mes_anterior' && (refDate < firstDayPrevMonth || refDate > lastDayPrevMonth)) return false;
         if (otaPeriodFilter === 'este_ano' && (refDate < firstDayCurrentYear || refDate > lastDayCurrentYear)) return false;
-        if (otaPeriodFilter === 'custom') {
-          if (otaStartDate && refDate < otaStartDate) return false;
-          if (otaEndDate && refDate > otaEndDate) return false;
-        }
 
         // 3. Filtro de búsqueda (nombre, id, habitacion)
         if (otaSearchQuery.trim()) {
@@ -1472,7 +1105,7 @@ export default function FinanzasPage() {
       airbnb: getOtaStats('airbnb'),
       expedia: getOtaStats('expedia')
     };
-  }, [reservations, otaPeriodFilter, otaStartDate, otaEndDate, otaStatusFilter, otaSearchQuery]);
+  }, [reservations, otaPeriodFilter, otaSearchQuery]);
 
   // Al cerrar se limpia la búsqueda: los cuadros suman lo que esté filtrado
   const closeOtaModal = () => {
@@ -1546,16 +1179,8 @@ export default function FinanzasPage() {
       ];
     });
 
-    const csvContent = "\uFEFF" + [withoutBase(headers).map(h => !isAirbnb ? h : h.startsWith('Comisión OTA') ? 'Comisión Airbnb (MXN)' : h.replace(' c/IVA', '')).join(','), ...rows.map(r => withoutBase(r).join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const filename = `Comisiones_${otaName.replace(/\s+/g, '_')}_${getLocalDateString()}.csv`;
-
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.setAttribute('download', filename);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const csvContent = [withoutBase(headers).map(h => !isAirbnb ? h : h.startsWith('Comisión OTA') ? 'Comisión Airbnb (MXN)' : h.replace(' c/IVA', '')).join(','), ...rows.map(r => withoutBase(r).join(','))].join('\n');
+    downloadCsv(csvContent, `Comisiones_${otaName.replace(/\s+/g, '_')}_${getLocalDateString()}.csv`);
   };
 
   const totalGeneral = shownAccounts
@@ -1607,7 +1232,7 @@ export default function FinanzasPage() {
                 d === ''
                   ? 'pointer-events-none opacity-0'
                   : d === '⌫'
-                  ? 'bg-transparent text-zinc-500 hover:text-zinc-350'
+                  ? 'bg-transparent text-zinc-500 hover:text-zinc-300'
                   : 'bg-white/5 border border-white/10 text-white hover:bg-white/10 shadow-sm'
               }`}
             >
@@ -1633,92 +1258,33 @@ export default function FinanzasPage() {
   }
 
   return (
-    <div className="space-y-6 flex flex-col min-h-screen bg-[#fafafa] pb-24">
+    <div className="space-y-6 flex flex-col min-h-screen bg-app pb-24">
       {/* Header */}
-      <div className="flex items-center justify-between mb-2">
-        <div>
-          <h2 className="text-[22px] font-extrabold text-zinc-950 tracking-tight uppercase">FINANZAS</h2>
-          <p className="text-[13px] font-medium text-zinc-500">Control de Flujo de Efectivo</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button 
-            onClick={() => setShowAccountOrderModal(true)}
-            className="w-10 h-10 bg-white border border-zinc-200 text-zinc-700 rounded-full flex items-center justify-center shadow-sm active:scale-95 transition-all"
-            title="Acomodar y Administrar Cuentas"
-          >
-            <Settings size={16} strokeWidth={2.5} className="text-zinc-700" />
-          </button>
-
-          <button 
-            onClick={() => {
-              setTransferFromId('');
-              setTransferToId('');
-              setTransferAmount('');
-              setTransferDate(getLocalDateString());
-              setTransferDescription('');
-              setShowTransferModal(true);
-            }}
-            className="h-10 px-4 bg-white border border-zinc-200 text-zinc-700 rounded-full flex items-center gap-1.5 shadow-sm active:scale-95 transition-all text-xs font-bold"
-            title="Transferir entre cuentas"
-          >
-            <ArrowLeftRight size={14} className="text-zinc-650" />
-            <span className="hidden sm:inline">Transferir</span>
-          </button>
-
-          <button 
-            onClick={fetchData} 
-            disabled={isLoading}
-            className="w-10 h-10 bg-white border border-zinc-200 text-zinc-700 rounded-full flex items-center justify-center shadow-sm active:scale-95 transition-all"
-            title="Actualizar datos"
-          >
-            <RefreshCw size={16} strokeWidth={2.5} className={isLoading ? "animate-spin text-zinc-500" : "text-zinc-750"} />
-          </button>
-          
-          {activeTab === 'registro' && (
-            <button onClick={exportToCSV} className="w-10 h-10 bg-white border border-zinc-200 text-zinc-700 rounded-full flex items-center justify-center shadow-sm active:scale-95 transition-transform">
-              <Download size={18} strokeWidth={2.5} />
-            </button>
-          )}
-          
-          <button 
-            onClick={() => {
-              setEditingRecord(null);
-              setFormType('gasto');
-              setFormCategory('Proveedores');
-              setFormAmount('');
-              setFormDescription('');
-              setFormEnvelope('');
-              setFormDate(getLocalDateString());
-              setShowMoveModal(true);
-            }} 
-            className="w-10 h-10 bg-zinc-900 text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-transform"
-          >
-            <Plus size={20} strokeWidth={2.5} />
-          </button>
-        </div>
-      </div>
+      <SectionHeader title="Finanzas" subtitle="Flujo de efectivo" right={<>
+        <IconButton label="Ordenar y administrar cuentas" onClick={() => setShowAccounts(true)}><Settings size={18} /></IconButton>
+        {activeTab === 'registro' && <IconButton label="Descargar en Excel" onClick={exportToCSV}><Download size={18} /></IconButton>}
+        <IconButton label="Pasar dinero entre cuentas" onClick={() => {
+          setTransferFromId('');
+          setTransferToId('');
+          setTransferAmount('');
+          setTransferDate(getLocalDateString());
+          setTransferDescription('');
+          setShowTransferModal(true);
+        }}><ArrowLeftRight size={18} /></IconButton>
+        <IconButton label="Nuevo movimiento" primary onClick={() => {
+          setEditingRecord(null);
+          setFormType('gasto');
+          setFormCategory('Proveedores');
+          setFormAmount('');
+          setFormDescription('');
+          setFormEnvelope('');
+          setFormDate(getLocalDateString());
+          setShowMoveModal(true);
+        }}><Plus size={20} /></IconButton>
+      </>} />
 
       {/* TABS */}
-      <div className="flex bg-zinc-200/60 p-1 rounded-2xl">
-        <button 
-          onClick={() => setActiveTab('libro')}
-          className={`flex-1 py-2.5 text-[13.5px] font-bold rounded-xl transition-all ${activeTab === 'libro' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'}`}
-        >
-          Libro Contable
-        </button>
-        <button 
-          onClick={() => setActiveTab('registro')}
-          className={`flex-1 py-2.5 text-[13.5px] font-bold rounded-xl transition-all ${activeTab === 'registro' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'}`}
-        >
-          Registro
-        </button>
-        <button 
-          onClick={() => setActiveTab('impuestos')}
-          className={`flex-1 py-2.5 text-[13.5px] font-bold rounded-xl transition-all ${activeTab === 'impuestos' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'}`}
-        >
-          Impuestos
-        </button>
-      </div>
+      <Tabs value={activeTab} onChange={setActiveTab} options={[{ id: 'libro', label: 'Libro contable' }, { id: 'registro', label: 'Registro' }, { id: 'impuestos', label: 'Impuestos' }]} />
 
       {activeTab === 'impuestos' ? <TaxSummary /> : isLoading ? (
         <div className="p-12 text-center"><div className="w-6 h-6 border-2 border-zinc-200 border-t-zinc-900 rounded-full animate-spin mx-auto" /></div>
@@ -1734,10 +1300,10 @@ export default function FinanzasPage() {
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-xl text-zinc-400 font-bold">$</span>
                   <p className="text-4xl font-black tracking-tighter">{Math.round(totalGeneral).toLocaleString('es-MX')}</p>
-                  <span className="text-xs text-zinc-450 font-bold tracking-wider">MXN</span>
+                  <span className="text-xs text-zinc-500 font-bold tracking-wider">MXN</span>
                 </div>
               </div>
-              <div className="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center backdrop-blur-md border border-white/10">
+              <div className="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center border border-white/10">
                 <Wallet size={26} className="text-white" strokeWidth={2.5} />
               </div>
             </div>
@@ -1764,11 +1330,11 @@ export default function FinanzasPage() {
                     </div>
                     <div>
                       <h3 className="text-[16px] font-extrabold text-zinc-950 tracking-tight">{group.title}</h3>
-                      <p className="text-[9px] text-zinc-400 font-extrabold uppercase tracking-widest mt-0.5">Grupo Contable</p>
+                      <p className="text-[10px] text-zinc-400 font-extrabold uppercase tracking-widest mt-0.5">Grupo Contable</p>
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest mb-0.5">TOTAL</p>
+                    <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-0.5">TOTAL</p>
                     <p className={`text-[17px] font-black tracking-tight ${group.color}`}>
                       ${Math.round(total).toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                     </p>
@@ -1784,9 +1350,9 @@ export default function FinanzasPage() {
                         setSelectedOta(key);
                         setShowOtaModal(true);
                       }}
-                      className="bg-[#fafafa] border border-zinc-200/50 rounded-2xl p-3.5 hover:bg-white hover:border-zinc-350 hover:shadow-sm transition-all cursor-pointer group active:scale-[0.98] flex flex-col justify-between min-h-[90px]"
+                      className="bg-app border border-zinc-200/50 rounded-2xl p-3.5 hover:bg-white hover:border-zinc-300 hover:shadow-sm transition-all cursor-pointer group active:scale-[0.98] flex flex-col justify-between min-h-[90px]"
                     >
-                      <span className="text-[10px] font-extrabold text-zinc-455 uppercase tracking-wide leading-tight mb-1.5 block group-hover:text-zinc-750 transition-colors">
+                      <span className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-wide leading-tight mb-1.5 block group-hover:text-zinc-700 transition-colors">
                         Comisión {OTA_INFO[key].name}
                       </span>
                       <div className="flex flex-col">
@@ -1795,13 +1361,13 @@ export default function FinanzasPage() {
                           <span className="text-[15px] font-black text-rose-600 tracking-tight leading-none">
                             {otaAnalytics[key].totalComision.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
-                          <span className="text-[8px] text-zinc-455 font-extrabold uppercase ml-0.5">MXN</span>
+                          <span className="text-[10px] text-zinc-500 font-extrabold uppercase ml-0.5">MXN</span>
                         </div>
-                        <span className="text-[9px] font-bold text-zinc-400 leading-none mt-1.5">
+                        <span className="text-[10px] font-bold text-zinc-400 leading-none mt-1.5">
                           {otaAnalytics[key].filteredCount} res. • {otaPeriodShort[otaPeriodFilter]}
                         </span>
                         {account && (
-                          <span className="text-[9px] font-bold text-zinc-400/90 leading-none mt-1.5 pt-1 border-t border-dashed border-zinc-250">
+                          <span className="text-[10px] font-bold text-zinc-400/90 leading-none mt-1.5 pt-1 border-t border-dashed border-zinc-200">
                             Saldo cuenta ${Math.round(account.balance).toLocaleString('es-MX')}
                           </span>
                         )}
@@ -1811,16 +1377,15 @@ export default function FinanzasPage() {
                   {groupAccounts.length === 0 && platformCards.length === 0 ? (
                     <div 
                       onClick={() => {
-                        setAccGroupType(group.type);
-                        setShowAddAccountModal(true);
+                        setNewAccountGroup(group.type);
                       }}
                       className="bg-zinc-50/50 border border-dashed border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50/80 rounded-2xl p-4 flex flex-col items-center justify-center min-h-[90px] text-center hover:shadow-sm transition-all cursor-pointer group active:scale-[0.98] col-span-2 sm:col-span-3 select-none"
                     >
-                      <Plus size={16} className="text-zinc-450 group-hover:text-zinc-700 transition-colors mb-1.5 animate-pulse" />
-                      <span className="text-[10px] font-extrabold text-zinc-450 group-hover:text-zinc-750 transition-colors uppercase tracking-wider leading-none">
+                      <Plus size={16} className="text-zinc-500 group-hover:text-zinc-700 transition-colors mb-1.5 animate-pulse" />
+                      <span className="text-[10px] font-extrabold text-zinc-500 group-hover:text-zinc-700 transition-colors uppercase tracking-wider leading-none">
                         Añadir Cuenta
                       </span>
-                      <span className="text-[8px] text-zinc-400 mt-1 font-bold">Crea tu primera cuenta en {group.title}</span>
+                      <span className="text-[10px] text-zinc-400 mt-1 font-bold">Crea tu primera cuenta en {group.title}</span>
                     </div>
                   ) : (
                     plainAccounts.map(acc => (
@@ -1830,9 +1395,9 @@ export default function FinanzasPage() {
                           setFilterAccountId(acc.id);
                           setActiveTab('registro');
                         }}
-                        className="bg-[#fafafa] border border-zinc-200/50 rounded-2xl p-3.5 hover:bg-white hover:border-zinc-350 hover:shadow-sm transition-all cursor-pointer group active:scale-[0.98] flex flex-col justify-between min-h-[90px]"
+                        className="bg-app border border-zinc-200/50 rounded-2xl p-3.5 hover:bg-white hover:border-zinc-300 hover:shadow-sm transition-all cursor-pointer group active:scale-[0.98] flex flex-col justify-between min-h-[90px]"
                       >
-                        <span className="text-[10px] font-extrabold text-zinc-455 uppercase tracking-wide truncate mb-1.5 block group-hover:text-zinc-750 transition-colors">
+                        <span className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-wide truncate mb-1.5 block group-hover:text-zinc-700 transition-colors">
                           {acc.name}
                         </span>
                         <div className="flex flex-col">
@@ -1841,15 +1406,15 @@ export default function FinanzasPage() {
                             <span className="text-[15px] font-black text-zinc-900 tracking-tight leading-none">
                               {Math.round(acc.balance).toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                             </span>
-                            <span className="text-[8px] text-zinc-455 font-extrabold uppercase ml-0.5">{acc.currency}</span>
+                            <span className="text-[10px] text-zinc-500 font-extrabold uppercase ml-0.5">{acc.currency}</span>
                           </div>
                           {(heldMap.get(acc.id) || 0) > 0 && (
-                            <span className="text-[9px] font-bold text-zinc-400 leading-tight mt-1.5">
+                            <span className="text-[10px] font-bold text-zinc-400 leading-tight mt-1.5">
                               Por conciliar ${Math.round(heldMap.get(acc.id) || 0).toLocaleString('es-MX')}
                             </span>
                           )}
                           {acc.currency !== 'MXN' && (
-                            <span className="text-[9px] font-bold text-zinc-400/90 leading-none mt-1.5 pt-1 border-t border-dashed border-zinc-250">
+                            <span className="text-[10px] font-bold text-zinc-400/90 leading-none mt-1.5 pt-1 border-t border-dashed border-zinc-200">
                               ≈${Math.round(convertToMXN(acc.balance, acc.currency)).toLocaleString('es-MX', { maximumFractionDigits: 0 })}
                             </span>
                           )}
@@ -1912,27 +1477,8 @@ export default function FinanzasPage() {
               ))}
             </div>
             
-            <div className="flex flex-col gap-2 w-full sm:flex-row sm:items-center sm:w-auto">
-              <div className="flex flex-row gap-2 w-full">
-                <div className="flex-1 bg-white border border-zinc-200 p-1.5 rounded-xl shadow-sm flex items-center justify-between gap-1.5 px-2.5">
-                  <span className="text-[10px] font-extrabold text-zinc-450 uppercase tracking-wider select-none">Desde</span>
-                  <input
-                    type="date"
-                    value={startDate}
-                    onChange={e => setStartDate(e.target.value)}
-                    className="bg-transparent border-none text-[11px] font-bold text-zinc-700 outline-none cursor-pointer p-0.5 min-w-0 flex-1 text-right"
-                  />
-                </div>
-                <div className="flex-1 bg-white border border-zinc-200 p-1.5 rounded-xl shadow-sm flex items-center justify-between gap-1.5 px-2.5">
-                  <span className="text-[10px] font-extrabold text-zinc-455 uppercase tracking-wider select-none">Hasta</span>
-                  <input
-                    type="date"
-                    value={endDate}
-                    onChange={e => setEndDate(e.target.value)}
-                    className="bg-transparent border-none text-[11px] font-bold text-zinc-700 outline-none cursor-pointer p-0.5 min-w-0 flex-1 text-right"
-                  />
-                </div>
-              </div>
+            <div className="flex flex-col gap-2 w-full sm:flex-1 sm:flex-row sm:items-center">
+              <DateRangeFields from={startDate} to={endDate} onFrom={setStartDate} onTo={setEndDate} />
               {(startDate || endDate) && (
                 <button
                   onClick={() => { setStartDate(''); setEndDate(''); }}
@@ -1945,29 +1491,11 @@ export default function FinanzasPage() {
           </div>
 
           {/* Barra de Búsqueda Premium */}
-          <div className="relative">
-            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
-            <input 
-              type="text"
-              placeholder="Buscar movimiento por concepto, descripción o monto..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-10 py-2.5 bg-white border border-zinc-200 rounded-xl text-[12px] font-bold text-zinc-700 outline-none shadow-sm focus:border-zinc-400 focus:ring-1 focus:ring-zinc-950/5 placeholder:text-zinc-400 transition-all"
-            />
-            {searchQuery && (
-              <button 
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center bg-zinc-100 rounded-full text-zinc-400 hover:text-zinc-600 active:scale-95 transition-transform cursor-pointer"
-              >
-                <X size={11} strokeWidth={3} />
-              </button>
-            )}
-          </div>
+          <SearchBox value={searchQuery} onChange={setSearchQuery} placeholder="Buscar por concepto, descripción o monto" />
 
           {filterAccountId && filterAccountId !== 'todo' && (
-            <div className="flex items-center gap-1.5 px-0.5 animate-in slide-in-from-top-1.5 duration-200">
-              <span className="text-[9px] font-black text-zinc-400 uppercase tracking-widest">Filtro Activo:</span>
+            <div className="flex items-center gap-1.5 px-0.5 animate-in slide-in-from-top-2 duration-200">
+              <span className="text-[10px] font-black text-zinc-400 uppercase tracking-widest">Filtro Activo:</span>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-zinc-950 text-white rounded-full text-[10px] font-extrabold shadow-sm">
                 <span>Cuenta: {accounts.find(a => a.id === filterAccountId)?.name || 'Cargando...'}</span>
                 <button 
@@ -1985,7 +1513,7 @@ export default function FinanzasPage() {
             {filteredRecords.length === 0 ? (
               <div className="p-8 text-center text-zinc-400 text-[13px] font-medium">No hay movimientos registrados.</div>
             ) : (
-              filteredRecords.map(record => {
+              shownRecords.map(record => {
                 const isPendingSync = record.description?.includes('[Pending Sync: B24]');
                 const isSynced = record.description?.includes('[Synced: B24]');
                 const pendingBank = toReconcile(record);
@@ -2028,22 +1556,22 @@ export default function FinanzasPage() {
                             {record.category}
                           </span>
                           {isPendingSync && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-50 text-amber-700 border border-amber-250/60 uppercase tracking-wider animate-pulse">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200/60 uppercase tracking-wider animate-pulse">
                               Pendiente B24
                             </span>
                           )}
                           {isSynced && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-250/60 uppercase tracking-wider">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200/60 uppercase tracking-wider">
                               Sincronizado
                             </span>
                           )}
                           {pendingBank && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-zinc-100 text-zinc-500 border border-zinc-200 uppercase tracking-wider">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-zinc-100 text-zinc-500 border border-zinc-200 uppercase tracking-wider">
                               Por conciliar
                             </span>
                           )}
                           {reconciled && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-250/60 uppercase tracking-wider">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200/60 uppercase tracking-wider">
                               Conciliado
                             </span>
                           )}
@@ -2083,13 +1611,14 @@ export default function FinanzasPage() {
                 );
               })
             )}
+            {recordsEnd}
           </div>
         </div>
       ) : null}
 
       {/* DETALLE DE COMISIONES DE UNA PLATAFORMA */}
       {showOtaModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-900/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-900/60 p-3 sm:p-4 animate-in fade-in duration-200">
           <div className="bg-white w-full max-w-4xl rounded-[28px] shadow-2xl border border-zinc-100 flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-200">
             {/* Header */}
             <div className="p-4 sm:p-5 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/80 shrink-0">
@@ -2199,16 +1728,7 @@ export default function FinanzasPage() {
                       </div>
 
                       {/* Buscador */}
-                      <div className="relative">
-                        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                        <input
-                          type="text"
-                          placeholder="Buscar por huésped, ID de reserva (#...) o habitación..."
-                          value={otaSearchQuery}
-                          onChange={e => setOtaSearchQuery(e.target.value)}
-                          className="w-full bg-white border border-zinc-200 rounded-xl pl-9 pr-3 py-1.5 text-xs font-medium text-zinc-800 placeholder:text-zinc-400 outline-none focus:ring-2 focus:ring-zinc-900/10"
-                        />
-                      </div>
+                      <SearchBox value={otaSearchQuery} onChange={setOtaSearchQuery} placeholder="Buscar huésped, reserva o habitación" />
                     </div>
 
                     {/* Desglose de Reservas */}
@@ -2246,7 +1766,7 @@ export default function FinanzasPage() {
                                     <span className="text-[10px] font-mono text-zinc-400">
                                       #{r.beds24_book_id || r.id}
                                     </span>
-                                    <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-amber-100/70 text-amber-800 border border-amber-200">
+                                    <span className="text-[10px] font-black px-1.5 rounded bg-amber-100/70 text-amber-800 border border-amber-200">
                                       {r.room_name || 'Habitación'}
                                     </span>
                                   </div>
@@ -2268,7 +1788,7 @@ export default function FinanzasPage() {
                                     </p>
                                   </div>
                                   <div className="text-right bg-rose-50/80 border border-rose-100 px-2.5 py-1 rounded-lg">
-                                    <p className="text-[9px] text-rose-700 font-extrabold uppercase">
+                                    <p className="text-[10px] text-rose-700 font-extrabold uppercase">
                                       {r.metrics.source === 'estimada' ? 'Estimada' : r.metrics.source === 'sin dato' ? 'Sin dato' : isAirbnb ? 'Comisión' : 'Comisión c/IVA'}
                                     </p>
                                     <p className="font-black text-rose-600">
@@ -2316,7 +1836,7 @@ export default function FinanzasPage() {
       )}
       {/* Modal Nuevo Movimiento */}
       {showMoveModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-900/40 p-4">
           <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-2xl animate-in zoom-in-95 duration-300 max-h-[90vh] overflow-y-auto pb-8 flex flex-col">
             <div className="flex justify-between items-center mb-5 shrink-0">
               <h3 className="text-xl font-bold text-zinc-900">
@@ -2369,7 +1889,7 @@ export default function FinanzasPage() {
                   if (formAmount && evalAmount > 0 && selectedAcc) {
                     return (
                       <div className="mt-3 p-3.5 bg-zinc-50 border border-zinc-200 rounded-2xl space-y-2 animate-in slide-in-from-top-2 duration-300">
-                        <p className="font-extrabold text-zinc-455 uppercase tracking-widest text-[8px]">Calculadora Proyectada</p>
+                        <p className="font-extrabold text-zinc-500 uppercase tracking-widest text-[10px]">Calculadora Proyectada</p>
                         <div className="flex items-center justify-between">
                           <span className="text-[10px] font-bold text-zinc-400 uppercase">Monto Evaluado:</span>
                           <span className="font-black text-[13px] text-zinc-800">${Math.round(evalAmount).toLocaleString('es-MX')} {selectedAcc.currency}</span>
@@ -2379,7 +1899,7 @@ export default function FinanzasPage() {
                             ? 'bg-emerald-50/40 border-emerald-100' 
                             : 'bg-rose-50/40 border-rose-100'
                         }`}>
-                          <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">Nuevo Balance Estimado</span>
+                          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">Nuevo Balance Estimado</span>
                           <span className={`font-black text-[15px] tracking-tight block ${
                             formType === 'ingreso' ? 'text-emerald-600' : 'text-rose-600'
                           }`}>
@@ -2388,7 +1908,7 @@ export default function FinanzasPage() {
                               : selectedAcc.balance - evalAmount
                             ).toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} {selectedAcc.currency}
                           </span>
-                          <span className={`text-[8.5px] font-bold block mt-0.5 ${
+                          <span className={`text-[10px] font-bold block mt-0.5 ${
                             formType === 'ingreso' ? 'text-emerald-500/80' : 'text-rose-500/80'
                           }`}>
                             {formType === 'ingreso' ? '+' : '-'}${Math.round(evalAmount).toLocaleString('es-MX')} {selectedAcc.currency}
@@ -2424,7 +1944,7 @@ export default function FinanzasPage() {
                   <div className="space-y-4 animate-in fade-in duration-300">
                     {/* MONTO DISPONIBLE CARD */}
                     <div className="bg-gradient-to-br from-zinc-50 to-zinc-100/50 border border-zinc-200/60 rounded-2xl p-4 text-center shadow-sm">
-                      <p className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1">Monto Disponible en Cuenta</p>
+                      <p className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1">Monto Disponible en Cuenta</p>
                       <p className="text-3xl font-black text-zinc-900 tracking-tight">
                         ${Math.round(selectedAcc.balance).toLocaleString('es-MX')} <span className="text-xs text-zinc-400 font-bold">{selectedAcc.currency || 'MXN'}</span>
                       </p>
@@ -2488,7 +2008,7 @@ export default function FinanzasPage() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">Descripción (Opcional)</label>
-                  <span className="text-[9px] text-zinc-400 font-bold tracking-wider uppercase">
+                  <span className="text-[10px] text-zinc-400 font-bold tracking-wider uppercase">
                     {formDescription.length > 0 ? `${formDescription.length} car.` : 'Multilínea'}
                   </span>
                 </div>
@@ -2551,7 +2071,7 @@ export default function FinanzasPage() {
                 const accRecords = records.filter(r => r.account_id === selectedAcc.id);
                 return (
                   <div className="pt-2 animate-in fade-in duration-300">
-                    <p className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-2.5">Últimos movimientos de la cuenta</p>
+                    <p className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mb-2.5">Últimos movimientos de la cuenta</p>
                     <div className="space-y-1.5 max-h-[110px] overflow-y-auto pr-1">
                       {accRecords.length === 0 ? (
                         <p className="text-[11px] text-zinc-400 font-medium italic text-center py-2 bg-zinc-50/50 rounded-lg">Sin movimientos registrados en esta cuenta.</p>
@@ -2562,7 +2082,7 @@ export default function FinanzasPage() {
                             <div key={r.id} className="flex justify-between items-center bg-zinc-50 p-2.5 rounded-xl border border-zinc-100/50 text-[11px] hover:bg-zinc-100/50 transition-colors duration-200">
                               <div className="truncate pr-2">
                                 <span className="font-bold text-zinc-900 block truncate capitalize">{r.category}</span>
-                                <span className="text-[10px] text-zinc-450 font-medium block truncate">{cleanDescription(r.description) || 'Sin comentario'}</span>
+                                <span className="text-[10px] text-zinc-500 font-medium block truncate">{cleanDescription(r.description) || 'Sin comentario'}</span>
                               </div>
                               <span className={`font-extrabold whitespace-nowrap ${r.type === 'ingreso' ? 'text-emerald-600' : 'text-zinc-700'}`}>
                                 {r.type === 'ingreso' ? '+' : '-'}{formatMoney(r.amount, currencyOf(r.account_id))}
@@ -2602,7 +2122,7 @@ export default function FinanzasPage() {
 
       {/* Modal Premium de Restablecimiento Contable (Reset) */}
       {showResetModal && (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-zinc-950/70 backdrop-blur-md p-4 transition-all duration-300">
+        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-zinc-950/70 p-4 transition-all duration-300">
           <div className="bg-white w-full max-w-sm rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.25)] border border-red-100 animate-in zoom-in-95 duration-300 flex flex-col relative overflow-hidden text-zinc-900">
             {/* Warning outline top decorator */}
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-red-500 to-rose-600" />
@@ -2634,7 +2154,7 @@ export default function FinanzasPage() {
               </p>
 
               <div>
-                <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-2">
+                <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mb-2">
                   Cuenta a restablecer
                 </label>
                 <select
@@ -2651,12 +2171,12 @@ export default function FinanzasPage() {
                 </select>
               </div>
               
-              <div className="bg-red-50/50 border border-red-150 rounded-2xl p-3 text-[11px] text-red-700 leading-relaxed font-medium">
+              <div className="bg-red-50/50 border border-red-200 rounded-2xl p-3 text-[11px] text-red-700 leading-relaxed font-medium">
                 ⚠️ **Esta acción es irreversible**. Se registrará un log de auditoría permanente de tu usuario. Las reservas de huéspedes y el inventario no serán alterados.
               </div>
 
               <div>
-                <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-2">
+                <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mb-2">
                   Escribe "RESET" para confirmar la acción
                 </label>
                 <input 
@@ -2702,95 +2222,12 @@ export default function FinanzasPage() {
 
       {/* Modal de Opciones de Exportación */}
       {showExportChoiceModal && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-zinc-950/60 backdrop-blur-md p-4 transition-all duration-300 animate-in fade-in">
-          <div className="bg-white w-full max-w-sm rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.25)] border border-zinc-150 animate-in zoom-in-95 duration-300 flex flex-col text-zinc-900">
-            <div className="flex justify-between items-center mb-4 shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 bg-zinc-100 rounded-xl flex items-center justify-center text-zinc-950 border border-zinc-200">
-                  <Download size={18} strokeWidth={2.5} className="text-zinc-850" />
-                </div>
-                <div>
-                  <h3 className="text-[17px] font-black text-zinc-900 tracking-tight leading-tight">
-                    Exportar Reporte
-                  </h3>
-                  <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest block mt-0.5">Escoge una opción</span>
-                </div>
-              </div>
-              <button 
-                onClick={() => setShowExportChoiceModal(false)}
-                className="p-2 bg-zinc-100 hover:bg-zinc-200 rounded-full text-zinc-505 transition-all cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              <button
-                onClick={() => {
-                  setShowExportChoiceModal(false);
-                  setShowPreviewReportModal(true);
-                }}
-                className="w-full p-3.5 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 hover:border-zinc-300 rounded-2xl transition-all active:scale-[0.98] flex items-center gap-3.5 text-left group cursor-pointer"
-              >
-                <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-                  <Eye size={18} strokeWidth={2.5} />
-                </div>
-                <div>
-                  <span className="font-extrabold text-zinc-900 text-[12.5px] block leading-tight">Visualizar en Pantalla</span>
-                  <span className="text-[9.5px] text-zinc-400 font-bold block mt-0.5">Ver datos de movimientos directamente aquí</span>
-                </div>
-              </button>
-
-              {isMobileOrPWA() ? (
-                <button
-                  onClick={() => {
-                    setShowExportChoiceModal(false);
-                    executeShareFinanceReport();
-                  }}
-                  className="w-full p-3.5 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 hover:border-zinc-300 rounded-2xl transition-all active:scale-[0.98] flex items-center gap-3.5 text-left group cursor-pointer"
-                >
-                  <div className="w-10 h-10 bg-emerald-50 text-emerald-650 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-                    <Download size={18} strokeWidth={2.5} />
-                  </div>
-                  <div>
-                    <span className="font-extrabold text-zinc-900 text-[12.5px] block leading-tight">Descargar o Compartir</span>
-                    <span className="text-[9.5px] text-zinc-400 font-bold block mt-0.5">Guardar en Archivos o mandar por WhatsApp</span>
-                  </div>
-                </button>
-              ) : (
-                <button
-                  onClick={executeDownloadFinanceReport}
-                  className="w-full p-3.5 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 hover:border-zinc-300 rounded-2xl transition-all active:scale-[0.98] flex items-center gap-3.5 text-left group cursor-pointer"
-                >
-                  <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-                    <Download size={18} strokeWidth={2.5} />
-                  </div>
-                  <div>
-                    <span className="font-extrabold text-zinc-900 text-[12.5px] block leading-tight">Descargar Archivo</span>
-                    <span className="text-[9.5px] text-zinc-400 font-bold block mt-0.5">Descargar y guardar Excel directamente</span>
-                  </div>
-                </button>
-              )}
-            </div>
-
-            {/* PWA / iOS Safe Tip badge */}
-            <div className="mt-3.5 p-3 bg-zinc-50 border border-zinc-150 rounded-2xl text-[9px] text-zinc-450 leading-relaxed font-bold">
-              💡 **Tip de Pantalla Completa (PWA)**: Para tu comodidad en móvil y PWA, la opción **Descargar** utiliza el sistema de guardado nativo para que puedas seleccionar **"Guardar en Archivos"** sin salir de la aplicación ni bloquear la pantalla.
-            </div>
-
-            <button
-              onClick={() => setShowExportChoiceModal(false)}
-              className="w-full mt-4 py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] cursor-pointer text-center"
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
+        <ExportSheet title="Exportar movimientos" onPreview={() => setShowPreviewReportModal(true)} onDownload={downloadFinanceReport} onClose={() => setShowExportChoiceModal(false)} />
       )}
 
       {/* Conciliar el cobro con lo que llegó al banco */}
       {reconcileRecord && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-zinc-900/40 p-4">
           <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-2xl animate-in zoom-in-95 duration-300">
             <h3 className="text-xl font-bold text-zinc-900">Conciliar con el banco</h3>
             <p className="text-[12px] font-bold text-zinc-500 mt-1 leading-snug">
@@ -2870,8 +2307,8 @@ export default function FinanzasPage() {
 
       {/* Modal de Vista Previa del Reporte Contable */}
       {showPreviewReportModal && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-zinc-950/70 backdrop-blur-md p-4 transition-all duration-300 animate-in fade-in">
-          <div className="bg-white w-full max-w-xl rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.25)] border border-zinc-150 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-zinc-950/70 p-4 transition-all duration-300 animate-in fade-in">
+          <div className="bg-white w-full max-w-xl rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.25)] border border-zinc-200 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-center mb-4 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center border border-blue-100">
@@ -2888,7 +2325,7 @@ export default function FinanzasPage() {
               </div>
               <button 
                 onClick={() => setShowPreviewReportModal(false)}
-                className="p-2 bg-zinc-100 hover:bg-zinc-200 rounded-full text-zinc-505 transition-all cursor-pointer"
+                className="p-2 bg-zinc-100 hover:bg-zinc-200 rounded-full text-zinc-500 transition-all cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -2898,7 +2335,7 @@ export default function FinanzasPage() {
             <div className="flex-1 overflow-auto border border-zinc-200/60 rounded-2xl bg-zinc-50/50">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-zinc-100 border-b border-zinc-200 text-[10px] font-extrabold text-zinc-450 uppercase tracking-wider sticky top-0 z-10">
+                  <tr className="bg-zinc-100 border-b border-zinc-200 text-[10px] font-extrabold text-zinc-500 uppercase tracking-wider sticky top-0 z-10">
                     <th className="p-3">Fecha</th>
                     <th className="p-3">Tipo</th>
                     <th className="p-3">Categoría</th>
@@ -2907,7 +2344,7 @@ export default function FinanzasPage() {
                     <th className="p-3">Descripción</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-150 text-[11px] font-medium text-zinc-700">
+                <tbody className="divide-y divide-zinc-200 text-[11px] font-medium text-zinc-700">
                   {filteredRecords.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-zinc-400 italic">No hay movimientos para mostrar.</td>
@@ -2919,10 +2356,10 @@ export default function FinanzasPage() {
                           {format(new Date((r.date || '').substring(0, 10) + 'T12:00:00Z'), 'dd/MM/yyyy')}
                         </td>
                         <td className="p-3 whitespace-nowrap">
-                          <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-extrabold border uppercase tracking-wider ${
+                          <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold border uppercase tracking-wider ${
                             r.type === 'ingreso' 
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-250/30' 
-                              : 'bg-rose-50 text-rose-700 border-rose-250/30'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/30' 
+                              : 'bg-rose-50 text-rose-700 border-rose-200/30'
                           }`}>
                             {r.type}
                           </span>
@@ -2933,7 +2370,7 @@ export default function FinanzasPage() {
                         }`}>
                           {r.type === 'ingreso' ? '+' : '-'}{formatMoney(r.amount, currencyOf(r.account_id))}
                         </td>
-                        <td className="p-3 whitespace-nowrap font-bold text-zinc-650">
+                        <td className="p-3 whitespace-nowrap font-bold text-zinc-600">
                           {r.accounts?.name || 'N/A'}
                         </td>
                         <td className="p-3 min-w-[150px] max-w-[250px] truncate text-zinc-500" title={r.description}>
@@ -2946,11 +2383,11 @@ export default function FinanzasPage() {
               </table>
             </div>
 
-            <div className="mt-5 pt-3 border-t border-zinc-150 shrink-0 flex gap-3">
+            <div className="mt-5 pt-3 border-t border-zinc-200 shrink-0 flex gap-3">
               <button
                 onClick={() => {
                   setShowPreviewReportModal(false);
-                  executeShareFinanceReport();
+                  downloadFinanceReport();
                 }}
                 className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
               >
@@ -2970,12 +2407,12 @@ export default function FinanzasPage() {
 
       {/* Modal Premium de Transferencias entre Cuentas */}
       {showTransferModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/60 backdrop-blur-md p-4 transition-all duration-300">
-          <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.2)] border border-zinc-150 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/60 p-4 transition-all duration-300">
+          <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.2)] border border-zinc-200 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-5">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 bg-zinc-100 rounded-xl flex items-center justify-center text-zinc-900 border border-zinc-200">
-                  <ArrowLeftRight size={18} className="text-zinc-850" />
+                  <ArrowLeftRight size={18} className="text-zinc-800" />
                 </div>
                 <div>
                   <h3 className="text-[17px] font-black text-zinc-900 tracking-tight leading-tight">
@@ -2994,7 +2431,7 @@ export default function FinanzasPage() {
 
             <form onSubmit={handleTransfer} className="space-y-4">
               <div>
-                <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Cuenta de Origen (Deducir)</label>
+                <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Cuenta de Origen (Deducir)</label>
                 <select 
                   required
                   value={transferFromId}
@@ -3009,7 +2446,7 @@ export default function FinanzasPage() {
               </div>
 
               <div>
-                <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Cuenta de Destino (Acreditar)</label>
+                <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Cuenta de Destino (Acreditar)</label>
                 <select 
                   required
                   value={transferToId}
@@ -3024,7 +2461,7 @@ export default function FinanzasPage() {
               </div>
 
               <div>
-                <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Fecha del Traspaso</label>
+                <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Fecha del Traspaso</label>
                 <input 
                   type="date" 
                   required
@@ -3035,7 +2472,7 @@ export default function FinanzasPage() {
               </div>
 
               <div>
-                <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Monto del Traspaso</label>
+                <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Monto del Traspaso</label>
                 <div className="relative">
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-extrabold text-zinc-400 text-sm">$</span>
                   <input 
@@ -3062,16 +2499,16 @@ export default function FinanzasPage() {
                     
                     conversionInfo = (
                       <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl space-y-1 mt-2.5">
-                        <span className="text-indigo-850 font-extrabold text-[8px] uppercase tracking-wider block">Conversión Multidivisa en Vivo</span>
+                        <span className="text-indigo-800 font-extrabold text-[10px] uppercase tracking-wider block">Conversión Multidivisa en Vivo</span>
                         <div className="flex justify-between items-center text-[11px] font-bold text-indigo-900">
                           <span>Envía desde {fromAcc.name}:</span>
                           <span>${Math.round(evalAmt).toLocaleString('es-MX')} {fromAcc.currency}</span>
                         </div>
                         <div className="flex justify-between items-center text-[11px] font-bold text-indigo-900">
                           <span>Recibe en {toAcc.name}:</span>
-                          <span className="text-[12px] font-black text-indigo-655">${Math.round(convertedToAmount).toLocaleString('es-MX')} {toAcc.currency}</span>
+                          <span className="text-[12px] font-black text-indigo-600">${Math.round(convertedToAmount).toLocaleString('es-MX')} {toAcc.currency}</span>
                         </div>
-                        <p className="text-[8px] text-indigo-400 font-semibold leading-tight pt-1">
+                        <p className="text-[10px] text-indigo-400 font-semibold leading-tight pt-1">
                           Tasa de cambio del día: 1 USD = {rates.USD.toFixed(4)} MXN | 1 EUR = {rates.EUR.toFixed(4)} MXN
                         </p>
                       </div>
@@ -3081,7 +2518,7 @@ export default function FinanzasPage() {
                   return (
                     <div className="mt-3 space-y-2 animate-in slide-in-from-top-2 duration-300">
                       <div className="bg-zinc-100/50 p-2 rounded-xl text-center border border-zinc-200/40">
-                        <span className="text-[9px] font-bold text-zinc-400 uppercase">Monto Evaluado: </span>
+                        <span className="text-[10px] font-bold text-zinc-400 uppercase">Monto Evaluado: </span>
                         <span className="font-extrabold text-[12px] text-zinc-800">${Math.round(evalAmt).toLocaleString('es-MX')} {fromAcc?.currency || ''}</span>
                       </div>
                       {conversionInfo}
@@ -3091,7 +2528,7 @@ export default function FinanzasPage() {
               </div>
 
               <div>
-                <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Descripción o Comentario (Opcional)</label>
+                <label className="block text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Descripción o Comentario (Opcional)</label>
                 <textarea 
                   rows={2}
                   placeholder="Ej. Reubicación de efectivo, fondeo..."
@@ -3110,7 +2547,7 @@ export default function FinanzasPage() {
                 <button 
                   type="button"
                   onClick={() => setShowTransferModal(false)}
-                  className="flex-1 py-3 bg-zinc-150 hover:bg-zinc-200 text-zinc-700 font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] cursor-pointer text-center"
+                  className="flex-1 py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] cursor-pointer text-center"
                 >
                   Cancelar
                 </button>
@@ -3134,242 +2571,8 @@ export default function FinanzasPage() {
         </div>
       )}
 
-      {/* Modal Acomodar Cuentas (Estilo Inventario) */}
-      {showAccountOrderModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/60 backdrop-blur-md p-4 transition-all duration-300">
-          <div className="bg-white w-full max-w-sm rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.25)] border border-zinc-150 animate-in zoom-in-95 duration-300 flex flex-col max-h-[85vh]">
-            <div className="flex justify-between items-center mb-4 shrink-0">
-              <div>
-                <h3 className="text-[17px] font-black text-zinc-900 tracking-tight leading-tight">
-                  Acomodar Cuentas
-                </h3>
-                <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest block mt-0.5">Organiza, Renombra o Elimina</span>
-              </div>
-              <button 
-                onClick={() => setShowAccountOrderModal(false)}
-                className="p-2 bg-zinc-100 hover:bg-zinc-200 hover:rotate-90 hover:scale-105 active:scale-95 rounded-full text-zinc-500 transition-all duration-300 cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* LISTA DE CUENTAS */}
-            <div className="space-y-2 overflow-y-auto pr-1 flex-1 py-1">
-              {sortAccounts(accounts).map((acc, index, arr) => (
-                <div 
-                  key={acc.id}
-                  className="flex items-center justify-between bg-zinc-50 border border-zinc-200/60 p-3 rounded-2xl hover:bg-white transition-all duration-300"
-                >
-                  <div className="truncate flex-1 pr-2">
-                    {renamingAccount === acc.id ? (
-                      <div className="flex items-center gap-1.5 w-full">
-                        <input
-                          type="text"
-                          value={renamingNewName}
-                          onChange={(e) => setRenamingNewName(e.target.value)}
-                          className="w-full bg-zinc-100 border border-zinc-300 rounded-lg px-2.5 py-1 text-[12px] font-bold outline-none focus:bg-white focus:border-zinc-900 text-zinc-900"
-                          autoFocus
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleRenameAccount(acc.id, acc.name);
-                            if (e.key === 'Escape') setRenamingAccount(null);
-                          }}
-                        />
-                        <button 
-                          onClick={() => handleRenameAccount(acc.id, acc.name)}
-                          className="px-2 py-1 bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg text-[10px] font-bold transition-all cursor-pointer"
-                        >
-                          Sí
-                        </button>
-                        <button 
-                          onClick={() => setRenamingAccount(null)}
-                          className="px-2 py-1 bg-zinc-200 hover:bg-zinc-300 text-zinc-700 rounded-lg text-[10px] font-bold transition-all cursor-pointer"
-                        >
-                          No
-                        </button>
-                      </div>
-                    ) : (
-                      <div>
-                        <span className="font-extrabold text-zinc-900 text-[13px] block truncate leading-tight select-none">
-                          {acc.name}
-                        </span>
-                        <span className="text-[8px] font-black text-zinc-400 uppercase tracking-wider block mt-0.5">{acc.group_type}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0 select-none">
-                    <button
-                      disabled={index === 0}
-                      onClick={() => moveAccount(acc.name, 'up')}
-                      className="p-1.5 bg-zinc-100 hover:bg-zinc-200 disabled:opacity-40 rounded-lg text-zinc-650 cursor-pointer active:scale-90 transition-transform"
-                      title="Mover arriba"
-                    >
-                      <ArrowUp size={12} strokeWidth={2.5} />
-                    </button>
-                    <button
-                      disabled={index === arr.length - 1}
-                      onClick={() => moveAccount(acc.name, 'down')}
-                      className="p-1.5 bg-zinc-100 hover:bg-zinc-200 disabled:opacity-40 rounded-lg text-zinc-650 cursor-pointer active:scale-90 transition-transform"
-                      title="Mover abajo"
-                    >
-                      <ArrowDown size={12} strokeWidth={2.5} />
-                    </button>
-                    {renamingAccount !== acc.id && (
-                      <>
-                        <button
-                          onClick={() => {
-                            setRenamingAccount(acc.id);
-                            setRenamingNewName(acc.name);
-                          }}
-                          className="p-1.5 hover:bg-zinc-100 text-zinc-400 hover:text-zinc-700 rounded-lg transition-all cursor-pointer"
-                          title="Renombrar Cuenta"
-                        >
-                          <Edit2 size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteAccount(acc.id)}
-                          className="p-1.5 hover:bg-rose-50 text-zinc-400 hover:text-rose-600 rounded-lg transition-all cursor-pointer"
-                          title="Eliminar Cuenta"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* BOTÓN CREAR NUEVA CUENTA */}
-            <div className="pt-3 border-t border-zinc-100 shrink-0 space-y-2">
-              <button 
-                onClick={() => {
-                  setAccName('');
-                  setAccBalance('');
-                  setAccGroupType('EFECTIVO');
-                  setAccCurrency('MXN');
-                  setShowAddAccountModal(true);
-                }}
-                className="w-full py-2.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold border border-zinc-250/60 rounded-xl transition-all duration-300 text-[12px] active:scale-[0.96] cursor-pointer text-center flex items-center justify-center gap-1.5"
-              >
-                <Plus size={14} strokeWidth={2.5} />
-                Agregar Nueva Cuenta
-              </button>
-              <button 
-                onClick={() => setShowAccountOrderModal(false)}
-                className="w-full py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] cursor-pointer text-center"
-              >
-                Listo
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Premium para Crear Cuentas */}
-      {showAddAccountModal && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-zinc-950/60 backdrop-blur-md p-4 transition-all duration-300">
-          <div className="bg-white w-full max-w-sm rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.25)] border border-zinc-150 animate-in zoom-in-95 duration-300 flex flex-col">
-            <div className="flex justify-between items-center mb-5">
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 bg-zinc-100 rounded-xl flex items-center justify-center text-zinc-900 border border-zinc-200">
-                  <Plus size={18} strokeWidth={2.5} className="text-zinc-850" />
-                </div>
-                <div>
-                  <h3 className="text-[17px] font-black text-zinc-900 tracking-tight leading-tight">
-                    Nueva Cuenta
-                  </h3>
-                  <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest block mt-0.5">Crear Caja o Cuenta</span>
-                </div>
-              </div>
-              <button 
-                onClick={() => setShowAddAccountModal(false)}
-                className="p-2 bg-zinc-100 hover:bg-zinc-200 rounded-full text-zinc-500 transition-all cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddAccount} className="space-y-4">
-              <div>
-                <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Nombre de la Cuenta</label>
-                <input 
-                  type="text" required
-                  placeholder="Ej. Caja Recepción, Dólares..."
-                  value={accName}
-                  onChange={e => setAccName(e.target.value)}
-                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none text-[13px] focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white text-zinc-900 placeholder:text-zinc-400 transition-all duration-300 font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Grupo Contable</label>
-                <select 
-                  value={accGroupType}
-                  onChange={e => setAccGroupType(e.target.value as any)}
-                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none font-bold text-[13px] focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white text-zinc-900 cursor-pointer transition-all duration-300"
-                >
-                  <option value="EFECTIVO">EFECTIVO (Cajas físicas)</option>
-                  <option value="BANCOS">BANCOS (Cuentas corrientes)</option>
-                  <option value="AHORROS">AHORROS (Fondos guardados)</option>
-                  <option value="EXTRANJERO">EXTRANJERO (DLL/EUR)</option>
-                  <option value="CUENTAS X COBRAR">CUENTAS X COBRAR (Saldos a favor / Booking)</option>
-                  <option value="CUENTAS X PAGAR">CUENTAS X PAGAR (Obligaciones a pagar / Proveedores)</option>
-                  <option value="COMISIONES">COMISIONES (Comisiones de OTAs)</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Saldo Inicial</label>
-                  <input 
-                    type="number" step="0.01"
-                    placeholder="0.00"
-                    value={accBalance}
-                    onChange={e => setAccBalance(e.target.value)}
-                    className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none text-[13px] focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white text-zinc-900 placeholder:text-zinc-400 transition-all duration-300 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[9px] font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5">Moneda (Divisa)</label>
-                  <select 
-                    value={accCurrency}
-                    onChange={e => setAccCurrency(e.target.value)}
-                    className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none font-bold text-[13px] focus:ring-4 focus:ring-zinc-950/5 focus:border-zinc-900 focus:bg-white text-zinc-900 cursor-pointer transition-all duration-300"
-                  >
-                    <option value="MXN">MXN (Pesos)</option>
-                    <option value="USD">USD (Dólares)</option>
-                    <option value="EUR">EUR (Euros)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="pt-2 flex gap-3">
-                <button 
-                  type="button"
-                  onClick={() => setShowAddAccountModal(false)}
-                  className="flex-1 py-3 bg-zinc-150 hover:bg-zinc-200 text-zinc-700 font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] cursor-pointer text-center"
-                >
-                  Atrás
-                </button>
-                <button 
-                  type="submit"
-                  disabled={isSavingAcc || !accName}
-                  className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] disabled:opacity-45 shadow-lg flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {isSavingAcc ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <>
-                      <Plus size={14} />
-                      Crear
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {showAccounts && <AccountsManager accounts={accounts} onChange={setAccounts} onReload={fetchData} onClose={() => setShowAccounts(false)} />}
+      {newAccountGroup && <NewAccountSheet group={newAccountGroup} onCreated={fetchData} onClose={() => setNewAccountGroup(null)} />}
     </div>
   );
 }

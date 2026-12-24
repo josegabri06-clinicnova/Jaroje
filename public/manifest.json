@@ -4,8 +4,8 @@
   "description": "Sistema Operativo de Gestión Hotelera",
   "start_url": "/login",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#2563EB",
+  "background_color": "#faf7f1",
+  "theme_color": "#faf7f1",
   "icons": [
     {
       "src": "/icon-192.png",

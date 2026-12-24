@@ -4,20 +4,22 @@ import { useState, useEffect, useRef } from 'react';
 import { createDbClient } from '@/lib/db-client';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { Plus, Users, Send, CheckCircle2, AlertCircle, Download, Paperclip, Receipt, FileText, PiggyBank, Clock, Calendar, X, Trash2, MessageSquare, Camera } from 'lucide-react';
-import Link from 'next/link';
+import { Plus, Users, Send, CheckCircle2, AlertCircle, Download, Paperclip, Receipt, PiggyBank, Clock, Calendar, X, Trash2, MessageSquare, Camera } from 'lucide-react';
 import { getRole } from '@/lib/auth';
 import { hotelToday } from '@/lib/hotel-date';
 import { Avatar } from '@/components/ui/Avatar';
 import { StatTile } from '@/components/ui/StatTile';
 import { addToAccountBalance } from '@/lib/ota-accounts';
 import { csvCell } from '@/lib/csv';
+import { normalizeText } from '@/lib/format';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { IconButton } from '@/components/ui/IconButton';
+import { useRefresh } from '@/lib/use-refresh';
+import { sendJson } from '@/lib/send-json';
+import { downloadCsv } from '@/lib/download';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
-
-const normalizeText = (text: string) => 
-  (text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 
 type PayrollRecord = {
@@ -35,11 +37,10 @@ type PayrollRecord = {
 };
 
 // La tabla payroll solo la toca el servidor (/api/payroll/records, solo administrador)
-const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 async function updatePayrollFlags(id: string, flags: { whatsapp_sent?: boolean; comprobante_sent?: boolean }) {
   try {
-    await fetch('/api/payroll/records', { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify({ id, ...flags }) });
+    await sendJson('/api/payroll/records', { id, ...flags }, 'PATCH');
   } catch (err) {
     console.error('Error actualizando el estado del aviso de nómina:', err);
   }
@@ -195,7 +196,6 @@ export default function EquipoPage() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [showSyncSettings, setShowSyncSettings] = useState(false);
   const [sheetRows, setSheetRows] = useState<any[]>([]);
-  const [isLoadingSheetRows, setIsLoadingSheetRows] = useState(false);
   const [loadedFromSheet, setLoadedFromSheet] = useState(false);
   const [sheetSyncError, setSheetSyncError] = useState(false);
   const [formEmployeeNum, setFormEmployeeNum] = useState('');
@@ -390,18 +390,14 @@ export default function EquipoPage() {
   const handleRetryWhatsapp = async (record: PayrollRecord) => {
     setRetryingId(record.id);
     try {
-      const waRes = await fetch('/api/payroll/notify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          phone: record.employee_phone, 
-          employeeName: record.employee_name, 
-          amount: record.amount.toString(), 
-          period: record.period, 
-          type: record.type, 
-          document_url: record.document_url,
-          notes: record.notes
-        })
+      const waRes = await sendJson('/api/payroll/notify', { 
+        phone: record.employee_phone, 
+        employeeName: record.employee_name, 
+        amount: record.amount.toString(), 
+        period: record.period, 
+        type: record.type, 
+        document_url: record.document_url,
+        notes: record.notes
       });
       
       if (waRes.ok) {
@@ -424,18 +420,14 @@ export default function EquipoPage() {
   const handleSendVerticalBreakdown = async (record: PayrollRecord) => {
     setSendingDetailId(record.id);
     try {
-      const waRes = await fetch('/api/payroll/notify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          phone: record.employee_phone, 
-          employeeName: record.employee_name, 
-          amount: record.amount.toString(), 
-          period: record.period, 
-          type: record.type, 
-          notes: record.notes,
-          templateName: 'recibo_nomina_vertical'
-        })
+      const waRes = await sendJson('/api/payroll/notify', { 
+        phone: record.employee_phone, 
+        employeeName: record.employee_name, 
+        amount: record.amount.toString(), 
+        period: record.period, 
+        type: record.type, 
+        notes: record.notes,
+        templateName: 'recibo_nomina_vertical'
       });
       
       if (waRes.ok) {
@@ -456,7 +448,6 @@ export default function EquipoPage() {
 
 
   const fetchLiveSheetRows = async () => {
-    setIsLoadingSheetRows(true);
     setSheetSyncError(false);
     try {
       const res = await fetch('/api/payroll/sync');
@@ -470,8 +461,6 @@ export default function EquipoPage() {
     } catch (err) {
       console.error("Error al cargar celdas en vivo del Google Sheet:", err);
       setSheetSyncError(true);
-    } finally {
-      setIsLoadingSheetRows(false);
     }
   };
 
@@ -584,7 +573,7 @@ export default function EquipoPage() {
       }
 
       // 2. Eliminar el registro en payroll
-      const delRes = await fetch('/api/payroll/records', { method: 'DELETE', headers: JSON_HEADERS, body: JSON.stringify({ id }) });
+      const delRes = await sendJson('/api/payroll/records', { id }, 'DELETE');
       const delJson = await delRes.json().catch(() => ({}));
       if (!delRes.ok || !delJson.success) throw new Error(delJson.error || 'No se pudo eliminar el registro de nómina');
 
@@ -607,6 +596,7 @@ export default function EquipoPage() {
     }
   };
 
+  useRefresh(() => Promise.all([fetchRecords(), fetchLiveSheetRows()]));
   useEffect(() => {
     fetchRecords();
     fetchAccounts();
@@ -667,7 +657,7 @@ export default function EquipoPage() {
     let inserted: any = null;
     let dbError: any = null;
     try {
-      const insRes = await fetch('/api/payroll/records', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(newRecord) });
+      const insRes = await sendJson('/api/payroll/records', newRecord);
       const insJson = await insRes.json().catch(() => ({}));
       if (insRes.ok && insJson.success) inserted = insJson.record;
       else dbError = insJson.error || 'Error al guardar la nómina';
@@ -748,18 +738,14 @@ export default function EquipoPage() {
     if (sendWhatsapp && inserted) {
       try {
         // Mensaje 1: Aviso de nómina formal (nominas_jaroje)
-        const waRes = await fetch('/api/payroll/notify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            phone, 
-            employeeName: name, 
-            amount, 
-            period: autoPeriod, 
-            type, 
-            document_url,
-            notes: inserted.notes
-          })
+        const waRes = await sendJson('/api/payroll/notify', { 
+          phone, 
+          employeeName: name, 
+          amount, 
+          period: autoPeriod, 
+          type, 
+          document_url,
+          notes: inserted.notes
         });
         
         if (waRes.ok) {
@@ -808,14 +794,7 @@ export default function EquipoPage() {
       ].join(","))
     ].join("\n");
 
-    const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `Nominas_Jaroje_${format(new Date(), 'yyyy-MM-dd')}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(csvContent, `Nominas_Jaroje_${format(new Date(), 'yyyy-MM-dd')}.csv`);
   };
 
   // Departamento de un empleado por su nombre (lista sincronizada de Google Sheets); sin coincidencia, sin insignia
@@ -844,50 +823,34 @@ export default function EquipoPage() {
   }, []);
 
   return (
-    <div className="space-y-6 flex flex-col min-h-screen bg-[#fafafa] pb-24">
+    <div className="space-y-6 flex flex-col min-h-screen bg-app pb-24">
       {/* Header */}
-      <div className="flex items-center justify-between mb-2">
-        <div>
-          <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Equipo</h2>
-          <p className="text-[13px] font-medium text-zinc-500">Gestión de Nóminas</p>
-        </div>
-        <div className="flex gap-2">
-          <button 
-            onClick={exportToCSV}
-            className="w-10 h-10 bg-white border border-zinc-200 text-zinc-700 rounded-full flex items-center justify-center shadow-sm active:scale-95 transition-transform"
-          >
-            <Download size={18} strokeWidth={2.5} />
-          </button>
-          <button 
-            onClick={() => setShowModal(true)}
-            className="w-10 h-10 bg-zinc-900 text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-transform"
-          >
-            <Plus size={20} strokeWidth={2.5} />
-          </button>
-        </div>
-      </div>
+      <SectionHeader title="Equipo" subtitle="Nóminas" right={<>
+        <IconButton label="Descargar en Excel" onClick={exportToCSV}><Download size={18} /></IconButton>
+        <IconButton label="Registrar nómina" primary onClick={() => setShowModal(true)}><Plus size={20} /></IconButton>
+      </>} />
 
       {/* Total del mes */}
       <StatTile label="Total pagado (mes)" value={`$${totalMes.toLocaleString('es-MX')}`} tone="emerald" icon={<Users size={14} />} hint="Nóminas registradas este mes" />
 
       {/* Sincronización con Google Sheets Card */}
       <div className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2M9 17H7v-2h2v2zm0-4H7v-2h2v2zm0-4H7V7h2v2zm4 8h-2v-2h2v2zm0-4h-2v-2h2v2zm0-4h-2V7h2v2zm4 8h-2v-2h2v2zm0-4h-2v-2h2v2zm0-4h-2V7h2v2z"/>
               </svg>
             </div>
             <div>
-              <h4 className="text-[14px] font-bold text-zinc-800">Sincronización con Google Sheets</h4>
-              <p className="text-[12px] text-zinc-550 font-medium">Mantén la lista de empleados actualizada sin dependencias de Cloud.</p>
+              <h4 className="text-[14px] font-bold text-zinc-800">Lista de empleados en Google Sheets</h4>
+              <p className="text-[12px] text-zinc-600 font-medium">Se lee de la hoja compartida para no teclearla dos veces.</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setShowSyncSettings(!showSyncSettings)}
-            className="text-[12px] font-bold text-zinc-650 hover:text-zinc-900 bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+            className="shrink-0 text-[12px] font-bold text-zinc-600 hover:text-zinc-900 bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
           >
             {showSyncSettings ? 'Ocultar' : 'Configurar'}
           </button>
@@ -924,7 +887,7 @@ export default function EquipoPage() {
 
             {syncedEmployees.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-50/50 border border-zinc-200/50 p-3 rounded-xl text-[12px]">
-                <div className="flex items-center gap-1.5 text-zinc-650 font-medium">
+                <div className="flex items-center gap-1.5 text-zinc-600 font-medium">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                   <span>{syncedEmployees.length} empleados activos vinculados desde la nube</span>
                 </div>
@@ -1022,7 +985,7 @@ export default function EquipoPage() {
                             <button 
                               onClick={() => handleSendVerticalBreakdown(record)}
                               disabled={sendingDetailId === record.id}
-                              className="flex items-center gap-1 text-[11px] font-bold text-zinc-650 bg-zinc-50 hover:bg-zinc-100 disabled:opacity-50 px-2.5 py-1 rounded-md transition-colors cursor-pointer border border-zinc-200/60"
+                              className="flex items-center gap-1 text-[11px] font-bold text-zinc-600 bg-zinc-50 hover:bg-zinc-100 disabled:opacity-50 px-2.5 py-1 rounded-md transition-colors cursor-pointer border border-zinc-200/60"
                               title="Reenviar comprobante de asistencia y nómina por WhatsApp"
                             >
                               {sendingDetailId === record.id ? (
@@ -1074,7 +1037,7 @@ export default function EquipoPage() {
 
       {/* Modal Registrar Pago */}
       {showModal && (
-        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-zinc-900/40 p-4 animate-in fade-in duration-200">
           <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-2xl animate-in slide-in-from-bottom-8 duration-300 overflow-y-auto max-h-[90vh]">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-xl font-bold text-zinc-900">Registrar Pago</h3>
@@ -1094,7 +1057,7 @@ export default function EquipoPage() {
                   setAccountIdB('');
                   setAmountB('');
                 }}
-                className="w-8 h-8 rounded-full bg-zinc-100 text-zinc-505 flex items-center justify-center hover:bg-zinc-200 transition-colors"
+                className="w-8 h-8 rounded-full bg-zinc-100 text-zinc-500 flex items-center justify-center hover:bg-zinc-200 transition-colors"
               >
                 <X size={16} />
               </button>
@@ -1116,7 +1079,7 @@ export default function EquipoPage() {
                 type="button"
                 onClick={() => setActiveFormTab('excel')}
                 className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${
-                  activeFormTab === 'excel' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-505 hover:text-zinc-800'
+                  activeFormTab === 'excel' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'
                 }`}
               >
                 Smart Paste (Excel)
@@ -1125,7 +1088,7 @@ export default function EquipoPage() {
                 type="button"
                 onClick={() => setActiveFormTab('manual')}
                 className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${
-                  activeFormTab === 'manual' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-505 hover:text-zinc-800'
+                  activeFormTab === 'manual' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'
                 }`}
               >
                 Ingreso Manual
@@ -1274,7 +1237,7 @@ export default function EquipoPage() {
                                     <span className="font-bold text-zinc-900 truncate block text-[14px]">
                                       {emp.full_name}
                                     </span>
-                                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-zinc-100 text-zinc-650 font-mono shrink-0">
+                                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-zinc-100 text-zinc-600 font-mono shrink-0">
                                       No. {emp.employee_num}
                                     </span>
                                   </div>
@@ -1453,7 +1416,7 @@ export default function EquipoPage() {
                     
                     <div className="grid grid-cols-5 gap-2.5">
                       <div className="col-span-3">
-                        <label className="block text-[11px] font-bold text-zinc-450 uppercase mb-1">Cuenta Principal A</label>
+                        <label className="block text-[11px] font-bold text-zinc-500 uppercase mb-1">Cuenta Principal A</label>
                         <select
                           value={accountIdA}
                           onChange={e => setAccountIdA(e.target.value)}
@@ -1467,7 +1430,7 @@ export default function EquipoPage() {
                         </select>
                       </div>
                       <div className="col-span-2">
-                        <label className="block text-[11px] font-bold text-zinc-450 uppercase mb-1">Monto A (MX$)</label>
+                        <label className="block text-[11px] font-bold text-zinc-500 uppercase mb-1">Monto A (MX$)</label>
                         <input
                           type="number"
                           value={amountA}
@@ -1480,7 +1443,7 @@ export default function EquipoPage() {
 
                     <div className="grid grid-cols-5 gap-2.5">
                       <div className="col-span-3">
-                        <label className="block text-[11px] font-bold text-zinc-450 uppercase mb-1">Cuenta Secundaria B</label>
+                        <label className="block text-[11px] font-bold text-zinc-500 uppercase mb-1">Cuenta Secundaria B</label>
                         <select
                           value={accountIdB}
                           onChange={e => setAccountIdB(e.target.value)}
@@ -1494,7 +1457,7 @@ export default function EquipoPage() {
                         </select>
                       </div>
                       <div className="col-span-2">
-                        <label className="block text-[11px] font-bold text-zinc-450 uppercase mb-1">Monto B (MX$)</label>
+                        <label className="block text-[11px] font-bold text-zinc-500 uppercase mb-1">Monto B (MX$)</label>
                         <input
                           type="number"
                           value={amountB}
@@ -1640,7 +1603,7 @@ export default function EquipoPage() {
         if (!details) return null;
         
         return (
-          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-zinc-900/40 p-4 animate-in fade-in duration-200">
             <div className="bg-white w-full max-w-lg rounded-[32px] p-6 shadow-2xl animate-in slide-in-from-bottom-8 duration-300 overflow-y-auto max-h-[90vh] space-y-6">
               
               {/* Header Modal */}
@@ -1650,13 +1613,13 @@ export default function EquipoPage() {
                     <Receipt size={22} strokeWidth={2.2} />
                   </div>
                   <div>
-                    <h3 className="text-lg font-bold text-zinc-955 leading-tight">Recibo Digital</h3>
-                    <span className="text-[12px] font-medium text-zinc-505">{selectedRecordForDetails.period}</span>
+                    <h3 className="text-lg font-bold text-zinc-950 leading-tight">Recibo Digital</h3>
+                    <span className="text-[12px] font-medium text-zinc-500">{selectedRecordForDetails.period}</span>
                   </div>
                 </div>
                 <button 
                   onClick={() => setSelectedRecordForDetails(null)}
-                  className="w-8 h-8 rounded-full bg-zinc-100 text-zinc-505 flex items-center justify-center hover:bg-zinc-200 transition-colors"
+                  className="w-8 h-8 rounded-full bg-zinc-100 text-zinc-500 flex items-center justify-center hover:bg-zinc-200 transition-colors"
                 >
                   <X size={16} />
                 </button>
@@ -1667,7 +1630,7 @@ export default function EquipoPage() {
                 <div className="flex flex-col">
                   <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-widest">Empleado</span>
                   <span className="text-[16px] font-bold text-zinc-900">{selectedRecordForDetails.employee_name}</span>
-                  <span className="text-[12px] font-medium text-zinc-505 mt-0.5">Tel: +{selectedRecordForDetails.employee_phone}</span>
+                  <span className="text-[12px] font-medium text-zinc-500 mt-0.5">Tel: +{selectedRecordForDetails.employee_phone}</span>
                 </div>
                 <div className="text-right">
                   <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-widest block">Tipo</span>
@@ -1695,7 +1658,7 @@ export default function EquipoPage() {
                   <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-widest block border-b border-zinc-100 pb-1">Ingresos (+)</span>
                   <div className="space-y-2 text-[13px]">
                     <div className="flex justify-between font-medium">
-                      <span className="text-zinc-505">Sueldo Base:</span>
+                      <span className="text-zinc-500">Sueldo Base:</span>
                       <span className="text-zinc-900 font-bold">MX${details.baseSalary.toLocaleString('es-MX')}</span>
                     </div>
                     {details.diaFestivo > 0 && (
@@ -1712,7 +1675,7 @@ export default function EquipoPage() {
                     )}
                     <div className="flex justify-between font-bold border-t border-dashed border-zinc-200 pt-2 text-[14px]">
                       <span className="text-zinc-800">Total Integrado:</span>
-                      <span className="text-zinc-955">MX${details.integratedNomina.toLocaleString('es-MX')}</span>
+                      <span className="text-zinc-950">MX${details.integratedNomina.toLocaleString('es-MX')}</span>
                     </div>
                   </div>
                 </div>

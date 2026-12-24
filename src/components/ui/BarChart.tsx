@@ -15,7 +15,7 @@ export function BarChart({ bars, height = 120, className, ariaLabel, barClassNam
       <div className="flex items-end gap-1" style={{ height }}>
         {bars.map((b, i) => (
           <div key={`${b.label}-${i}`} className="flex-1 min-w-0 h-full flex flex-col justify-end items-center">
-            {b.caption && <span className="text-[9.5px] font-semibold text-zinc-500 mb-0.5 tabular-nums whitespace-nowrap">{b.caption}</span>}
+            {b.caption && <span className="text-[10px] font-semibold text-zinc-500 mb-0.5 tabular-nums whitespace-nowrap">{b.caption}</span>}
             <div
               className={cx('w-full rounded-t-md', b.className ?? barClassName)}
               style={{ height: max > 0 ? `${Math.max(2, (b.value / max) * 100)}%` : '2%' }}

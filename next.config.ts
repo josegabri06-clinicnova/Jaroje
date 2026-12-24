@@ -14,12 +14,10 @@ const nextConfig: NextConfig = {
     ];
   },
   async redirects() {
+    // Pantallas que ya no existen, por si alguien las tiene guardadas
     return [
-      {
-        source: '/llamadas',
-        destination: '/reservas',
-        permanent: false,
-      },
+      { source: '/llamadas', destination: '/reservas', permanent: false },
+      { source: '/bot', destination: '/panel', permanent: false },
     ];
   },
   async headers() {

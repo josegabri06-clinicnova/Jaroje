@@ -2,11 +2,10 @@
 
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { UserPlus, Wrench } from 'lucide-react';
+import { UserPlus,Wrench } from 'lucide-react';
 
 type Props = {
   titulo: string;
-  etiqueta?: string;
   empleado: { full_name: string; employee_num: string | number } | null;
   nombre?: string;
   onCambiar: () => void;
@@ -15,18 +14,18 @@ type Props = {
 };
 
 /** Cabecera de Mantenimiento, Limpieza y Recepción: de borde a borde, con el turno firmado y el botón de reporte. */
-export function StaffHeader({ titulo, etiqueta, empleado, nombre, onCambiar, onFirmar, onReportar }: Props) {
+export function StaffHeader({ titulo, empleado, nombre, onCambiar, onFirmar, onReportar }: Props) {
   const fecha = format(new Date(), "EEEE, d 'de' MMMM", { locale: es });
-  const quien = empleado?.full_name || nombre;
+  // Con el turno firmado, el nombre ya sale en su etiqueta
+  const quien = empleado ? '' : nombre;
 
   return (
     // El 3% de cada lado alinea el texto con las tarjetas (94%). Con el móvil en horizontal no se queda fija: taparía media pantalla
-    <header className="sticky [@media(max-height:500px)]:static top-0 z-40 w-full px-[3%] py-4 bg-white/95 backdrop-blur-md border-b border-zinc-200/70 flex flex-wrap items-center justify-between gap-3">
+    <header className="sticky [@media(max-height:500px)]:static top-0 z-40 w-full px-[3%] py-4 bg-app border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
       {/* En pantallas muy estrechas (menos de unos 300 px) el botón baja de fila y el nombre se lee entero */}
       <div className="min-w-[55%] flex-1">
         <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-          <h2 className="text-[20px] font-black text-zinc-900 tracking-tight leading-none">{titulo}</h2>
-          {etiqueta && <span className="text-[11px] font-black tracking-widest uppercase bg-zinc-900 text-white px-2 py-0.5 rounded-md">{etiqueta}</span>}
+          <h2 className="font-display text-[25px] text-zinc-900 leading-none">{titulo}</h2>
           {empleado ? (
             <span className="text-[11px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-full py-1 pl-2.5 pr-1 flex items-center gap-1 select-none whitespace-nowrap max-w-full min-w-0">
               <span className="truncate">👤 {empleado.full_name.split(' ')[0]} ({empleado.employee_num})</span>
@@ -47,9 +46,9 @@ export function StaffHeader({ titulo, etiqueta, empleado, nombre, onCambiar, onF
         </div>
       </div>
 
-      <button type="button" onClick={onReportar} className="ml-auto shrink-0 flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold tracking-wider uppercase leading-tight py-2.5 px-3.5 rounded-xl shadow-md shadow-rose-200 active:scale-95 transition-all cursor-pointer">
+      <button type="button" onClick={onReportar} className="ml-auto shrink-0 flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white text-[12px] font-bold leading-tight py-2.5 px-3.5 rounded-xl active:scale-95 transition-transform cursor-pointer">
         <Wrench size={13} strokeWidth={2.5} />
-        <span>Reportar<br />Mtto.</span>
+        <span>Reportar<br />incidencia</span>
       </button>
     </header>
   );

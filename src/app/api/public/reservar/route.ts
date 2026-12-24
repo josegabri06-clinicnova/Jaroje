@@ -2,14 +2,12 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { retryOnConflict, updateConversationIfUnchanged } from '@/lib/conversation-save';
 import { grantGuestAccess, normalizeBookingId } from '@/lib/guest-auth';
-import { 
-  getBeds24Token, 
-  clearBeds24Cache, 
+import {
+  getBeds24Token,
+  clearBeds24Cache,
   fetchAllRawBeds24Bookings,
   getParentMapping,
-  getChildRoomId,
-  syncBeds24BookingLocal,
-  fetchBeds24RatesMap,
+  getChildRoomId, fetchBeds24RatesMap,
   getAverageRatesForDates,
   getPublicNightlyPrice
 } from '@/lib/beds24';
