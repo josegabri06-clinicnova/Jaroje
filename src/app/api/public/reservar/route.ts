@@ -14,6 +14,7 @@ import {
   getPublicNightlyPrice
 } from '@/lib/beds24';
 import { normalizePhone, cleanPhoneForMeta, sendTemplate1_SolicitudRecibida, findConversationsByPhone, upsertConversationMessage } from '@/lib/whatsapp';
+import { detectLanguageFromPhone } from '@/lib/phone';
 import { checkBookingWindow } from '@/lib/booking-window';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { RatesUnavailableError, assertRatesLoaded, getMissingRateNights } from '@/lib/rates-guard';
@@ -261,7 +262,8 @@ export async function POST(req: Request) {
       adults = 2,
       children = 0,
       rooms = [],
-      notes = ''
+      notes = '',
+      lang
     } = body;
 
     // 1. Validaciones básicas
@@ -738,7 +740,8 @@ export async function POST(req: Request) {
           booking_id: bId,
           transfer_account: defaultTransferAcc,
           show_card_payment: true,
-          language: 'es'
+          // Página en inglés -> inglés; si no, según el teléfono (un extranjero puede no haber cambiado el idioma de la página)
+          language: lang === 'en' ? 'en' : detectLanguageFromPhone(cleanPhone)
         }, { onConflict: 'booking_id' });
       } catch (dbErr) {
         console.error(`[Reservar API] Error guardando reserva ${bId} en Supabase:`, dbErr);

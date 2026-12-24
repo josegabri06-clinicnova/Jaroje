@@ -936,7 +936,8 @@ function ReservarContent() {
           totalAmount: activeSummary.grandTotal,
           depositRequired: activeSummary.deposit,
           extraGuests: activeSummary.extraGuests,
-          extraGuestsFee: activeSummary.extraGuestsFee
+          extraGuestsFee: activeSummary.extraGuestsFee,
+          lang
         })
       });
 

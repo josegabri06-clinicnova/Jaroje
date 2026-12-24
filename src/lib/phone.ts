@@ -291,3 +291,54 @@ export function normalizePhone(phone: string, countryCodeOrName?: string | null)
   }
   return cleaned;
 }
+
+/**
+ * Determina con precisión si un número telefónico pertenece a Latinoamérica o España.
+ * Regla de negocio:
+ * - Si es de cualquier país de Latinoamérica o España -> español ('es').
+ * - Si es de cualquier otro país (EE.UU., Canadá, Europa no-España, etc.) -> inglés ('en').
+ */
+export function isSpanishOrLatamPhone(phone: string): boolean {
+  if (!phone) return true;
+  const cleaned = phone.replace(/\D/g, '');
+
+  const latamAndSpainPrefixes = [
+    '52',   // México (+52, +521)
+    '34',   // España (+34)
+    '57',   // Colombia (+57)
+    '54',   // Argentina (+54)
+    '56',   // Chile (+56)
+    '51',   // Perú (+51)
+    '593',  // Ecuador (+593)
+    '58',   // Venezuela (+58)
+    '502',  // Guatemala (+502)
+    '503',  // El Salvador (+503)
+    '504',  // Honduras (+504)
+    '505',  // Nicaragua (+505)
+    '506',  // Costa Rica (+506)
+    '507',  // Panamá (+507)
+    '591',  // Bolivia (+591)
+    '595',  // Paraguay (+595)
+    '598',  // Uruguay (+598)
+    '53',   // Cuba (+53)
+    '1787', // Puerto Rico (+1-787)
+    '1939', // Puerto Rico (+1-939)
+    '1809', // República Dominicana (+1-809)
+    '1829', // República Dominicana (+1-829)
+    '1849', // República Dominicana (+1-849)
+  ];
+
+  for (const prefix of latamAndSpainPrefixes) {
+    if (cleaned.startsWith(prefix)) return true;
+  }
+
+  // Si tiene 10 dígitos sin prefijo de país, en México se interpreta como número nacional local
+  if (cleaned.length === 10) return true;
+
+  return false;
+}
+
+// Detecta el código de idioma para plantillas de WhatsApp según la procedencia del teléfono
+export function detectLanguageFromPhone(phone: string): 'es' | 'en' {
+  return isSpanishOrLatamPhone(phone) ? 'es' : 'en';
+}

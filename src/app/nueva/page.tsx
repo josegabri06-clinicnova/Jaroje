@@ -13,6 +13,7 @@ import { checkNewStayPrices } from '@/lib/price-floor-client';
 import { uploadGuestFile } from '@/lib/files-client';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 import { addToAccountBalance } from '@/lib/ota-accounts';
+import { detectLanguageFromPhone } from '@/lib/phone';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -147,7 +148,7 @@ export default function VercelActionForm() {
     extraGuestSurcharge: '',
     showCardPayment: true,
     transferAccount: 'santander',
-    language: 'es'
+    language: '' // vacío = automático según el teléfono
   });
   const [groupRoomRates, setGroupRoomRates] = useState<Record<string, string>>({});
   const [nights, setNights] = useState<number | ''>(1);
@@ -779,7 +780,7 @@ export default function VercelActionForm() {
           portalSettings: {
             showCardPayment: form.showCardPayment,
             transferAccount: form.transferAccount,
-            language: form.language
+            language: form.language || detectLanguageFromPhone(form.phone)
           }
         };
 
@@ -1344,10 +1345,10 @@ export default function VercelActionForm() {
                     <div className="space-y-1.5 text-left">
                       <div className="space-y-0.5">
                         <label className="text-xs font-bold text-zinc-800">Idioma de Comunicación</label>
-                        <p className="text-[10px] text-zinc-400">Idioma para envío de mensajes y Guest Portal</p>
+                        <p className="text-[10px] text-zinc-400">Se elige según el teléfono; se usa en mensajes y Guest Portal</p>
                       </div>
                       <select
-                        value={form.language}
+                        value={form.language || detectLanguageFromPhone(form.phone)}
                         onChange={(e) => setForm({ ...form, language: e.target.value })}
                         className="w-full bg-white border border-zinc-200 rounded-xl px-3 py-2.5 outline-none text-[12px] font-bold text-zinc-800 focus:ring-2 focus:ring-indigo-500/10 cursor-pointer shadow-sm"
                       >

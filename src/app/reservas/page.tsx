@@ -18,7 +18,7 @@ import { ChannelPill } from '@/components/ui/ChannelPill';
 import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
-import { normalizePhone } from '@/lib/phone';
+import { normalizePhone, detectLanguageFromPhone } from '@/lib/phone';
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 import { AIRBNB_SIN_CIFRAS } from '@/lib/analytics-metrics';
@@ -665,7 +665,8 @@ function ReservasListInner() {
       // Cargar ajustes de portal para la reserva seleccionada
       setPortalShowCardPayment(true);
       setPortalTransferAccount('santander');
-      setPortalLanguage('es');
+      const phoneLanguage = detectLanguageFromPhone(selectedRes.guest_phone || selectedRes.phone || selectedRes.mobile || '');
+      setPortalLanguage(phoneLanguage);
       setPortalMuteNotifications(false);
       (async () => {
         try {
@@ -677,7 +678,7 @@ function ReservasListInner() {
           if (!error && data) {
             setPortalShowCardPayment(data.show_card_payment);
             setPortalTransferAccount(data.transfer_account);
-            setPortalLanguage(data.language || 'es');
+            setPortalLanguage(data.language || phoneLanguage);
             setPortalMuteNotifications(data.mute_notifications || false);
             const isEnglishGuest = (data.language === 'en' || selectedRes.guest_country === 'US' || selectedRes.country === 'US');
             if (isEnglishGuest) setPortalLanguage('en');

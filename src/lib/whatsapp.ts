@@ -8,13 +8,13 @@ import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { deleteMergedConversations, retryOnConflict, updateConversationIfUnchanged, ConversationConflictError } from '@/lib/conversation-save';
 import { isTesterPhone } from '@/lib/test-phones';
 import { maskPhone } from '@/lib/log-mask';
-import { normalizePhone } from '@/lib/phone';
+import { normalizePhone, isSpanishOrLatamPhone, detectLanguageFromPhone } from '@/lib/phone';
 import { dropUndeliverableOtaPhone, UNDELIVERABLE_CODE } from '@/lib/guest-phone-guard';
 import { EXPEDIA_CONFIRMED_META_TEMPLATE, isExpediaWithBalance, isMetaTemplateUnavailableError } from '@/lib/expedia-payable';
 import { automaticRetryBlock, closeFailedSend, hasRetryLimit } from '@/lib/whatsapp-retry-limit';
 
 // Se sigue exportando desde aquí: el resto del código servidor lo importa de whatsapp.ts
-export { normalizePhone };
+export { normalizePhone, isSpanishOrLatamPhone, detectLanguageFromPhone };
 
 export function getWhatsAppToken(): string {
   const token = process.env.WHATSAPP_TOKEN?.trim();
@@ -33,58 +33,6 @@ export function getWhatsAppPhoneId(): string {
   }
   return phoneId;
 }
-
-/**
- * Determina con precisión si un número telefónico pertenece a Latinoamérica o España.
- * Regla de negocio:
- * - Si es de cualquier país de Latinoamérica o España -> español ('es').
- * - Si es de cualquier otro país (EE.UU., Canadá, Europa no-España, etc.) -> inglés ('en').
- */
-export function isSpanishOrLatamPhone(phone: string): boolean {
-  if (!phone) return true;
-  const cleaned = phone.replace(/\D/g, '');
-
-  const latamAndSpainPrefixes = [
-    '52',   // México (+52, +521)
-    '34',   // España (+34)
-    '57',   // Colombia (+57)
-    '54',   // Argentina (+54)
-    '56',   // Chile (+56)
-    '51',   // Perú (+51)
-    '593',  // Ecuador (+593)
-    '58',   // Venezuela (+58)
-    '502',  // Guatemala (+502)
-    '503',  // El Salvador (+503)
-    '504',  // Honduras (+504)
-    '505',  // Nicaragua (+505)
-    '506',  // Costa Rica (+506)
-    '507',  // Panamá (+507)
-    '591',  // Bolivia (+591)
-    '595',  // Paraguay (+595)
-    '598',  // Uruguay (+598)
-    '53',   // Cuba (+53)
-    '1787', // Puerto Rico (+1-787)
-    '1939', // Puerto Rico (+1-939)
-    '1809', // República Dominicana (+1-809)
-    '1829', // República Dominicana (+1-829)
-    '1849', // República Dominicana (+1-849)
-  ];
-
-  for (const prefix of latamAndSpainPrefixes) {
-    if (cleaned.startsWith(prefix)) return true;
-  }
-
-  // Si tiene 10 dígitos sin prefijo de país, en México se interpreta como número nacional local
-  if (cleaned.length === 10) return true;
-
-  return false;
-}
-
-// Detecta el código de idioma para plantillas de WhatsApp según la procedencia del teléfono
-export function detectLanguageFromPhone(phone: string): string {
-  return isSpanishOrLatamPhone(phone) ? 'es' : 'en';
-}
-
 
 // Limpia el teléfono específicamente para la llamada de Meta y enlaces wa.me (removiendo el '1' legado de México y asegurando formato E.164 limpio sin símbolos)
 export function cleanPhoneForMeta(phone: string): string {
@@ -117,11 +65,6 @@ export function formatCurrency(amount: number | string): string {
   const num = Number(amount);
   if (isNaN(num)) return '0';
   return num.toLocaleString('es-MX', { maximumFractionDigits: 0 });
-}
-
-// Obtener el enlace del sitio de producción
-function getSiteUrl(): string {
-  return process.env.NEXT_PUBLIC_SITE_URL || 'https://jaroje-app.vercel.app';
 }
 
 const groupMessageLocks = new Map<string, number>();
@@ -583,7 +526,6 @@ export async function sendWhatsAppTemplate(
   languageOverride?: string,
   forceResend: boolean = false,
   metaTemplateOverride?: string, // nombre de la plantilla en Meta si difiere del interno (el registro y el anti-duplicado usan templateName)
-  singleAttempt: boolean = false // un solo envío a Meta: sin los reintentos automáticos (otro idioma, otro código de español, sin botón)
 ): Promise<{ success: boolean; error?: string; data?: any }> {
   let lockLogId: string | null = null;
   try {
@@ -915,6 +857,8 @@ export async function sendWhatsAppTemplate(
     let status: number;
     let resBody: any;
     let resolvedMetaTemplate = templateName;
+    // Idioma con el que Meta aceptó la plantilla (para la copia que se ve en el chat de la app)
+    let logLanguage: string = detectedLang;
 
     {
       // ── DRIVER META CLOUD API (RESPALDO AUTOMÁTICO O PROVEEDOR PRINCIPAL) ──
@@ -1045,6 +989,7 @@ export async function sendWhatsAppTemplate(
       if (components.length > 0) {
         payload.template.components = components;
       }
+      logLanguage = metaLanguage;
 
       response = await fetch(url, {
         method: 'POST',
@@ -1059,7 +1004,7 @@ export async function sendWhatsAppTemplate(
       resBody = await response.json();
 
       // Auto-retry with Spanish if language is 'en' and it fails (e.g., translation pending approval in Meta)
-      if (!singleAttempt && status !== 200 && metaLanguage === 'en') {
+      if (status !== 200 && metaLanguage === 'en') {
         console.warn(`Meta API failed with ${status} for template ${templateName} in English. Retrying with approved Spanish fallback 'es'...`);
         const retryEsPayload = {
           ...payload,
@@ -1083,6 +1028,7 @@ export async function sendWhatsAppTemplate(
             response = retryRes;
             status = retryRes.status;
             resBody = await retryRes.json();
+            logLanguage = 'es';
             console.log(`✅ Success retrying template ${templateName} with Spanish fallback ('es')`);
           } else {
             console.warn(`Fallback to Spanish 'es' also failed for ${templateName}:`, await retryRes.clone().json());
@@ -1093,7 +1039,7 @@ export async function sendWhatsAppTemplate(
       }
 
       // Auto-retry with alternative Spanish code if language is 'es_MX' or 'es' and it fails
-      if (!singleAttempt && status !== 200 && (languageCode === 'es_MX' || languageCode === 'es')) {
+      if (status !== 200 && (languageCode === 'es_MX' || languageCode === 'es')) {
         const altLang = languageCode === 'es_MX' ? 'es' : 'es_MX';
         console.warn(`Meta API failed with ${status} for template ${templateName} (lang: ${languageCode}). Retrying with alternative Spanish: ${altLang}...`);
         
@@ -1119,6 +1065,7 @@ export async function sendWhatsAppTemplate(
             response = retryRes;
             status = retryRes.status;
             resBody = await retryRes.json();
+            logLanguage = altLang;
             console.log(`✅ Success retrying template ${templateName} with language: ${altLang}`);
           } else {
             console.warn(`Retry failed with alternative Spanish ${altLang}:`, await retryRes.clone().json());
@@ -1129,7 +1076,7 @@ export async function sendWhatsAppTemplate(
       }
 
       // Auto-retry without button parameters if it still fails (in case the template in Meta has static buttons or no buttons at all)
-      if (!singleAttempt && status !== 200 && finalButtonParams && finalButtonParams.length > 0) {
+      if (status !== 200 && finalButtonParams && finalButtonParams.length > 0) {
         console.warn(`Meta API failed with ${status} for template ${templateName} (with buttons). Retrying without button parameters...`);
         
         const bodyOnlyComponent = components.filter(c => c.type === 'body');
@@ -1155,6 +1102,7 @@ export async function sendWhatsAppTemplate(
             response = retryRes;
             status = retryRes.status;
             resBody = await retryRes.json();
+            logLanguage = metaLanguage;
             console.log(`✅ Success retrying template ${templateName} without button parameters.`);
           } else {
             console.warn(`Retry without buttons failed:`, await retryRes.clone().json());
@@ -1179,6 +1127,7 @@ export async function sendWhatsAppTemplate(
                 response = retryAltRes;
                 status = retryAltRes.status;
                 resBody = await retryAltRes.json();
+                logLanguage = altLang;
                 console.log(`✅ Success retrying template ${templateName} without button parameters in alternative language: ${altLang}`);
               }
             }
@@ -1203,9 +1152,9 @@ export async function sendWhatsAppTemplate(
     // Registrar el envío de plantilla en la tabla 'conversations'
     try {
       const getTemplateText = (tName: string, params: string[]) => {
-        const name = params[0] || (detectedLang === 'en' ? 'Guest' : 'Huésped');
+        const name = params[0] || (logLanguage === 'en' ? 'Guest' : 'Huésped');
         
-        if (detectedLang === 'en') {
+        if (logLanguage === 'en') {
           switch (tName) {
             case 'solicitud_recibida':
               return `📋 Reservation request received (24 h to confirm)\n\nHello, ${name}.\n\nThank you for choosing Condominios Jaroje for your next vacation in Huatulco! 🌴\n\nIn your "Guest Portal" you will find all the information about your reservation, including photos and description of your accommodation, reservation details, hotel and cancellation policies, as well as payment options, if you need them.\n\n👇 Guest Portal\n\n[Button: Guest Portal] [Button: Location]`;
@@ -1246,6 +1195,8 @@ export async function sendWhatsAppTemplate(
             case 'bienvenido_cliente_whatsaap':
             case 'bienvenido_cliente_whatsaap_v2':
               return `👋 Hello! Welcome to Condominios Jaroje 🌴\n\nWe are pleased to share our lodging options, rates, and availability.\n\n[Button: Photos and rates] [Button: Quote & availability] [Button: Book NOW!]`;
+            case 'bienvenido_cliente_whatsaap_v4':
+              return `👋 Hello! Welcome to Condominios Jaroje 🌴\n\nWe are pleased to share our lodging options, rates, and availability.\n\n[Button: Quote & availability] [Button: Photos and rates] [Button: Location]`;
             case 'pago_anticipo_recibido':
               const abonadoEn = params[1] || '$0.00';
               const saldoEn = params[2] || '$0.00';
@@ -1609,10 +1560,6 @@ export function getFirstName(fullNameOrBooking: any): string {
   return first || 'Huésped';
 }
 
-// Retorna el enlace de la página pública de detalles de la reserva
-function getPublicReservaLink(bookingId: string | number): string {
-  return `${getSiteUrl()}/public/reserva/${bookingId}`;
-}
 
 // 1. Mensaje 1 - Solicitud de reservación recibida (solicitud_recibida)
 export async function sendTemplate1_SolicitudRecibida(booking: any, bypassPause: boolean = false) {
@@ -1683,63 +1630,8 @@ export async function sendTemplate3_ReservacionConfirmada(booking: any, bypassPa
     console.warn(`[WhatsApp] Plantilla ${EXPEDIA_CONFIRMED_META_TEMPLATE} no disponible (${expRes.error}); se envía reservacion_confirmada a la reserva ${booking.id}.`);
   }
 
-  const res = await sendWhatsAppTemplate(phone, 'reservacion_confirmada', params, undefined, booking.id, 'url', bypassPause, lang, forceResend);
-  if (res.success || !isMetaTemplateUnavailableError(res.error)) return res;
-
-  // Respaldo: Meta no tiene la plantilla disponible (p. ej. en revisión). Se envía el mismo mensaje como texto, en el idioma del huésped.
-  // Un texto libre solo llega si el huésped escribió en las últimas 24 h; si no llega, se devuelve el fallo original de la plantilla
-  // (todo queda igual que antes). Los bloqueos intencionados (excluido, pausa, silencio) y los demás errores no pasan por aquí.
-  const { lang: guestLang, muted } = await resolveGuestLangAndMute(phone, booking.id);
-  if (muted) return res;
-  const textRes = await sendWhatsAppTextMessage(phone, buildReservacionConfirmadaFallbackText({ lang: guestLang, name, bookingId: booking.id }));
-  if (!textRes.success) return res;
-
-  // Se deja registrado como enviado para que el anti-duplicados no vuelva a mandar la confirmación cuando la plantilla ya esté aprobada.
-  try {
-    await supabase.from('whatsapp_logs').insert([{
-      reservation_id: String(booking.id),
-      template_name: 'reservacion_confirmada',
-      phone: normalizePhone(phone),
-      sent_at: new Date().toISOString(),
-      status: 'sent'
-    }]);
-  } catch (logErr) {
-    console.warn('[WhatsApp] No se pudo registrar el texto de respaldo de reservacion_confirmada:', (logErr as Error)?.message);
-  }
-  console.log(`[WhatsApp] reservacion_confirmada enviada como texto de respaldo a la reserva ${booking.id} (plantilla no disponible).`);
-  return { success: true, data: { ...(textRes.data || {}), fallbackText: true } };
-}
-
-/** Texto de respaldo de reservacion_confirmada (mismo mensaje que la plantilla, es/en); el botón del portal va como enlace. */
-export function buildReservacionConfirmadaFallbackText(input: { lang: 'es' | 'en'; name: string; bookingId: string | number }): string {
-  const link = `${getPublicReservaLink(input.bookingId)}?lang=${input.lang}`;
-  const name = input.name && input.name !== 'Huésped' ? input.name : (input.lang === 'en' ? 'Guest' : 'Huésped');
-  if (input.lang === 'en') {
-    return `🎉 Your reservation is confirmed!
-
-Excellent, ${name}!
-
-We are very pleased to confirm that your reservation is ready. We are ready to welcome you.
-
-In your Guest Portal you will be able to check any updates to your reservation in real time, as well as the photos, description and services of your accommodation.
-
-👥 Did the number of guests change? Update it from "My reservation" before your arrival to avoid additional charges at check-in.
-
-👇 Guest Portal
-${link}`;
-  }
-  return `🎉 ¡Tu reservación está confirmada!
-
-¡Excelente, ${name}!
-
-Nos da mucho gusto confirmar que tu reservación ya quedó lista. Estamos listos para recibirte.
-
-En tu Portal del Huésped podrás consultar cualquier actualización de tu reservación en tiempo real, así como las fotos, la descripción y los servicios de tu alojamiento.
-
-👥 ¿Cambió el número de huéspedes? Actualízalo desde "Mi reservación" antes de tu llegada para evitar cargos adicionales al momento del check-in.
-
-👇 Portal del Huésped
-${link}`;
+  // Solo plantillas: si Meta la rechaza se devuelve el fallo (el cron la vuelve a intentar según su límite de reintentos)
+  return sendWhatsAppTemplate(phone, 'reservacion_confirmada', params, undefined, booking.id, 'url', bypassPause, lang, forceResend);
 }
 
 // 4. Mensaje 4 - Disponibilidad liberada (disponibilidad_liberada)
@@ -2047,9 +1939,8 @@ export async function sendTemplate_AnticipoAprobado(input: {
     sanitizeTemplateParam(fmt(input.balance), '$0.00'),
   ];
 
-  // Botón "Portal del Huésped" (URL dinámica: id?lang=xx, lo rellena sendWhatsAppTemplate). UN SOLO intento: si Meta lo rechaza no se
-  // reintenta con otro idioma ni sin botón; quien llama pasa directamente al texto de respaldo (en el idioma que se devuelve en `lang`).
-  const res = await sendWhatsAppTemplate(input.phone, 'anticipo_aprobado', params, undefined, input.bookingId, 'url', Boolean(input.bypassPause), lang, false, undefined, true);
+  // Botón "Portal del Huésped" (URL dinámica: id?lang=xx, lo rellena sendWhatsAppTemplate)
+  const res = await sendWhatsAppTemplate(input.phone, 'anticipo_aprobado', params, undefined, input.bookingId, 'url', Boolean(input.bypassPause), lang);
   return { ...res, lang };
 }
 
@@ -2077,8 +1968,7 @@ async function resolveGuestLangAndMute(phone: string, bookingId: string | number
 
 /**
  * Aviso de que un pago dejó la reserva 100 % liquidada (plantilla pago_total_aprobado, es/en), con el botón "Portal del Huésped".
- * Mismo criterio que anticipo_aprobado: plantilla de Meta en UN SOLO intento y, si falla, quien llama envía el texto de respaldo
- * (buildFullPaymentApprovedText) en el idioma que se devuelve en `lang`.
+ * Igual que anticipo_aprobado: solo plantilla de Meta, nunca texto libre.
  * Variables: {{1}} nombre, {{2}} monto aprobado, {{3}} referencia (reserva o grupo), {{4}} fecha de check-in.
  */
 export async function sendTemplate_PagoTotalAprobado(input: {
@@ -2115,64 +2005,8 @@ export async function sendTemplate_PagoTotalAprobado(input: {
     sanitizeTemplateParam(String(input.checkIn || ''), en ? 'to be confirmed' : 'por confirmar'),
   ];
 
-  const res = await sendWhatsAppTemplate(input.phone, 'pago_total_aprobado', params, undefined, input.bookingId, 'url', Boolean(input.bypassPause), lang, false, undefined, true);
+  const res = await sendWhatsAppTemplate(input.phone, 'pago_total_aprobado', params, undefined, input.bookingId, 'url', Boolean(input.bypassPause), lang);
   return { ...res, lang };
-}
-
-/**
- * Texto libre de RESPALDO del aviso de pago liquidado al 100 %, solo para cuando la plantilla pago_total_aprobado no se pudo enviar
- * (un texto libre solo llega si el huésped escribió en las últimas 24 h). Español (el de siempre) e inglés.
- */
-export function buildFullPaymentApprovedText(input: {
-  lang: 'es' | 'en';
-  firstName: string;
-  amount: number;
-  currency?: 'MXN' | 'USD';
-  groupCount?: number;
-  bookingId: string | number;
-  checkIn?: string;
-}): string {
-  const en = input.lang === 'en';
-  const curr = input.currency === 'USD' ? 'USD' : 'MXN';
-  const amount = Number(input.amount || 0).toLocaleString(en ? 'en-US' : 'es-MX', { minimumFractionDigits: 2 });
-  const group = Number(input.groupCount || 1) > 1;
-  const id = String(input.bookingId);
-  if (en) {
-    const target = group
-      ? `Your group booking (${input.groupCount} condos, ref: #${id}) at Condominios Jaroje is **100% PAID IN FULL**`
-      : `Your reservation #${id} at Condominios Jaroje is **100% PAID IN FULL**`;
-    return `🎉 Great news, ${input.firstName}! We confirm the approval of your payment of $${amount} ${curr}.\n\n${target} (Remaining balance: $0.00).\n\nEverything is ready for your arrival${input.checkIn ? ` on ${input.checkIn}` : ''}! You can check the amenities, WiFi and details in your Guest Portal. See you soon! 🌴`;
-  }
-  const target = group
-    ? `Tu grupo de reservaciones (${input.groupCount} condominios, ref: #${id}) en Condominios Jaroje se encuentra **100% PAGADO Y LIQUIDADO**`
-    : `Tu reservación #${id} en Condominios Jaroje se encuentra **100% PAGADA Y LIQUIDADA**`;
-  return `🎉 ¡Excelente noticia, ${input.firstName}! Confirmamos la aprobación de tu pago por $${amount} ${curr}.\n\n${target} (Saldo restante: $0.00).\n\n¡Todo está listo para tu llegada${input.checkIn ? ` el ${input.checkIn}` : ''}! Puedes consultar las amenidades, WiFi y detalles en tu Portal del Huésped. ¡Nos vemos pronto! 🌴`;
-}
-
-/**
- * Texto libre de RESPALDO del aviso de anticipo aprobado, solo para cuando la plantilla anticipo_aprobado no se pudo enviar.
- * Español e inglés; el español es el texto de siempre. (Un texto libre solo llega si el huésped escribió en las últimas 24 h.)
- */
-export function buildAnticipoAprobadoFallbackText(input: {
-  lang: 'es' | 'en';
-  firstName: string;
-  amount: number;
-  balance: number;
-  currency?: 'MXN' | 'USD';
-  groupCount?: number;
-  bookingId: string | number;
-}): string {
-  const en = input.lang === 'en';
-  const curr = input.currency === 'USD' ? 'USD' : 'MXN';
-  const fmt = (n: number) => Number(n || 0).toLocaleString(en ? 'en-US' : 'es-MX', { minimumFractionDigits: 2 });
-  const group = Number(input.groupCount || 1) > 1;
-  const id = String(input.bookingId);
-  if (en) {
-    const target = group ? `your group booking (${input.groupCount} condos, ref: #${id})` : `reservation #${id}`;
-    return `✅ Hello, ${input.firstName}! We confirm that your deposit of $${fmt(input.amount)} ${curr} has been **successfully APPROVED** for ${target}.\n\nYour remaining balance due at check-in is **$${fmt(input.balance)} ${curr}**.\n\nYour stay is booked and secured! You can see the details in your Guest Portal. 🌴`;
-  }
-  const target = group ? `tu grupo de reservaciones (${input.groupCount} condominios, ref: #${id})` : `la reserva #${id}`;
-  return `✅ ¡Hola, ${input.firstName}! Confirmamos que tu anticipo por $${fmt(input.amount)} ${curr} ha sido **APROBADO con éxito** para ${target}.\n\nTu saldo restante a pagar al momento del Check-In es de **$${fmt(input.balance)} ${curr}**.\n\n¡Tu estancia está reservada y asegurada! Puedes ver los detalles en tu Portal del Huésped. 🌴`;
 }
 
 // 12. Portal del Huésped - Enlace como botón CTA URL (portal_huesped_link)
