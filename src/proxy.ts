@@ -18,6 +18,8 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith('/api/cron') ||
     pathname === '/login' ||
     pathname === '/favicon.ico' ||
+    // Nombre e icono para instalar la app: el navegador lo pide sin la cookie de sesión
+    pathname === '/manifest.json' ||
     pathname === '/api/health' ||
     // Fichajes del checador: sin sesión; la ruta exige su propia clave (CHECADOR_KEY)
     pathname === '/api/checador/sync' ||
