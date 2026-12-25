@@ -39,6 +39,11 @@ describe('filtros', () => {
     expect(ids({ area: 'finanzas' })).toEqual(['2']);
     expect(ids({ area: 'recepcion' })).toEqual(['2', '3']);
   });
+  it('los comprobantes del portal salen en Recepción y en Finanzas', () => {
+    const receipt = [toHistoryEvent(log({ id: 4, action: 'transfer_receipt_submitted', module: 'reservas' }))];
+    for (const area of ['recepcion', 'finanzas']) expect(filterHistoryEvents(receipt, { ...NO_FILTERS, area })).toHaveLength(1);
+    expect(filterHistoryEvents(receipt, { ...NO_FILTERS, area: 'inventario' })).toHaveLength(0);
+  });
   it('un registro de la noche cuenta en su día, no en el siguiente', () => {
     expect(ids({ date: 'personalizado', from: '2026-12-20', to: '2026-12-20' })).toEqual(['1']);
     expect(ids({ date: 'hoy' })).toEqual(['3']);

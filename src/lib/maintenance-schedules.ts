@@ -45,14 +45,19 @@ export const afterTrigger = (item: MaintenanceSchedule): MaintenanceSchedule => 
   return { ...item, last_triggered: now.toISOString(), next_trigger: nextTrigger(item.period, now) };
 };
 
+/** Cómo queda firmada la tarea: por defecto la creó el sistema; la cuenta de Mantenimiento marca las que ella fuerza */
+export interface TaskOrigin { tag: string; reportedBy: string }
+export const SYSTEM_ORIGIN: TaskOrigin = { tag: '[PROGRAMADO]', reportedBy: 'Sistema' };
+export const STAFF_FORCED_ORIGIN: TaskOrigin = { tag: '[FORZADO MANUAL]', reportedBy: 'Mantenimiento' };
+
 /** Crea la tarea de una programación y devuelve su id */
-export async function createScheduledTask(item: MaintenanceSchedule): Promise<string> {
+export async function createScheduledTask(item: MaintenanceSchedule, origin = SYSTEM_ORIGIN): Promise<string> {
   const { data, error } = await supabase.from('tasks').insert([{
     room: item.room,
-    description: `[PROGRAMADO] ${item.description}`,
+    description: `${origin.tag} ${item.description}`,
     type: 'mantenimiento',
     status: 'nuevo',
-    reported_by: 'Sistema',
+    reported_by: origin.reportedBy,
     direction: 'admin_to_staff',
   }]).select();
   if (error) throw error;

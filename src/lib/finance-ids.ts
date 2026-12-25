@@ -51,6 +51,14 @@ export function extractBookingIdsFromDescription(description: string): string[] 
   return Array.from(found);
 }
 
+/** Cambia el número de reserva de un movimiento sin tocar los demás números (habitación, sobre, empleado) */
+export function replaceBookingId(description: string, from: string, to: string): string {
+  const id = new RegExp(`\\b${from}\\b`, 'g');
+  // Un número largo solo puede ser de reserva; uno corto (reservas locales) se cambia únicamente donde va escrito como reserva
+  if (from.length >= 6) return description.replace(id, to);
+  return description.replace(/\[(?:Reservas? B24|Beds24|Reserva Local):[^\]]*\]|\(IDs?(?: Local)?:[^)]*\)/gi, (block) => block.replace(id, to));
+}
+
 /** Movimiento de una reserva de prueba: todas las reservas que menciona son de prueba */
 export function isTestFinance(description: unknown, testIds: ReadonlySet<string>): boolean {
   const text = String(description || '');

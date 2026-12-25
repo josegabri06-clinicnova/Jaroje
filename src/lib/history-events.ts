@@ -47,7 +47,9 @@ export function filterHistoryEvents(events: HistoryEvent[], { search, area, date
     if (first && ev.rawDate < first) return false;
     if (last && ev.rawDate > last) return false;
     if (area !== 'todos' && ev.module.toLowerCase() !== area && ev.type !== area
-      && !(area === 'mantenimiento' && ev.type === 'tarea') && !(area === 'recepcion' && RECEPTION_TYPES.has(ev.type))) return false;
+      && !(area === 'mantenimiento' && ev.type === 'tarea')
+      // Los comprobantes y abonos que llegan desde Reservas son de finanzas, pero también trabajo de Recepción
+      && !(area === 'recepcion' && (RECEPTION_TYPES.has(ev.type) || ev.module === 'reservas'))) return false;
     return !text || [ev.title, ev.desc, ev.employee_name, ev.details, ev.room, ev.type].some(field => field && normalizeText(field).includes(text));
   });
 }

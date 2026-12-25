@@ -6,7 +6,8 @@ import { Card } from '@/components/ui/Card';
 import { cx } from '@/components/ui/tones';
 import { LocationSelect } from './LocationSelect';
 import {
-  afterTrigger, createScheduledTask, loadSchedules, nextTrigger, runDueSchedules, saveSchedules, type MaintenanceSchedule,
+  SYSTEM_ORIGIN, afterTrigger, createScheduledTask, loadSchedules, nextTrigger, runDueSchedules, saveSchedules,
+  type MaintenanceSchedule, type TaskOrigin,
 } from '@/lib/maintenance-schedules';
 
 const PERIODS: Record<string, string> = {
@@ -20,16 +21,21 @@ const PERIODS: Record<string, string> = {
 
 /**
  * Trabajos de mantenimiento que se repiten. La pantalla llama a `load` al abrirse, porque es ahí cuando se crean las tareas cuya
- * fecha ya llegó. `log` anota en el historial y `onTaskCreated` vuelve a cargar la lista de tareas.
+ * fecha ya llegó. `log` anota en el historial y `onTaskCreated` vuelve a cargar la lista de tareas. `forced` es cómo se firman las
+ * tareas que se crean a mano.
  */
-export function useSchedules(log: (action: string, room: string, details: string) => Promise<void>, onTaskCreated: () => void) {
+export function useSchedules(
+  log: (action: string, room: string, details: string) => Promise<void>,
+  onTaskCreated: () => void,
+  forced: TaskOrigin = SYSTEM_ORIGIN,
+) {
   const [schedules, setSchedules] = useState<MaintenanceSchedule[]>();
   const [failed, setFailed] = useState(false);
 
-  const logTask = (action: string, text: string, item: MaintenanceSchedule, taskId: string) =>
+  const logTask = (action: string, text: string, item: MaintenanceSchedule, taskId: string, origin = SYSTEM_ORIGIN) =>
     log(action, item.room, JSON.stringify({
       text: `${text} en ${item.room}: ${item.description}`,
-      mantenimiento: { taskId, room: item.room, description: item.description, status: 'nuevo', type: 'mantenimiento', reported_by: 'Sistema' },
+      mantenimiento: { taskId, room: item.room, description: item.description, status: 'nuevo', type: 'mantenimiento', reported_by: origin.reportedBy },
     }));
 
   const load = async () => {
@@ -65,8 +71,8 @@ export function useSchedules(log: (action: string, room: string, details: string
   const remove = (id: string) => change(list => list.filter(s => s.id !== id));
 
   const runNow = async (item: MaintenanceSchedule) => {
-    const taskId = await createScheduledTask(item);
-    await logTask('report_maintenance_scheduled_forced', 'Tarea programada forzada manualmente', item, taskId);
+    const taskId = await createScheduledTask(item, forced);
+    await logTask('report_maintenance_scheduled_forced', 'Tarea programada forzada manualmente', item, taskId, forced);
     onTaskCreated();
     await change(list => list.map(s => (s.id === item.id ? afterTrigger(s) : s)));
   };
@@ -102,6 +108,7 @@ export function SchedulesPanel({ data, startNow = false }: { data: ReturnType<ty
     attempt(async () => {
       await add({ room, description: text, period, next_trigger: startNow ? new Date().toISOString() : nextTrigger(period) });
       setDescription('');
+      alert('📅 Mantenimiento programado con éxito.');
       if (startNow) await load();
     }, 'No se pudo guardar la programación.');
   };
@@ -164,12 +171,18 @@ export function SchedulesPanel({ data, startNow = false }: { data: ReturnType<ty
                   </dl>
                   <div className="flex gap-2">
                     <button type="button" disabled={busy}
-                      onClick={() => confirm(`¿Crear ahora la tarea «${item.description}»?`) && attempt(() => runNow(item), 'No se pudo crear la tarea o actualizar su fecha.')}
+                      onClick={() => confirm(`¿Crear ahora la tarea «${item.description}»?`) && attempt(async () => {
+                        await runNow(item);
+                        alert('✅ Tarea creada con éxito y programación actualizada.');
+                      }, 'No se pudo crear la tarea o actualizar su fecha.')}
                       className="min-h-10 flex-1 rounded-xl bg-zinc-100 text-[13px] font-bold text-zinc-800 cursor-pointer active:scale-[0.97] transition-transform disabled:opacity-50">
                       Crear tarea ahora
                     </button>
                     <button type="button" disabled={busy} aria-label="Eliminar"
-                      onClick={() => confirm('¿Eliminar esta tarea que se repite?') && attempt(() => remove(item.id), 'No se pudo eliminar.')}
+                      onClick={() => confirm('¿Eliminar esta tarea que se repite?') && attempt(async () => {
+                        await remove(item.id);
+                        alert('Programación eliminada.');
+                      }, 'No se pudo eliminar.')}
                       className="w-10 min-h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center cursor-pointer active:scale-95 transition-transform disabled:opacity-50">
                       <Trash2 size={16} />
                     </button>

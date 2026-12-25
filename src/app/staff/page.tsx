@@ -23,6 +23,7 @@ import { isBlockReservation } from '@/lib/rooms';
 import { TaskActions, type TaskFilter } from '@/components/mantenimiento/TaskActions';
 import { LocationSelect } from '@/components/mantenimiento/LocationSelect';
 import { SchedulesPanel, useSchedules } from '@/components/mantenimiento/SchedulesPanel';
+import { STAFF_FORCED_ORIGIN } from '@/lib/maintenance-schedules';
 import { matchesRoomNumber } from '@/lib/rooms-today';
 import { normalizeText } from '@/lib/format';
 import { safeFormatDate } from '@/lib/safe-format-date';
@@ -905,7 +906,7 @@ export default function StaffPage() {
       console.error("Error logging maintenance audit event:", e);
     }
   };
-  const scheduled = useSchedules(logMaintenance, () => { fetchData(); });
+  const scheduled = useSchedules(logMaintenance, () => { fetchData(); }, STAFF_FORCED_ORIGIN);
 
   const handleCopyReport = async () => {
     const allRooms = cleanings;
