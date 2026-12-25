@@ -26,7 +26,7 @@ export default function PublicLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F5F2] antialiased overscroll-none">
+    <div className="min-h-screen flex flex-col bg-app antialiased overscroll-none">
       <Suspense fallback={<div className="h-10 bg-[#075E54] w-full" />}>
         <WhatsAppInAppHeader />
       </Suspense>

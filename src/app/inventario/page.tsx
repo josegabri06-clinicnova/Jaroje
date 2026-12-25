@@ -2,10 +2,18 @@
 
 import { useState, useEffect } from 'react';
 import { createDbClient } from '@/lib/db-client';
-import { Package, Search, Plus, Minus, AlertTriangle, Edit2, Trash2, X, History, Settings, Download, ArrowUp, ArrowDown, Eye, Share2 } from 'lucide-react';
+import { Plus, Minus, AlertTriangle, Edit2, Trash2, X, History, Settings, Download, ArrowUp, ArrowDown, Eye, Share2 } from 'lucide-react';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { getActiveEmployee, verifyAdminPin, getRole } from '@/lib/auth';
 import { hotelToday } from '@/lib/hotel-date';
+import { normalizeText } from '@/lib/format';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { IconButton } from '@/components/ui/IconButton';
+import { useRefresh } from '@/lib/use-refresh';
+import { sendJson } from '@/lib/send-json';
+import { SearchBox } from '@/components/ui/SearchBox';
+import { downloadReport } from '@/lib/download';
+import { ExportSheet } from '@/components/ui/ExportSheet';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
@@ -20,9 +28,6 @@ const categoryKey = (c: string | null | undefined) => {
   const k = String(c || '').trim().toLowerCase();
   return k === 'otro' ? 'otros' : k;
 };
-
-const normalizeText = (text: string) => 
-  (text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 
 type InventoryItem = {
@@ -60,8 +65,6 @@ export default function InventarioPage() {
   const [logs, setLogs] = useState<any[]>([]);
   const [isLoadingLogs, setIsLoadingLogs] = useState(false);
 
-  // Modal Category creation/rename state
-  const [showAddCategory, setShowAddCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
   const [renamingNewName, setRenamingNewName] = useState('');
@@ -79,6 +82,7 @@ export default function InventarioPage() {
     setIsLoading(false);
   };
 
+  useRefresh(fetchInventory);
   useEffect(() => {
     fetchInventory();
   }, []);
@@ -199,18 +203,14 @@ export default function InventarioPage() {
       
       // Registrar log de auditoría
       const activeEmp = getActiveEmployee('recepcion');
-      await fetch('/api/employee-logs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          employee_num: activeEmp?.employee_num || '000',
-          employee_name: activeEmp?.full_name || 'Admin',
-          department: 'recepcion',
-          module: 'inventario',
-          action: 'vaciar_inventario_completo',
-          room: 'General',
-          details: 'El administrador vació por completo el catálogo de artículos de inventario de Jaroje OS.'
-        })
+      await sendJson('/api/employee-logs', {
+        employee_num: activeEmp?.employee_num || '000',
+        employee_name: activeEmp?.full_name || 'Admin',
+        department: 'recepcion',
+        module: 'inventario',
+        action: 'vaciar_inventario_completo',
+        room: 'General',
+        details: 'El administrador vació por completo el catálogo de artículos de inventario de Jaroje OS.'
       });
       
       alert("✅ El inventario ha sido vaciado por completo.");
@@ -253,17 +253,13 @@ export default function InventarioPage() {
         saveCategories(updated);
         
         try {
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: getRole() === 'staff_inventario' ? '000' : '999',
-              employee_name: getRole() === 'staff_inventario' ? 'Inventario' : 'Administrador',
-              department: getRole() === 'staff_inventario' ? 'Inventario' : 'Administración',
-              module: 'inventario',
-              action: 'eliminar_categoria',
-              details: `Eliminó la categoría de inventario "${catName}" y movilizó sus artículos a "Otros"`
-            })
+          await sendJson('/api/employee-logs', {
+            employee_num: getRole() === 'staff_inventario' ? '000' : '999',
+            employee_name: getRole() === 'staff_inventario' ? 'Inventario' : 'Administrador',
+            department: getRole() === 'staff_inventario' ? 'Inventario' : 'Administración',
+            module: 'inventario',
+            action: 'eliminar_categoria',
+            details: `Eliminó la categoría de inventario "${catName}" y movilizó sus artículos a "Otros"`
           });
         } catch (e) {}
         
@@ -297,17 +293,13 @@ export default function InventarioPage() {
       saveCategories(updated);
       
       try {
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: getRole() === 'staff_inventario' ? '000' : '999',
-            employee_name: getRole() === 'staff_inventario' ? 'Inventario' : 'Administrador',
-            department: getRole() === 'staff_inventario' ? 'Inventario' : 'Administración',
-            module: 'inventario',
-            action: 'renombrar_categoria',
-            details: `Renombró la categoría de inventario: "${oldName}" ➔ "${cleanNew}"`
-          })
+        await sendJson('/api/employee-logs', {
+          employee_num: getRole() === 'staff_inventario' ? '000' : '999',
+          employee_name: getRole() === 'staff_inventario' ? 'Inventario' : 'Administrador',
+          department: getRole() === 'staff_inventario' ? 'Inventario' : 'Administración',
+          module: 'inventario',
+          action: 'renombrar_categoria',
+          details: `Renombró la categoría de inventario: "${oldName}" ➔ "${cleanNew}"`
         });
       } catch (e) {
         console.error(e);
@@ -342,73 +334,16 @@ export default function InventarioPage() {
     await updateStock(item.id, item.stock, direction === 'add' ? stockQtyNumber : -stockQtyNumber);
   };
 
-  const isMobileOrPWA = () => {
-    if (typeof window === 'undefined') return false;
-    const userAgent = navigator.userAgent || navigator.vendor || (window as any).opera;
-    const isMobile = /android|iphone|ipad|ipod/i.test(userAgent);
-    const isStandalone = (window.navigator as any).standalone || window.matchMedia('(display-mode: standalone)').matches;
-    return isMobile || isStandalone;
-  };
-
   const exportInventoryToCSV = () => {
     if (filteredItems.length === 0) return alert("No hay datos para exportar.");
     setShowExportChoiceModal(true);
   };
 
-  const executeShareInventoryReport = async () => {
-    const url = `/api/inventory/export?search=${encodeURIComponent(searchTerm)}&onlyLowStock=${onlyLowStock}`;
-    try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("Error al obtener los datos");
-      const csvText = await response.text();
-      
-      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
-      const filename = `Inventario_Jaroje_${hotelToday()}.csv`;
-      const file = new File([blob], filename, { type: 'text/csv' });
-      
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: 'Reporte de Inventario',
-          text: 'Reporte de inventario exportado desde StaySync'
-        });
-      } else {
-        const blobUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.setAttribute('download', filename);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(blobUrl);
-      }
-    } catch (err) {
-      console.error(err);
-      window.open(url, '_blank');
-    }
-  };
-
-  const executeDownloadInventoryReport = () => {
-    setShowExportChoiceModal(false);
-    
-    // Si es móvil o modo PWA standalone, delegamos al Web Share API para abrir el modal nativo "Guardar en Archivos"
-    // Esto evita que iOS PWA navegue dentro del contenedor y secuestre la pantalla con una vista de archivo estática.
-    if (isMobileOrPWA()) {
-      executeShareInventoryReport();
-      return;
-    }
-
-    const url = `/api/inventory/export?search=${encodeURIComponent(searchTerm)}&onlyLowStock=${onlyLowStock}`;
-    
-    // Force opening in external browser window/tab to prevent PWA container lock-out
-    const link = document.createElement('a');
-    link.href = url;
-    link.target = '_blank';
-    link.setAttribute('download', `Inventario_Jaroje_${hotelToday()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const downloadInventoryReport = () => downloadReport(
+    `/api/inventory/export?${new URLSearchParams({ search: searchTerm, onlyLowStock: String(onlyLowStock) })}`,
+    `Inventario_Jaroje_${hotelToday()}.csv`,
+    'Reporte de Inventario',
+  );
 
   const updateStock = async (id: string, currentStock: number, change: number) => {
     if (currentStock + change < 0) return;
@@ -452,17 +387,13 @@ export default function InventarioPage() {
       const targetItem = items.find(i => i.id === id);
       if (targetItem) {
         try {
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: empNum,
-              employee_name: empName,
-              department: empDept,
-              module: 'inventario',
-              action: change > 0 ? 'entrada_stock' : 'salida_stock',
-              details: `${change > 0 ? 'Entrada' : 'Salida'} de ${Math.abs(change)} ${Math.abs(change) === 1 ? 'pieza' : 'piezas'} de ${targetItem.item_name} (${targetItem.category}): ${currentStock} ➔ ${currentStock + change}`
-            })
+          await sendJson('/api/employee-logs', {
+            employee_num: empNum,
+            employee_name: empName,
+            department: empDept,
+            module: 'inventario',
+            action: change > 0 ? 'entrada_stock' : 'salida_stock',
+            details: `${change > 0 ? 'Entrada' : 'Salida'} de ${Math.abs(change)} ${Math.abs(change) === 1 ? 'pieza' : 'piezas'} de ${targetItem.item_name} (${targetItem.category}): ${currentStock} ➔ ${currentStock + change}`
           });
         } catch (logErr) {
           console.error("Error al registrar log de stock en Supabase:", logErr);
@@ -549,17 +480,13 @@ export default function InventarioPage() {
     } else {
       // Registrar log de auditoría real
       try {
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: empNum,
-            employee_name: empName,
-            department: empDept,
-            module: 'inventario',
-            action: 'nuevo_articulo',
-            details: `Creó nuevo artículo de almacén: ${basePayload.item_name} | Stock inicial: ${basePayload.stock} (Min: ${basePayload.min_stock})`
-          })
+        await sendJson('/api/employee-logs', {
+          employee_num: empNum,
+          employee_name: empName,
+          department: empDept,
+          module: 'inventario',
+          action: 'nuevo_articulo',
+          details: `Creó nuevo artículo de almacén: ${basePayload.item_name} | Stock inicial: ${basePayload.stock} (Min: ${basePayload.min_stock})`
         });
       } catch (logErr) {
         console.error("Error al registrar log de nuevo artículo en Supabase:", logErr);
@@ -606,17 +533,13 @@ export default function InventarioPage() {
     } else {
       // Registrar log de auditoría real
       try {
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: empNum,
-            employee_name: empName,
-            department: empDept,
-            module: 'inventario',
-            action: 'actualizacion_articulo',
-            details: `Modificó parámetros de ${editingItem.item_name} ➔ ${updated.item_name} | Mínimo: ${updated.min_stock} | Categoría: ${updated.category}`
-          })
+        await sendJson('/api/employee-logs', {
+          employee_num: empNum,
+          employee_name: empName,
+          department: empDept,
+          module: 'inventario',
+          action: 'actualizacion_articulo',
+          details: `Modificó parámetros de ${editingItem.item_name} ➔ ${updated.item_name} | Mínimo: ${updated.min_stock} | Categoría: ${updated.category}`
         });
       } catch (logErr) {
         console.error("Error al registrar log de edición en Supabase:", logErr);
@@ -657,17 +580,13 @@ export default function InventarioPage() {
       // Registrar log de auditoría real
       if (targetItem) {
         try {
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: empNum,
-              employee_name: empName,
-              department: empDept,
-              module: 'inventario',
-              action: 'eliminar_articulo',
-              details: `Eliminó artículo de almacén permanentemente: ${targetItem.item_name} (${targetItem.category})`
-            })
+          await sendJson('/api/employee-logs', {
+            employee_num: empNum,
+            employee_name: empName,
+            department: empDept,
+            module: 'inventario',
+            action: 'eliminar_articulo',
+            details: `Eliminó artículo de almacén permanentemente: ${targetItem.item_name} (${targetItem.category})`
           });
         } catch (logErr) {
           console.error("Error al registrar log de borrado en Supabase:", logErr);
@@ -712,40 +631,13 @@ export default function InventarioPage() {
   });
 
   return (
-    <div className="space-y-6 flex flex-col min-h-screen bg-[#fafafa] pb-24">
+    <div className="space-y-6 flex flex-col min-h-screen bg-app pb-24">
       {/* Header */}
-      <div className="flex items-center justify-between mb-2">
-        <div>
-          <h2 className="text-[22px] font-extrabold text-zinc-900 tracking-tight">Inventario</h2>
-          <p className="text-[11px] font-black text-zinc-400 uppercase tracking-widest mt-0.5">Control de Almacén</p>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={exportInventoryToCSV}
-            className="h-10 px-3 bg-white border border-zinc-200 text-zinc-700 rounded-full flex items-center gap-1 shadow-sm active:scale-95 hover:bg-zinc-50 transition-all text-xs font-bold shrink-0 cursor-pointer"
-            title="Descargar Reporte en Excel"
-          >
-            <Download size={13} className="text-zinc-550" />
-            <span className="hidden sm:inline">Reporte</span>
-          </button>
-          <button
-            onClick={() => setShowLogsModal(true)}
-            className="h-10 px-3 bg-white border border-zinc-200 text-zinc-700 rounded-full flex items-center gap-1 shadow-sm active:scale-95 hover:bg-zinc-50 transition-all text-xs font-bold shrink-0 cursor-pointer"
-            title="Ver Historial de Movimientos"
-          >
-            <History size={13} className="text-zinc-550" />
-            <span className="hidden sm:inline">Historial</span>
-          </button>
-          <button
-            onClick={() => setShowCategoryModal(true)}
-            className="h-10 px-3 bg-white border border-zinc-200 text-zinc-700 rounded-full flex items-center gap-1 shadow-sm active:scale-95 hover:bg-zinc-50 transition-all text-xs font-bold shrink-0 cursor-pointer"
-            title="Gestionar Categorías"
-          >
-            <Settings size={13} className="text-zinc-550" />
-            <span className="hidden sm:inline">Categorías</span>
-          </button>
-        </div>
-      </div>
+      <SectionHeader title="Inventario" subtitle="Almacén y existencias" right={<>
+        <IconButton label="Descargar en Excel" onClick={exportInventoryToCSV}><Download size={18} /></IconButton>
+        <IconButton label="Movimientos" onClick={() => setShowLogsModal(true)}><History size={18} /></IconButton>
+        <IconButton label="Categorías" onClick={() => setShowCategoryModal(true)}><Settings size={18} /></IconButton>
+      </>} />
 
       {/* Alertas de Stock */}
       {items.some(i => i.stock <= i.min_stock) && (
@@ -760,36 +652,18 @@ export default function InventarioPage() {
 
       {/* Buscador y Switch de Stock Bajo */}
       <div className="flex gap-2 w-full">
-        <div className="relative flex-1">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-400" size={18} />
-          <input 
-            type="text" 
-            placeholder="Buscar artículos por nombre o categoría..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-white border border-zinc-200/80 rounded-2xl py-3.5 pl-11 pr-11 text-[16px] font-medium text-zinc-900 focus:outline-none focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all shadow-[0_2px_8px_rgba(0,0,0,0.02)]"
-          />
-          {searchTerm && (
-            <button 
-              type="button"
-              onClick={() => setSearchTerm('')}
-              className="absolute right-4 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center bg-zinc-100 rounded-full text-zinc-400 hover:text-zinc-600 active:scale-95 transition-transform cursor-pointer"
-            >
-              <X size={12} strokeWidth={3} />
-            </button>
-          )}
-        </div>
+        <SearchBox value={searchTerm} onChange={setSearchTerm} placeholder="Buscar artículo" className="flex-1 min-w-0" />
         <button
           type="button"
           onClick={() => setOnlyLowStock(!onlyLowStock)}
-          className={`px-4 rounded-2xl border font-black text-[11px] uppercase tracking-wider transition-all flex items-center gap-1.5 active:scale-95 shadow-sm shrink-0 select-none cursor-pointer ${
+          className={`px-4 rounded-2xl border font-bold text-[13px] transition-all flex items-center gap-1.5 active:scale-95 shadow-sm shrink-0 select-none cursor-pointer ${
             onlyLowStock
               ? 'bg-rose-50 border-rose-200 text-rose-600 ring-2 ring-rose-500/10'
               : 'bg-white border-zinc-200 text-zinc-500 hover:text-zinc-700 hover:border-zinc-300'
           }`}
         >
           <AlertTriangle size={14} strokeWidth={2.5} />
-          <span>⚠️ Stock Bajo</span>
+          <span>Stock bajo</span>
         </button>
       </div>
 
@@ -870,8 +744,8 @@ export default function InventarioPage() {
 
       {/* Modal CRUD (Add/Edit) */}
       {(isAdding || editingItem) && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 fade-in-20 duration-300 max-h-[85vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4">
+          <div className="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 fade-in duration-300 max-h-[85vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-5">
               <h3 className="text-lg font-bold text-zinc-900">
                 {isAdding ? 'Nuevo Artículo' : 'Editar Artículo'}
@@ -955,8 +829,8 @@ export default function InventarioPage() {
 
       {/* Modal de entrada / salida de piezas (botones + y −) */}
       {stockDialog && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 fade-in-20 duration-300">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 p-4">
+          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 fade-in duration-300">
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-bold text-zinc-900">
                 {stockDialog.direction === 'add' ? 'Entrada de piezas' : 'Salida de piezas'}
@@ -1007,96 +881,13 @@ export default function InventarioPage() {
 
       {/* Modal de Opciones de Exportación */}
       {showExportChoiceModal && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-zinc-950/60 backdrop-blur-md p-4 transition-all duration-300 animate-in fade-in">
-          <div className="bg-white w-full max-w-sm rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.25)] border border-zinc-150 animate-in zoom-in-95 duration-300 flex flex-col text-zinc-900">
-            <div className="flex justify-between items-center mb-5 shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 bg-zinc-100 rounded-xl flex items-center justify-center text-zinc-900 border border-zinc-200">
-                  <Download size={18} strokeWidth={2.5} className="text-zinc-850" />
-                </div>
-                <div>
-                  <h3 className="text-[17px] font-black text-zinc-900 tracking-tight leading-tight">
-                    Exportar Inventario
-                  </h3>
-                  <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest block mt-0.5">Escoge una opción</span>
-                </div>
-              </div>
-              <button 
-                onClick={() => setShowExportChoiceModal(false)}
-                className="p-2 bg-zinc-100 hover:bg-zinc-200 rounded-full text-zinc-500 transition-all cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              <button
-                onClick={() => {
-                  setShowExportChoiceModal(false);
-                  setShowPreviewReportModal(true);
-                }}
-                className="w-full p-3.5 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 hover:border-zinc-300 rounded-2xl transition-all active:scale-[0.98] flex items-center gap-3.5 text-left group cursor-pointer"
-              >
-                <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-                  <Eye size={18} strokeWidth={2.5} />
-                </div>
-                <div>
-                  <span className="font-extrabold text-zinc-900 text-[12.5px] block leading-tight">Visualizar en Pantalla</span>
-                  <span className="text-[9.5px] text-zinc-400 font-bold block mt-0.5">Ver almacén actual directamente aquí</span>
-                </div>
-              </button>
-
-              {isMobileOrPWA() ? (
-                <button
-                  onClick={() => {
-                    setShowExportChoiceModal(false);
-                    executeShareInventoryReport();
-                  }}
-                  className="w-full p-3.5 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 hover:border-zinc-300 rounded-2xl transition-all active:scale-[0.98] flex items-center gap-3.5 text-left group cursor-pointer"
-                >
-                  <div className="w-10 h-10 bg-emerald-50 text-emerald-650 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-                    <Download size={18} strokeWidth={2.5} />
-                  </div>
-                  <div>
-                    <span className="font-extrabold text-zinc-900 text-[12.5px] block leading-tight">Descargar o Compartir</span>
-                    <span className="text-[9.5px] text-zinc-400 font-bold block mt-0.5">Guardar en Archivos o mandar por WhatsApp</span>
-                  </div>
-                </button>
-              ) : (
-                <button
-                  onClick={executeDownloadInventoryReport}
-                  className="w-full p-3.5 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 hover:border-zinc-300 rounded-2xl transition-all active:scale-[0.98] flex items-center gap-3.5 text-left group cursor-pointer"
-                >
-                  <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-                    <Download size={18} strokeWidth={2.5} />
-                  </div>
-                  <div>
-                    <span className="font-extrabold text-zinc-900 text-[12.5px] block leading-tight">Descargar Archivo</span>
-                    <span className="text-[9.5px] text-zinc-400 font-bold block mt-0.5">Descargar y guardar Excel directamente</span>
-                  </div>
-                </button>
-              )}
-            </div>
-
-            {/* PWA / iOS Safe Tip badge */}
-            <div className="mt-3.5 p-3 bg-zinc-50 border border-zinc-150 rounded-2xl text-[9px] text-zinc-450 leading-relaxed font-bold">
-              💡 **Tip de Pantalla Completa (PWA)**: Para tu comodidad en móvil y PWA, la opción **Descargar** utiliza el sistema de guardado nativo para que puedas seleccionar **"Guardar en Archivos"** sin salir de la aplicación ni bloquear la pantalla.
-            </div>
-
-            <button
-              onClick={() => setShowExportChoiceModal(false)}
-              className="w-full mt-4 py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] cursor-pointer text-center"
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
+        <ExportSheet title="Exportar inventario" onPreview={() => setShowPreviewReportModal(true)} onDownload={downloadInventoryReport} onClose={() => setShowExportChoiceModal(false)} />
       )}
 
       {/* Modal de Vista Previa del Inventario */}
       {showPreviewReportModal && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-zinc-950/70 backdrop-blur-md p-4 transition-all duration-300 animate-in fade-in">
-          <div className="bg-white w-full max-w-xl rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.25)] border border-zinc-150 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-zinc-950/70 p-4 transition-all duration-300 animate-in fade-in">
+          <div className="bg-white w-full max-w-xl rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.25)] border border-zinc-200 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-center mb-4 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center border border-blue-100">
@@ -1113,7 +904,7 @@ export default function InventarioPage() {
               </div>
               <button 
                 onClick={() => setShowPreviewReportModal(false)}
-                className="p-2 bg-zinc-100 hover:bg-zinc-200 rounded-full text-zinc-505 transition-all cursor-pointer"
+                className="p-2 bg-zinc-100 hover:bg-zinc-200 rounded-full text-zinc-500 transition-all cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -1123,7 +914,7 @@ export default function InventarioPage() {
             <div className="flex-1 overflow-auto border border-zinc-200/60 rounded-2xl bg-zinc-50/50">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-zinc-100 border-b border-zinc-200 text-[10px] font-extrabold text-zinc-450 uppercase tracking-wider sticky top-0 z-10">
+                  <tr className="bg-zinc-100 border-b border-zinc-200 text-[10px] font-extrabold text-zinc-500 uppercase tracking-wider sticky top-0 z-10">
                     <th className="p-3">Artículo</th>
                     <th className="p-3">Categoría</th>
                     <th className="p-3 text-right">Stock</th>
@@ -1131,7 +922,7 @@ export default function InventarioPage() {
                     <th className="p-3 text-center">Estado</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-150 text-[11px] font-medium text-zinc-700">
+                <tbody className="divide-y divide-zinc-200 text-[11px] font-medium text-zinc-700">
                   {filteredItems.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-8 text-center text-zinc-400 italic">No hay artículos para mostrar.</td>
@@ -1142,7 +933,7 @@ export default function InventarioPage() {
                       return (
                         <tr key={item.id} className="hover:bg-zinc-100/50 transition-colors">
                           <td className="p-3 whitespace-nowrap font-black text-zinc-900">{item.item_name}</td>
-                          <td className="p-3 whitespace-nowrap font-bold text-zinc-505 capitalize">{item.category}</td>
+                          <td className="p-3 whitespace-nowrap font-bold text-zinc-500 capitalize">{item.category}</td>
                           <td className={`p-3 whitespace-nowrap text-right font-black text-[12px] ${
                             isLowStock ? 'text-rose-600' : 'text-zinc-800'
                           }`}>
@@ -1152,10 +943,10 @@ export default function InventarioPage() {
                             {item.min_stock}
                           </td>
                           <td className="p-3 whitespace-nowrap text-center">
-                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-[9px] font-extrabold border uppercase tracking-wider ${
+                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border uppercase tracking-wider ${
                               isLowStock 
-                                ? 'bg-rose-50 text-rose-700 border-rose-250/30' 
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-250/30'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200/30' 
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200/30'
                             }`}>
                               {isLowStock ? 'Bajo Stock' : 'Normal'}
                             </span>
@@ -1168,11 +959,11 @@ export default function InventarioPage() {
               </table>
             </div>
 
-            <div className="mt-5 pt-3 border-t border-zinc-150 shrink-0 flex gap-3">
+            <div className="mt-5 pt-3 border-t border-zinc-200 shrink-0 flex gap-3">
               <button
                 onClick={() => {
                   setShowPreviewReportModal(false);
-                  executeShareInventoryReport();
+                  downloadInventoryReport();
                 }}
                 className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all duration-300 text-[13px] active:scale-[0.96] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
               >
@@ -1192,12 +983,12 @@ export default function InventarioPage() {
 
       {/* Modal de Gestión de Categorías */}
       {showCategoryModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/60 backdrop-blur-md p-4 transition-all duration-300">
-          <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.2)] border border-zinc-150 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/60 p-4 transition-all duration-300">
+          <div className="bg-white w-full max-w-md rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.2)] border border-zinc-200 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-center mb-5 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 bg-zinc-100 rounded-xl flex items-center justify-center text-zinc-900 border border-zinc-200">
-                  <Settings size={18} strokeWidth={2.5} className="text-zinc-850" />
+                  <Settings size={18} strokeWidth={2.5} className="text-zinc-800" />
                 </div>
                 <div>
                   <h3 className="text-[17px] font-black text-zinc-900 tracking-tight leading-tight">
@@ -1222,7 +1013,7 @@ export default function InventarioPage() {
                   placeholder="Nueva categoría..."
                   value={newCategoryName}
                   onChange={(e) => setNewCategoryName(e.target.value)}
-                  className="flex-1 bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-zinc-855 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 placeholder:text-zinc-400"
+                  className="flex-1 bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 placeholder:text-zinc-400"
                 />
                 <button
                   onClick={() => {
@@ -1248,7 +1039,7 @@ export default function InventarioPage() {
                           type="text"
                           value={renamingNewName}
                           onChange={(e) => setRenamingNewName(e.target.value)}
-                          className="w-full bg-white border border-zinc-350 rounded-lg px-2 py-1 text-xs font-bold text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+                          className="w-full bg-white border border-zinc-300 rounded-lg px-2 py-1 text-xs font-bold text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
                         />
                         <button
                           onClick={() => {
@@ -1276,7 +1067,7 @@ export default function InventarioPage() {
                     <button
                       disabled={index === 0}
                       onClick={() => moveCategory(cat, 'up')}
-                      className="p-1.5 bg-zinc-100 hover:bg-zinc-200 disabled:opacity-40 rounded-lg text-zinc-650 cursor-pointer active:scale-90 transition-transform"
+                      className="p-1.5 bg-zinc-100 hover:bg-zinc-200 disabled:opacity-40 rounded-lg text-zinc-600 cursor-pointer active:scale-90 transition-transform"
                       title="Mover arriba"
                     >
                       <ArrowUp size={12} strokeWidth={2.5} />
@@ -1284,7 +1075,7 @@ export default function InventarioPage() {
                     <button
                       disabled={index === categoriesOrder.length - 1}
                       onClick={() => moveCategory(cat, 'down')}
-                      className="p-1.5 bg-zinc-100 hover:bg-zinc-200 disabled:opacity-40 rounded-lg text-zinc-650 cursor-pointer active:scale-90 transition-transform"
+                      className="p-1.5 bg-zinc-100 hover:bg-zinc-200 disabled:opacity-40 rounded-lg text-zinc-600 cursor-pointer active:scale-90 transition-transform"
                       title="Mover abajo"
                     >
                       <ArrowDown size={12} strokeWidth={2.5} />
@@ -1337,12 +1128,12 @@ export default function InventarioPage() {
 
       {/* Modal de Historial de Auditoría */}
       {showLogsModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/60 backdrop-blur-md p-4 transition-all duration-300">
-          <div className="bg-white w-full max-w-lg rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.2)] border border-zinc-150 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/60 p-4 transition-all duration-300">
+          <div className="bg-white w-full max-w-lg rounded-[32px] p-6 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.2)] border border-zinc-200 animate-in zoom-in-95 duration-300 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-center mb-4 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 bg-zinc-100 rounded-xl flex items-center justify-center text-zinc-900 border border-zinc-200">
-                  <History size={18} strokeWidth={2.5} className="text-zinc-850" />
+                  <History size={18} strokeWidth={2.5} className="text-zinc-800" />
                 </div>
                 <div>
                   <h3 className="text-[17px] font-black text-zinc-900 tracking-tight leading-tight">
@@ -1385,14 +1176,14 @@ export default function InventarioPage() {
                             <span className="text-[12px] font-black text-zinc-900 leading-tight">
                               {log.employee_name} ({log.department})
                             </span>
-                            <span className="text-[9.5px] font-bold text-zinc-400 leading-none">
+                            <span className="text-[10px] font-bold text-zinc-400 leading-none">
                               {formattedDate}
                             </span>
                           </div>
                           <p className="text-[11.5px] font-bold text-zinc-500 mt-1 leading-snug">
                             {log.details}
                           </p>
-                          <span className="inline-block text-[8px] font-black uppercase tracking-wider bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 rounded-md text-zinc-500 mt-1.5">
+                          <span className="inline-block text-[10px] font-black uppercase tracking-wider bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 rounded-md text-zinc-500 mt-1.5">
                             {log.action}
                           </span>
                         </div>

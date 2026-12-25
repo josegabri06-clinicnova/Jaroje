@@ -1,5 +1,5 @@
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { sendWhatsAppTextMessage, sendWhatsAppTemplate, normalizePhone, cleanPhoneForMeta, findConversationsByPhone, upsertConversationMessage } from '@/lib/whatsapp';
+import { sendWhatsAppTextMessage, normalizePhone, findConversationsByPhone, upsertConversationMessage } from '@/lib/whatsapp';
 import { maskPhone, describeText } from '@/lib/log-mask';
 import { isTesterPhone } from '@/lib/test-phones';
 import { hotelToday } from '@/lib/hotel-date';
@@ -260,29 +260,6 @@ export async function handleInboundMessage(params: InboundMessageParams) {
     rawPayload.includes('disponibilidad') || 
     rawPayload.includes('book_now');
 
-  // Detección de saludos iniciales de prospectos
-  const isGreeting = 
-    guestMsgClean === 'hola' ||
-    guestMsgClean.startsWith('hola ') ||
-    guestMsgClean.startsWith('hola,') ||
-    guestMsgClean.startsWith('hola!') ||
-    guestMsgClean.startsWith('hola.') ||
-    guestMsgClean.startsWith('hola qué tal') ||
-    guestMsgClean.startsWith('hola que tal') ||
-    guestMsgClean === 'buenas' ||
-    guestMsgClean.startsWith('buenas ') ||
-    guestMsgClean.startsWith('buen dia') ||
-    guestMsgClean.startsWith('buen día') ||
-    guestMsgClean.startsWith('buenos dias') ||
-    guestMsgClean.startsWith('buenos días') ||
-    guestMsgClean.startsWith('buenas tardes') ||
-    guestMsgClean.startsWith('buenas noches') ||
-    guestMsgClean === 'info' ||
-    guestMsgClean.startsWith('info ') ||
-    guestMsgClean === 'informacion' ||
-    guestMsgClean === 'información' ||
-    guestMsgClean === 'hi' ||
-    guestMsgClean === 'hello';
 
   // ── REGLA ESTRICTA DE EXCLUSIÓN: LISTA "excluded_person" / CONTACTOS PERSONALES / STAFF ──
   // Si el remitente está dentro de la lista "excluded_person" (contactos personales de Rolando o staff):

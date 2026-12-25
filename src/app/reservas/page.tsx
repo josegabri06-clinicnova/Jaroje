@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { Search, RefreshCw, User, Users, ArrowDownLeft, ArrowUpRight, Clock, CheckCircle2, AlertCircle, Lock, BedDouble, LogIn, FileText, UploadCloud, Camera, Upload, Wallet, Send, X, Plus, Minus, Edit, Loader2, Trash2, XCircle, AlertTriangle, Check, CheckCheck, LogOut, CreditCard, Sparkles, MessageCircle, Copy, Phone } from 'lucide-react';
-import { getActiveEmployee, getRole, getOperatorForLog } from '@/lib/auth';
+import { RefreshCw, User, Users, Clock, CheckCircle2, AlertCircle, Lock, BedDouble, LogIn, FileText, Camera, Upload, X, Edit, Loader2, Trash2, AlertTriangle, Check, CheckCheck, LogOut, CreditCard, MessageCircle } from 'lucide-react';
+import { getRole, getOperatorForLog } from '@/lib/auth';
 import { uploadGuestFile } from '@/lib/files-client';
 import { sendGroupDeposit, groupDepositWarning } from '@/lib/group-deposit-client';
 import { AnticipoComprobante, EMPTY_PROOF, isProofComplete, splitDepositIncrease, registerDepositIncome } from '@/components/AnticipoComprobante';
@@ -11,26 +11,43 @@ import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
-import { computeOtaSplit, getCapacityRules, getGroupExtraGuestFee, detectAndAdjustGroupGuests, areBookingsInSameGroup, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
+import { computeOtaSplit, getCapacityRules, getGroupExtraGuestFee, areBookingsInSameGroup, isDummyOrInvalidPhone } from '@/lib/beds24-pure';
 import { CHANNEL_COLLECT_OTAS, channelLabel } from '@/lib/channels';
 import { isPlatformBooking } from '@/lib/reactivation-guard';
 import { ChannelPill } from '@/components/ui/ChannelPill';
-import { buildCheckInSummaryMessage, RECEPTION_WA_GROUP_URL, copyToClipboard, openWhatsAppUrl } from '@/lib/checkin-summary';
+import { buildCheckInSummaryMessage, copyToClipboard } from '@/lib/checkin-summary';
 import { PhoneWithCountrySelect } from '@/components/PhoneWithCountrySelect';
 import { GuestContactField } from '@/components/GuestContactField';
 import { normalizePhone, detectLanguageFromPhone } from '@/lib/phone';
 import { findWiseAccount, isWiseMxnNote } from '@/lib/wise-accounts';
 import { findOtaNetAccount, addToAccountBalance } from '@/lib/ota-accounts';
 import { AIRBNB_SIN_CIFRAS } from '@/lib/analytics-metrics';
-import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
+import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE, getLocalDateStr, addDaysToDateStr, getNightsBetweenDates } from '@/lib/hotel-date';
 import { HOTEL_MAPS_URL } from '@/lib/hotel-location';
-import { arrivalLabel, daysUntilArrival, isUpcomingArrival } from '@/lib/reservas-proximas';
 import { DEFAULT_RATES, fetchExchangeRates, formatMoney, isUsdGuest, toMXN } from '@/lib/currency';
+import { PHYSICAL_ROOM_GROUPS, extractRoomNumber } from '@/lib/rooms';
+import { fmtCurrency } from '@/lib/format';
+import { compressImage } from '@/lib/compress-image';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { logEmployee, sendJson } from '@/lib/send-json';
+import { accountsForMethod } from '@/lib/accounts';
+import { MethodPicker, EnvelopeSelect } from '@/components/reserva/PaymentBlocks';
+import { MethodButtons } from '@/components/reserva/MethodButtons';
+import { VoucherCard } from '@/components/reserva/VoucherCard';
+import { StayDates, NightsStepper, ExtensionConflict } from '@/components/reserva/StayBlocks';
+import { CheckInSummaryModal } from '@/components/reserva/CheckInSummaryModal';
+import { PortalPaymentSettings, PortalMessageSettings } from '@/components/reserva/PortalSettingsCards';
+import { WhatsAppIcon } from '@/components/ui/WhatsAppIcon';
+import { useReassignPreview } from '@/components/reserva/useReassignPreview';
+import { ReassignRateCard } from '@/components/reserva/ReassignRateCard';
+import { SearchBox } from '@/components/ui/SearchBox';
+import { DateRangeFields } from '@/components/ui/DateRangeFields';
+import { ReservationList, StatusBadge, type ReservationActions } from '@/components/reserva/ReservationList';
+import { buildGroupCard, countTabs, filterReservas, groupReservations, isReservationNew, reservasOfTab, splitReservas, whatsappAlertsOf } from '@/lib/reservas-lista';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
 
-const ENVELOPES = Array.from({ length: 99 }, (_, i) => `S${String(i + 1).padStart(2, '0')}`);
 
 // El sobre (S01-S99) solo identifica dónde quedó el efectivo: va al principio de la descripción y el dinero suma a la cuenta
 function getFinanceAccountFields(accountId: string, envelope: string, baseDesc: string): { accountId: string | null, description: string } {
@@ -38,33 +55,6 @@ function getFinanceAccountFields(accountId: string, envelope: string, baseDesc: 
     accountId: accountId || null,
     description: envelope ? `${envelope} - ${baseDesc}` : baseDesc
   };
-}
-
-// Cuentas que pueden recibir efectivo (mismo criterio que Recepción)
-function cashAccounts(accounts: any[], guestName?: string | null): any[] {
-  const isUSD = String(guestName || '').toUpperCase().includes('(US DOLLARS)');
-  return accounts.filter(acc => {
-    const name = String(acc.name || '').trim().toUpperCase();
-    if (!isUSD) return name === 'EFECTIVO';
-    return acc.currency?.toUpperCase() === 'USD' && (name.includes('EFE') || name.includes('CASH') || name.includes('DLL'));
-  });
-}
-
-function EnvelopeSelect({ value, onChange }: { value: string; onChange: (envelope: string) => void }) {
-  return (
-    <div className="space-y-1.5 text-left">
-      <label className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest block pl-0.5">Número de sobre</label>
-      <select
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        required
-        className={`w-full border rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer ${value ? 'bg-white border-zinc-200' : 'bg-red-50 border-red-400'}`}
-      >
-        <option value="" disabled>Selecciona el número de sobre (S01 - S99)...</option>
-        {ENVELOPES.map(env => <option key={env} value={env}>{env}</option>)}
-      </select>
-    </div>
-  );
 }
 
 const TABS = ['Todas', 'Próximas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Completadas', 'Canceladas', 'Bloqueos'];
@@ -75,188 +65,6 @@ const COMPLETED_HISTORY_DAYS = 30;
 // Envíos de WhatsApp que se ven en el historial de una reserva antes de pulsar "Ver más"
 const WA_LOGS_COLLAPSED = 5;
 
-const PHYSICAL_ROOM_GROUPS = [
-  {
-    category: 'Apartamentos de 3 dormitorios (101-107)',
-    rooms: ['101', '102', '103', '104', '105', '106', '107']
-  },
-  {
-    category: 'Apartamentos de 2 dormitorios (201-206)',
-    rooms: ['201', '202', '203', '204', '205', '206']
-  },
-  {
-    category: 'Unidades Especiales (401-402)',
-    rooms: ['401', '402']
-  },
-  {
-    category: 'Habitaciones Dobles (301-306)',
-    rooms: ['301', '302', '303', '304', '305', '306']
-  },
-  {
-    category: 'Apartamentos Nuevos (500-507)',
-    rooms: ['500', '501', '502', '503', '504', '505', '506', '507']
-  },
-  {
-    category: 'Condominios 2 Dormitorios (601-607)',
-    rooms: ['601', '602', '603', '604', '605', '606', '607']
-  }
-];
-
-
-const isSameRoomCategory = (room1: string, room2: string) => {
-  const cleanRoom = (r: string) => {
-    const match = r.match(/\b(\d{3})\b/) || r.match(/(\d+)/);
-    return match ? match[1] : r.replace(/[^0-9]/g, '').trim();
-  };
-  const r1 = cleanRoom(room1);
-  const r2 = cleanRoom(room2);
-  
-  const cat1 = PHYSICAL_ROOM_GROUPS.find(group => group.rooms.includes(r1))?.category;
-  const cat2 = PHYSICAL_ROOM_GROUPS.find(group => group.rooms.includes(r2))?.category;
-  
-  return cat1 && cat2 && cat1 === cat2;
-};
-
-
-function StatusBadge({ status, isCheckedIn, isCheckedOut }: { status: string, isCheckedIn?: boolean, isCheckedOut?: boolean }) {
-  if (status === 'cancelled') return (
-    <span className="flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-100">
-      <XCircle size={10} /> Cancelada
-    </span>
-  );
-  if (isCheckedOut) return (
-    <span className="flex items-center gap-1 text-[11px] font-semibold text-zinc-700 bg-zinc-100 px-2 py-0.5 rounded-md border border-zinc-200">
-      <CheckCircle2 size={10} /> Check-out
-    </span>
-  );
-  if (isCheckedIn) return (
-    <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-      <LogIn size={10} /> En Casa
-    </span>
-  );
-  if (status === 'confirmed') return (
-    <span className="flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">
-      <CheckCircle2 size={10} /> Confirmada
-    </span>
-  );
-  return (
-    <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-100">
-      <Clock size={10} /> Pendiente
-    </span>
-  );
-}
-
-const normalizeText = (text: string) => 
-  (text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
-function fmtCurrency(amount: number, guestName?: string) {
-  const isUSD = guestName?.toUpperCase().includes('(US DOLLARS)');
-  const rounded = Math.round(amount || 0);
-  return (isUSD ? 'USD$' : 'MX$') + rounded.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-}
-
-function getNightsBetweenDates(checkIn: string, checkOut: string): number {
-  if (!checkIn || !checkOut) return 1;
-  const d1 = new Date(checkIn + 'T12:00:00');
-  const d2 = new Date(checkOut + 'T12:00:00');
-  const diffTime = d2.getTime() - d1.getTime();
-  const nights = Math.round(diffTime / (1000 * 60 * 60 * 24));
-  return nights > 0 ? nights : 1;
-}
-
-function getLocalDateStr(date: Date = new Date()): string {
-  try {
-    const formatter = new Intl.DateTimeFormat('fr-CA', {
-      timeZone: 'America/Mexico_City',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    });
-    return formatter.format(date);
-  } catch (e) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-}
-
-function extractRoomNumber(roomName: string | null | undefined): string | null {
-  if (!roomName) return null;
-  const str = String(roomName).trim();
-  
-  // 1. Look for number or identifier inside parentheses e.g. "Apartamento de 3 dormitorios (301)" -> "301"
-  const parenMatch = str.match(/\(([^)]+)\)/);
-  if (parenMatch && parenMatch[1].trim()) {
-    return parenMatch[1].trim();
-  }
-  
-  // 2. Look for room numbers (e.g. 101, 202, 301, 501, 401, 101-107, etc.)
-  const digitMatch = str.match(/\b([1-5]\d{2}[a-zA-Z]?|\d{3,4})\b/);
-  if (digitMatch) {
-    return digitMatch[1];
-  }
-
-  // 3. Fallback to generic room code pattern (e.g. "Hab 101", "PH-1", "A-102")
-  const genericMatch = str.match(/(?:hab(?:itación)?|depto|apto|condo|ph|unit|unidad)?\s*[-#]?\s*([a-zA-Z0-9_-]{2,8})/i);
-  if (genericMatch && genericMatch[1] && !['de', 'el', 'la', 'los', 'las', 'general', 'sin', 'del'].includes(genericMatch[1].toLowerCase())) {
-    return genericMatch[1];
-  }
-
-  return null;
-}
-
-function addDaysToDateStr(dateStr: string, days: number): string {
-  if (!dateStr) return '';
-  const d = new Date(dateStr + 'T12:00:00');
-  d.setDate(d.getDate() + days);
-  return getLocalDateStr(d);
-}
-
-async function compressImage(file: File): Promise<string> {
-  return new Promise(resolve => {
-    const reader = new FileReader();
-    reader.onload = e => {
-      const img = new Image();
-      img.onload = () => {
-        const MAX = 900;
-        let w = img.width, h = img.height;
-        if (w > MAX || h > MAX) {
-          if (w > h) {
-            h = (h * MAX) / w;
-            w = MAX;
-          } else {
-            w = (w * MAX) / h;
-            h = MAX;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        canvas.getContext('2d')!.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.75));
-      };
-      img.src = e.target!.result as string;
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-function isReservationNew(r: any): boolean {
-  if (r && r.is_new_override !== undefined) return r.is_new_override;
-  if (!r || r.is_acknowledged || r.status === 'cancelled') return false;
-  return true;
-}
-
-// El calendario recuerda su primer día visible en sessionStorage: se deja ahí la fecha de llegada y se abre el calendario
-const CALENDAR_START_KEY = 'jaroje_calendar_start_date';
-function calendarStartFor(checkIn: unknown): string | null {
-  if (!checkIn) return null;
-  const d = parseISO(String(checkIn));
-  if (isNaN(d.getTime())) return null;
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString();
-}
 
 export default function ReservasList() {
   return (
@@ -283,9 +91,7 @@ function ReservasListInner() {
     return searchParams.get('id');
   }, [searchParams]);
 
-  const searchId = searchParams.get('id');
   const [reservas, setReservas] = useState<any[]>([]);
-  const [billingRequests, setBillingRequests] = useState<any[]>([]);
   const [selectedRes, setSelectedRes] = useState<any | null>(null);
   const [separatedGroupIds, setSeparatedGroupIds] = useState<string[]>([]);
   const isOtaRes = useMemo(() => {
@@ -363,12 +169,8 @@ function ReservasListInner() {
   const [capacitySettings, setCapacitySettings] = useState<Record<string, { base: number; max: number }> | null>(null);
   const docInputCameraRef = useRef<HTMLInputElement>(null);
   const docInputGalleryRef = useRef<HTMLInputElement>(null);
-  const fileVoucherCameraRef = useRef<HTMLInputElement>(null);
-  const fileVoucherGalleryRef = useRef<HTMLInputElement>(null);
 
-  const handleVoucherUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleVoucherUpload = async (file: File) => {
     setVoucherUploadLoading(true);
     try {
       const b64 = await compressImage(file);
@@ -385,13 +187,7 @@ function ReservasListInner() {
   const [showReassignModal, setShowReassignModal] = useState(false);
   const [targetRoomName, setTargetRoomName] = useState('');
   const [reassignLoading, setReassignLoading] = useState(false);
-  const [availableRooms, setAvailableRooms] = useState<Record<string, boolean>>({});
-  const [loadingAvailability, setLoadingAvailability] = useState(false);
-  const [reassignedPrice, setReassignedPrice] = useState<string>('');
-  const [reassignedDailyRate, setReassignedDailyRate] = useState<string>('');
-  const [previewBreakdown, setPreviewBreakdown] = useState<any>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [isCategoryChanged, setIsCategoryChanged] = useState(false);
+  const reassign = useReassignPreview({ reserva: reassigningRes, active: showReassignModal, targetRoom: targetRoomName, currentRoom: reassigningRes?.room || '' });
   const [checkInSelectedIds, setCheckInSelectedIds] = useState<string[]>([]);
 
   const isReassigningOta = useMemo(() => {
@@ -535,15 +331,11 @@ function ReservasListInner() {
 
       // 2. Sincronizar vía API PUT /api/reservas para Beds24
       try {
-        await fetch('/api/reservas', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: primaryId,
-            phone: cleanPhone,
-            b24BookingId: selectedRes.b24_booking_id || selectedRes.booking_id
-          })
-        });
+        await sendJson('/api/reservas', {
+          id: primaryId,
+          phone: cleanPhone,
+          b24BookingId: selectedRes.b24_booking_id || selectedRes.booking_id
+        }, 'PUT');
       } catch (apiErr) {
         console.warn("Error sincronizando teléfono con Beds24:", apiErr);
       }
@@ -566,14 +358,10 @@ function ReservasListInner() {
     if (!selectedRes) return;
     setSavingNotesOnly(true);
     try {
-      const res = await fetch('/api/reservas', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: selectedRes.id,
-          notes: editNotes
-        })
-      });
+      const res = await sendJson('/api/reservas', {
+        id: selectedRes.id,
+        notes: editNotes
+      }, 'PUT');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al guardar la observación');
       setSelectedRes((prev: any) => prev ? { ...prev, notes: editNotes, comments: editNotes } : null);
@@ -599,7 +387,6 @@ function ReservasListInner() {
   const [abonoAccountId, setAbonoAccountId] = useState('');
   const [abonoEnvelope, setAbonoEnvelope] = useState('');
   const [abonoLoading, setAbonoLoading] = useState(false);
-  const [abonoGrupalMode, setAbonoGrupalMode] = useState(false);
   const [abonoTargetBookingId, setAbonoTargetBookingId] = useState('group');
   const [rebalancingGroup, setRebalancingGroup] = useState(false);
 
@@ -614,18 +401,12 @@ function ReservasListInner() {
   const [extensionVoucher, setExtensionVoucher] = useState<File | null>(null);
   const [extensionLoading, setExtensionLoading] = useState(false);
 
-  // Estados para abonar/editar anticipo rápido en detalles
-  const [isEditingDepositInline, setIsEditingDepositInline] = useState(false);
-  const [inlineDepositValue, setInlineDepositValue] = useState('');
-  const [inlineDepositLoading, setInlineDepositLoading] = useState(false);
 
   useEffect(() => {
     if (selectedRes) {
       setShowPaymentFlow(false);
       setIsCheckedIn(selectedRes.is_checked_in || false);
       setIsEditingRes(false);
-      setIsEditingDepositInline(false);
-      setInlineDepositValue('');
       setEditGuestName(selectedRes.guest_name || '');
       const rawResPhone = selectedRes.guest_phone || selectedRes.phone || selectedRes.mobile || '';
       setEditPhone(isDummyOrInvalidPhone(rawResPhone, selectedRes.notes, selectedRes.channel) ? '' : rawResPhone);
@@ -695,10 +476,7 @@ function ReservasListInner() {
       setReassigningRes(null);
       setShowReassignModal(false);
       setTargetRoomName('');
-      setAvailableRooms({});
       setIsEditingRes(false);
-      setIsEditingDepositInline(false);
-      setInlineDepositValue('');
       setEditDailyRate('');
       setEditDeposit('');
       setEditNotes('');
@@ -753,17 +531,13 @@ function ReservasListInner() {
   const handleUpdatePortalSettings = async (showCard: boolean, account: string, languageCode: string, mute: boolean) => {
     if (!selectedRes) return;
     try {
-      const res = await fetch('/api/reservas/portal-settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bookingId: String(selectedRes.id),
-          showCardPayment: showCard,
-          transferAccount: account,
-          language: languageCode,
-          muteNotifications: mute
-        })
-      });
+      const res = await sendJson('/api/reservas/portal-settings', {
+        bookingId: String(selectedRes.id),
+        showCardPayment: showCard,
+        transferAccount: account,
+        language: languageCode,
+        muteNotifications: mute
+      }, 'PATCH');
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Error al guardar');
       setPortalShowCardPayment(showCard);
@@ -783,12 +557,12 @@ function ReservasListInner() {
 
   useEffect(() => {
     setPaymentEnvelope('');
-    if (paymentMethod === 'efectivo') setPaymentReference(cashAccounts(accounts, selectedRes?.guest_name)[0]?.id || '');
+    if (paymentMethod === 'efectivo') setPaymentReference(accountsForMethod(accounts, 'efectivo', isUsdGuest(selectedRes?.guest_name))[0]?.id || '');
   }, [paymentMethod, accounts, selectedRes?.id]);
 
   useEffect(() => {
     setExtensionEnvelope('');
-    setExtensionAccountId(extensionPaymentMethod === 'efectivo' ? cashAccounts(accounts, selectedRes?.guest_name)[0]?.id || '' : '');
+    setExtensionAccountId(extensionPaymentMethod === 'efectivo' ? accountsForMethod(accounts, 'efectivo', isUsdGuest(selectedRes?.guest_name))[0]?.id || '' : '');
   }, [extensionPaymentMethod, selectedRes?.id]);
 
   // Auto-seleccionar primera cuenta compatible para abono de anticipo
@@ -797,37 +571,7 @@ function ReservasListInner() {
       setAbonoAccountId('');
       return;
     }
-    const compatible = accounts.filter(acc => {
-      const isUSD = selectedRes?.guest_name?.toUpperCase().includes('(US DOLLARS)');
-      if (isUSD) {
-        const isUSDAcc = acc.currency?.toUpperCase() === 'USD';
-        if (!isUSDAcc) return false;
-        
-        const name = acc.name.trim().toUpperCase();
-        if (abonoPaymentMethod === 'efectivo') {
-          return name.includes('EFE') || name.includes('CASH') || name.includes('DLL');
-        }
-        return !name.includes('EFE') && !name.includes('CASH');
-      } else {
-        const name = acc.name.trim().toUpperCase();
-        if (abonoPaymentMethod === 'efectivo') {
-          return name === 'EFECTIVO';
-        }
-        if (abonoPaymentMethod === 'tarjeta') {
-          return name === 'HSBC FISCAL' || name === 'MERCADO PAGO';
-        }
-        if (abonoPaymentMethod === 'transferencia') {
-          return acc.group_type === 'BANCOS' || acc.group_type === 'EXTRANJERO';
-        }
-        return false;
-      }
-    });
-
-    if (compatible.length > 0) {
-      setAbonoAccountId(compatible[0].id);
-    } else {
-      setAbonoAccountId('');
-    }
+    setAbonoAccountId(accountsForMethod(accounts, abonoPaymentMethod, isUsdGuest(selectedRes?.guest_name))[0]?.id || '');
   }, [abonoPaymentMethod, accounts, selectedRes]);
 
   useEffect(() => {
@@ -861,89 +605,6 @@ function ReservasListInner() {
     };
   }, [selectedRes]);
 
-  // Consultar disponibilidad real de habitaciones en las fechas de la reserva
-  useEffect(() => {
-    if (showReassignModal && reassigningRes && reassigningRes.check_in && reassigningRes.check_out) {
-      const fetchAvailability = async () => {
-        setLoadingAvailability(true);
-        try {
-          const res = await fetch(`/api/availability?checkIn=${reassigningRes.check_in}&checkOut=${reassigningRes.check_out}&t=${Date.now()}`);
-          const json = await res.json();
-          if (json.success && json.inventory) {
-            const availMap: Record<string, boolean> = {};
-            json.inventory.forEach((cat: any) => {
-               cat.units.forEach((u: any) => {
-                availMap[String(u.name)] = u.isAvailable;
-              });
-            });
-            setAvailableRooms(availMap);
-          }
-        } catch (err) {
-          console.error("Error al obtener disponibilidad para reasignar:", err);
-        } finally {
-          setLoadingAvailability(false);
-        }
-      };
-      fetchAvailability();
-    }
-  }, [showReassignModal, reassigningRes]);
-
-  // Efecto para recargar tarifas y detectar cambio de categoría en reasignación
-  useEffect(() => {
-    if (showReassignModal && reassigningRes && targetRoomName) {
-      const changed = !isReassigningOta && !isSameRoomCategory(reassigningRes.room || '', targetRoomName);
-      setIsCategoryChanged(changed);
-      const resNights = Math.max(1, reassigningRes.nights || (reassigningRes.check_in && reassigningRes.check_out ? Math.round((new Date(reassigningRes.check_out + 'T12:00:00').getTime() - new Date(reassigningRes.check_in + 'T12:00:00').getTime()) / (1000 * 60 * 60 * 24)) : 1));
-
-      if (changed) {
-        const fetchPreview = async () => {
-          setPreviewLoading(true);
-          try {
-            const res = await fetch('/api/reservas', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                id: reassigningRes.id,
-                roomName: targetRoomName,
-                preview: true
-              })
-            });
-            const data = await res.json();
-            if (data.success && data.recalculated_price !== undefined) {
-              const daily = data.breakdown?.totalPerNight || Math.round(data.recalculated_price / resNights);
-              setReassignedDailyRate(String(daily));
-              setReassignedPrice(String(data.recalculated_price));
-              setPreviewBreakdown(data.breakdown || null);
-            } else {
-              const currentTotal = Number(reassigningRes.price_estimate || reassigningRes.price || 0);
-              setReassignedDailyRate(String(Math.round(currentTotal / resNights)));
-              setReassignedPrice(String(currentTotal));
-              setPreviewBreakdown(null);
-            }
-          } catch (err) {
-            console.error("Error al obtener preview de precio:", err);
-            const currentTotal = Number(reassigningRes.price_estimate || reassigningRes.price || 0);
-            setReassignedDailyRate(String(Math.round(currentTotal / resNights)));
-            setReassignedPrice(String(currentTotal));
-            setPreviewBreakdown(null);
-          } finally {
-            setPreviewLoading(false);
-          }
-        };
-        fetchPreview();
-      } else {
-        setReassignedDailyRate('');
-        setReassignedPrice('');
-        setPreviewBreakdown(null);
-      }
-    } else {
-      setIsCategoryChanged(false);
-      setReassignedDailyRate('');
-      setReassignedPrice('');
-      setPreviewBreakdown(null);
-    }
-  }, [targetRoomName, reassigningRes, showReassignModal]);
-
   const handleReassignRoom = async () => {
     if (getRole() !== 'admin') {
       alert('⚠️ Sólo los administradores pueden reasignar habitaciones.');
@@ -951,13 +612,9 @@ function ReservasListInner() {
     }
     if (!reassigningRes || !targetRoomName) return;
 
-    const resNights = Math.max(1, reassigningRes.nights || (reassigningRes.check_in && reassigningRes.check_out ? Math.round((new Date(reassigningRes.check_out + 'T12:00:00').getTime() - new Date(reassigningRes.check_in + 'T12:00:00').getTime()) / (1000 * 60 * 60 * 24)) : 1));
     const oldPVal = Number(reassigningRes.price_estimate || reassigningRes.price || 0);
     const oldP = oldPVal.toLocaleString('es-MX');
-
-    const finalPrice = isCategoryChanged && reassignedPrice !== '' 
-      ? Number(reassignedPrice) 
-      : (isCategoryChanged && reassignedDailyRate !== '' ? Math.round(Number(reassignedDailyRate) * resNights) : oldPVal);
+    const finalPrice = reassign.finalPrice();
 
     if (!confirm(`¿Confirmas reasignar la reserva de ${reassigningRes.guest_name || ''} a la Habitación ${targetRoomName}?`)) {
       return;
@@ -965,19 +622,15 @@ function ReservasListInner() {
 
     setReassignLoading(true);
     try {
-      const res = await fetch('/api/reservas', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: reassigningRes.id,
-          roomName: targetRoomName,
-          ...(isReassigningOta ? {} : { price: finalPrice })
-        })
-      });
+      const res = await sendJson('/api/reservas', {
+        id: reassigningRes.id,
+        roomName: targetRoomName,
+        ...(isReassigningOta ? {} : { price: finalPrice })
+      }, 'PUT');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al reasignar la habitación');
 
-      if (isCategoryChanged) {
+      if (reassign.isCategoryChanged) {
         const finalPriceFmt = finalPrice.toLocaleString('es-MX');
         alert(`✅ Habitación reasignada exitosamente a la ${targetRoomName}.\nLa tarifa se actualizó a MX$${finalPriceFmt} debido al cambio de categoría.`);
       } else {
@@ -991,27 +644,23 @@ function ReservasListInner() {
         const employeeName = emp.full_name;
         const employeeDept = emp.department;
         
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: employeeNum,
-            employee_name: employeeName,
-            department: employeeDept,
-            module: 'recepcion',
-            action: 'reasignacion_habitacion',
-            room: targetRoomName,
-            details: JSON.stringify({
-              text: `${reassigningRes.guest_name} ${reassigningRes.num_adult || 1}/${reassigningRes.num_child || 0} (ID: ${reassigningRes.id}) de la Habitación ${reassigningRes.room || reassigningRes.room_name || 'Sin asignar'} - Reasignó la habitación a ${targetRoomName}.${data.recalculated_price ? ` Precio actualizado: $${data.old_price} → $${data.recalculated_price}` : ''}`,
-              reasignacion: {
-                bookingId: reassigningRes.id,
-                guestName: reassigningRes.guest_name,
-                fromRoom: reassigningRes.room || reassigningRes.room_name || 'Sin asignar',
-                toRoom: targetRoomName,
-                oldPrice: data.old_price || undefined,
-                newPrice: data.recalculated_price || undefined
-              }
-            })
+        await sendJson('/api/employee-logs', {
+          employee_num: employeeNum,
+          employee_name: employeeName,
+          department: employeeDept,
+          module: 'recepcion',
+          action: 'reasignacion_habitacion',
+          room: targetRoomName,
+          details: JSON.stringify({
+            text: `${reassigningRes.guest_name} ${reassigningRes.num_adult || 1}/${reassigningRes.num_child || 0} (ID: ${reassigningRes.id}) de la Habitación ${reassigningRes.room || reassigningRes.room_name || 'Sin asignar'} - Reasignó la habitación a ${targetRoomName}.${data.recalculated_price ? ` Precio actualizado: $${data.old_price} → $${data.recalculated_price}` : ''}`,
+            reasignacion: {
+              bookingId: reassigningRes.id,
+              guestName: reassigningRes.guest_name,
+              fromRoom: reassigningRes.room || reassigningRes.room_name || 'Sin asignar',
+              toRoom: targetRoomName,
+              oldPrice: data.old_price || undefined,
+              newPrice: data.recalculated_price || undefined
+            }
           })
         });
       } catch (logErr) {
@@ -1075,98 +724,10 @@ function ReservasListInner() {
     }
   };
 
-  const buildGroupCard = useCallback((allMembers: any[]) => {
-    if (!allMembers || allMembers.length === 0) return null;
-    if (allMembers.length === 1) return allMembers[0];
-
-    const r = allMembers[0];
-    const consolidatedId = r.id;
-    const consolidatedGuestName = r.guest_name;
-    
-    const consolidatedRoomNames = allMembers
-      .map(m => m.room_name || m.room)
-      .filter(Boolean)
-      .join(', ');
-
-    const consolidatedPrice = allMembers.reduce((sum, m) => sum + Number(m.price_estimate || m.price || 0), 0);
-    const rawConsolidatedDeposit = allMembers.reduce((sum, m) => sum + Number(m.deposit || 0), 0);
-    const consolidatedDeposit = Math.min(consolidatedPrice, rawConsolidatedDeposit);
-    const isAllOta = allMembers.every(m => m.channel && ['airbnb', 'booking', 'expedia'].some((c: string) => m.channel.toLowerCase().includes(c)));
-    const isAllSettled = allMembers.every(m => m.is_checked_in || m.checked_in === true || m.is_checked_out || m.checked_out === true);
-    const consolidatedBalance = (isAllOta || isAllSettled) ? 0 : Math.max(0, consolidatedPrice - consolidatedDeposit);
-
-    const adjResult = detectAndAdjustGroupGuests(allMembers, capacitySettings || undefined);
-    const consolidatedAdults = adjResult.groupTotalAdults;
-    const consolidatedChildren = adjResult.groupTotalChildren;
-    const isAnyNew = allMembers.some(m => isReservationNew(m));
-
-    const consolidatedReceipts = allMembers.reduce((arr, m) => {
-      if (Array.isArray(m.transfer_receipts)) {
-        return [...arr, ...m.transfer_receipts];
-      }
-      return arr;
-    }, [] as any[]);
-
-    return {
-      ...r,
-      id: consolidatedId,
-      guest_name: consolidatedGuestName,
-      room_name: consolidatedRoomNames,
-      price_estimate: consolidatedPrice,
-      price: consolidatedPrice,
-      price_per_night: undefined,
-      deposit: consolidatedDeposit,
-      balance: consolidatedBalance,
-      num_adult: consolidatedAdults,
-      num_child: consolidatedChildren,
-      is_group_card: true,
-      group_members: adjResult.members,
-      is_new_override: isAnyNew,
-      transfer_receipts: consolidatedReceipts
-    };
-  }, [capacitySettings]);
-
-  const groupReservations = useCallback((reservationsList: any[]) => {
-    const grouped: any[] = [];
-    const processedIds = new Set<string>();
-
-    reservationsList.forEach(r => {
-      if (processedIds.has(String(r.id))) return;
-
-      const siblings = reservationsList.filter(o => areBookingsInSameGroup(r, o));
-
-      if (siblings.length > 0) {
-        const allMembers = [r, ...siblings];
-        allMembers.forEach(m => processedIds.add(String(m.id)));
-
-        const isGroupSeparated = allMembers.some(m => separatedGroupIds.includes(String(m.id)));
-        if (isGroupSeparated) {
-          allMembers.forEach((m, idx) => {
-            grouped.push({
-              ...m,
-              is_separated_group_member: true,
-              group_sibling_ids: allMembers.map(x => String(x.id)),
-              group_total_rooms: allMembers.length,
-              group_room_index: idx + 1,
-              display_num_adult: Number(m.num_adult || 1),
-              display_num_child: Number(m.num_child || 0)
-            });
-          });
-        } else {
-          grouped.push(buildGroupCard(allMembers));
-        }
-      } else {
-        processedIds.add(String(r.id));
-        grouped.push({
-          ...r,
-          display_num_adult: Number(r.num_adult || 1),
-          display_num_child: Number(r.num_child || 0)
-        });
-      }
-    });
-
-    return grouped;
-  }, [buildGroupCard, separatedGroupIds]);
+  const groupList = useCallback(
+    (list: any[]) => groupReservations(list, separatedGroupIds, capacitySettings),
+    [separatedGroupIds, capacitySettings],
+  );
 
   // 1. Sincronizar ID de la URL -> Estado local (La URL manda siempre, grupos consolidados por defecto)
   useEffect(() => {
@@ -1174,7 +735,7 @@ function ReservasListInner() {
     if (activeId) {
       if (reservas.length > 0) {
         // Buscar en la lista agrupada para abrir la tarjeta consolidada por defecto
-        const grouped = groupReservations(reservas);
+        const grouped = groupList(reservas);
         const found = grouped.find((r: any) => 
           String(r.id) === activeId || 
           (r.is_group_card && Array.isArray(r.group_members) && r.group_members.some((m: any) => String(m.id) === activeId)) ||
@@ -1198,7 +759,7 @@ function ReservasListInner() {
     } else {
       setSelectedRes(null);
     }
-  }, [reservas, searchParams, groupReservations, getActiveUrlId]);
+  }, [reservas, searchParams, groupList, getActiveUrlId]);
 
   // 2. Limpieza preventiva al desmontar el componente (al volver a Calendario u otra vista)
   useEffect(() => {
@@ -1270,15 +831,11 @@ function ReservasListInner() {
                 .eq('id', Number(mId));
             } catch (_) {}
           }));
-          fetch('/api/reservas', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              id: pId,
-              phone: trimmedPhone,
-              b24BookingId: selectedRes.b24_booking_id || selectedRes.booking_id
-            })
-          }).catch(e => console.warn("Error sync phone Beds24:", e));
+          sendJson('/api/reservas', {
+            id: pId,
+            phone: trimmedPhone,
+            b24BookingId: selectedRes.b24_booking_id || selectedRes.booking_id
+          }, 'PUT').catch(e => console.warn("Error sync phone Beds24:", e));
 
           setSelectedRes((prev: any) => prev ? { ...prev, guest_phone: trimmedPhone, phone: trimmedPhone, mobile: trimmedPhone } : null);
           setReservas((prev: any[]) => prev.map((r: any) => (r.id === pId || mIds.includes(r.id)) ? { ...r, guest_phone: trimmedPhone, phone: trimmedPhone, mobile: trimmedPhone } : r));
@@ -1426,17 +983,13 @@ function ReservasListInner() {
           const totalAmount = netRevenue + commission + taxesRetained;
           const isChannelCollect = channel === 'Airbnb' || (channel === 'Booking.com' && (room.deposit || 0) > 0);
           const currentDep = room.deposit || 0;
-          fetch('/api/reservas/payment', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              bookId: room.id,
-              amount: isChannelCollect ? commission : totalAmount,
-              paymentMethod: 'transferencia',
-              employeeNum: '999',
-              description: `Cobro Check-in Automático ${channel}`,
-              currentDeposit: currentDep
-            })
+          sendJson('/api/reservas/payment', {
+            bookId: room.id,
+            amount: isChannelCollect ? commission : totalAmount,
+            paymentMethod: 'transferencia',
+            employeeNum: '999',
+            description: `Cobro Check-in Automático ${channel}`,
+            currentDeposit: currentDep
           }).then(async (b24PayRes) => {
             const payData = await b24PayRes.json();
             if (b24PayRes.ok && payData.success && netRecordId) {
@@ -1557,24 +1110,16 @@ function ReservasListInner() {
 
             // Sincronizar pago en Beds24
             const newDeposit = (room.deposit || 0) + roomPaymentAmount;
-            fetch('/api/reservas', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ id: room.id, deposit: newDeposit })
-            }).then(async (b24Res) => {
+            sendJson('/api/reservas', { id: room.id, deposit: newDeposit }, 'PUT').then(async (b24Res) => {
               if (b24Res.ok) {
                 try {
-                  const b24PayRes = await fetch('/api/reservas/payment', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      bookId: room.id,
-                      amount: roomPaymentAmount,
-                      paymentMethod: paymentMethod,
-                      employeeNum: employeeNum,
-                      description: paymentDescription ? `${paymentDescription} - Pago directo en Check-in` : 'Pago directo en Check-in',
-                      currentDeposit: room.deposit || 0
-                    })
+                  const b24PayRes = await sendJson('/api/reservas/payment', {
+                    bookId: room.id,
+                    amount: roomPaymentAmount,
+                    paymentMethod: paymentMethod,
+                    employeeNum: employeeNum,
+                    description: paymentDescription ? `${paymentDescription} - Pago directo en Check-in` : 'Pago directo en Check-in',
+                    currentDeposit: room.deposit || 0
                   });
                   const payData = await b24PayRes.json();
                   // Beds24 ya lo tiene: se quita la etiqueta de pendiente. Solo si el movimiento sigue igual (no pisar una conciliación)
@@ -1604,46 +1149,38 @@ function ReservasListInner() {
         const cleanPhoneKey = rawPhone.replace(/\D/g, '') || String(room.id || selectedRes?.id || '');
         if (cleanPhoneKey && !sentWelcomePhones.has(cleanPhoneKey)) {
           sentWelcomePhones.add(cleanPhoneKey);
-          fetch('/api/whatsapp/send-template', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              template: 'bienvenida_checkin',
-              booking: {
-                ...room,
-                id: room.id || selectedRes?.id,
-                guest_name: room.guest_name || selectedRes?.guest_name || 'Huésped',
-                phone: rawPhone,
-                is_checked_in: true,
-                group_members: selectedCheckInBookings.map((m: any) => ({ id: m.id || selectedRes?.id })).filter((m: any) => m.id)
-              }
-            })
+          sendJson('/api/whatsapp/send-template', {
+            template: 'bienvenida_checkin',
+            booking: {
+              ...room,
+              id: room.id || selectedRes?.id,
+              guest_name: room.guest_name || selectedRes?.guest_name || 'Huésped',
+              phone: rawPhone,
+              is_checked_in: true,
+              group_members: selectedCheckInBookings.map((m: any) => ({ id: m.id || selectedRes?.id })).filter((m: any) => m.id)
+            }
           }).catch(err => console.error("Error al enviar WhatsApp bienvenida_checkin:", err));
         }
 
         // Registrar log de Check-In
         try {
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: employeeNum,
-              employee_name: employeeName,
-              department: emp?.department || 'recepcion',
-              module: 'recepcion',
-              action: 'check_in_completado',
-              room: room.room_name || room.room || 'General',
-              details: JSON.stringify({
-                text: `${room.guest_name} ${room.num_adult || 1}/${room.num_child || 0} (ID: ${room.id}) de la Habitación ${room.room_name || room.room || 'General'} - Realizó Check-in exitoso con DNI adjunto y pago.`,
-                checkin: {
-                  bookingId: room.id,
-                  guestName: room.guest_name,
-                  room: room.room_name || room.room || 'General',
-                  paymentAmount: paymentAmountNum,
-                  paymentMethod: paymentMethod,
-                  paymentReference: paymentMethod === 'efectivo' ? paymentEnvelope : paymentReference
-                }
-              })
+          await sendJson('/api/employee-logs', {
+            employee_num: employeeNum,
+            employee_name: employeeName,
+            department: emp?.department || 'recepcion',
+            module: 'recepcion',
+            action: 'check_in_completado',
+            room: room.room_name || room.room || 'General',
+            details: JSON.stringify({
+              text: `${room.guest_name} ${room.num_adult || 1}/${room.num_child || 0} (ID: ${room.id}) de la Habitación ${room.room_name || room.room || 'General'} - Realizó Check-in exitoso con DNI adjunto y pago.`,
+              checkin: {
+                bookingId: room.id,
+                guestName: room.guest_name,
+                room: room.room_name || room.room || 'General',
+                paymentAmount: paymentAmountNum,
+                paymentMethod: paymentMethod,
+                paymentReference: paymentMethod === 'efectivo' ? paymentEnvelope : paymentReference
+              }
             })
           });
         } catch (logErr) {
@@ -1719,7 +1256,6 @@ function ReservasListInner() {
 
       // Construir resumen de check-in y enviar a grupo de WhatsApp
       try {
-        const isGroup = selectedCheckInBookings.length > 1;
         const summaryRooms = selectedCheckInBookings.map((b: any) => b.room_name || b.room || 'General').join(', ');
         const summaryAdults = selectedCheckInBookings.reduce((sum: number, b: any) => sum + Number(b.num_adult || 1), 0);
         const summaryChildren = selectedCheckInBookings.reduce((sum: number, b: any) => sum + Number(b.num_child || 0), 0);
@@ -1796,18 +1332,14 @@ function ReservasListInner() {
       const operatorName = localStorage.getItem('jaroje_operator_name') || 'Admin';
       const employeeNum = localStorage.getItem('jaroje_employee_num') || '0';
 
-      await fetch('/api/employee-logs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          employee_num: employeeNum,
-          employee_name: operatorName,
-          department: 'Administración',
-          module: 'reservas',
-          action: 'revert_checkin',
-          room: selectedRes.room_name || selectedRes.room || 'Sin Asignar',
-          details: `Admin revirtió el Check-In de la reserva ID ${selectedRes.id} de ${selectedRes.guest_name}.`
-        })
+      await sendJson('/api/employee-logs', {
+        employee_num: employeeNum,
+        employee_name: operatorName,
+        department: 'Administración',
+        module: 'reservas',
+        action: 'revert_checkin',
+        room: selectedRes.room_name || selectedRes.room || 'Sin Asignar',
+        details: `Admin revirtió el Check-In de la reserva ID ${selectedRes.id} de ${selectedRes.guest_name}.`
       });
 
       alert('✅ El check-in ha sido revertido exitosamente. La reserva ahora está Pendiente de Check-In.');
@@ -1841,14 +1373,10 @@ function ReservasListInner() {
     setCheckInLoading(true);
     try {
       // 1. Modificar la fecha de check-out a hoy en Beds24 y Supabase
-      const res = await fetch('/api/reservas', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: selectedRes.id,
-          checkOut: todayStrLocal
-        })
-      });
+      const res = await sendJson('/api/reservas', {
+        id: selectedRes.id,
+        checkOut: todayStrLocal
+      }, 'PUT');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al actualizar la fecha de salida en el servidor');
 
@@ -1879,47 +1407,35 @@ function ReservasListInner() {
       }
 
       if (roomNumber) {
-        await fetch('/api/room-status', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            room_number: roomNumber,
-            status: 'sucio_checkout',
-            updated_by: operatorDisplay,
-            checkout_reservation_id: String(selectedRes.id),
-            guest_name: selectedRes.guest_name,
-          }),
+        await sendJson('/api/room-status', {
+          room_number: roomNumber,
+          status: 'sucio_checkout',
+          updated_by: operatorDisplay,
+          checkout_reservation_id: String(selectedRes.id),
+          guest_name: selectedRes.guest_name,
         });
       }
 
       // 4. Crear tarea de limpieza automática
-      await fetch('/api/tasks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'limpieza',
-          room: selectedRes.room_name || selectedRes.room || 'General',
-          description: `Check-out completado. Habitación ${selectedRes.room_name || selectedRes.room} lista para limpieza.`,
-          reported_by: operatorDisplay,
-          direction: 'staff_to_staff',
-          status: 'pendiente'
-        }),
+      await sendJson('/api/tasks', {
+        type: 'limpieza',
+        room: selectedRes.room_name || selectedRes.room || 'General',
+        description: `Check-out completado. Habitación ${selectedRes.room_name || selectedRes.room} lista para limpieza.`,
+        reported_by: operatorDisplay,
+        direction: 'staff_to_staff',
+        status: 'pendiente'
       });
 
       // 5. Registrar log de empleado
-      await fetch('/api/employee-logs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          employee_num: employeeNum,
-          employee_name: operatorName,
-          department: 'Administración',
-          module: 'reservas',
-          action: 'check_out_forzado',
-          room: selectedRes.room_name || selectedRes.room || 'General',
-          details: JSON.stringify({
-            text: `ADMIN: Salida Forzada Anticipada de ${selectedRes.guest_name} (ID: ${selectedRes.id}) en la Habitación ${selectedRes.room_name || 'General'}. Check-Out modificado a hoy (${todayStrLocal}).`
-          })
+      await sendJson('/api/employee-logs', {
+        employee_num: employeeNum,
+        employee_name: operatorName,
+        department: 'Administración',
+        module: 'reservas',
+        action: 'check_out_forzado',
+        room: selectedRes.room_name || selectedRes.room || 'General',
+        details: JSON.stringify({
+          text: `ADMIN: Salida Forzada Anticipada de ${selectedRes.guest_name} (ID: ${selectedRes.id}) en la Habitación ${selectedRes.room_name || 'General'}. Check-Out modificado a hoy (${todayStrLocal}).`
         })
       });
 
@@ -1995,8 +1511,7 @@ function ReservasListInner() {
 
     if (action === 'approve') {
       // Buscar recibo para identificar cuenta y notas
-      const targetReceipt = (selectedRes?.transfer_receipts || []).find((r: any) => String(r.id) === String(receiptId)) ||
-                            (billingRequests || []).find((r: any) => String(r.id) === String(receiptId));
+      const targetReceipt = (selectedRes?.transfer_receipts || []).find((r: any) => String(r.id) === String(receiptId));
       const receiptNotes = String(targetReceipt?.notes || '').toUpperCase();
 
       const isMercadoPago = receiptNotes.includes('MERCADO PAGO') || receiptNotes.includes('TARJETA') || receiptNotes.includes('MERPAGO');
@@ -2065,16 +1580,12 @@ function ReservasListInner() {
     setApprovingReceiptId(receiptId);
     try {
       const notes = rejectionNotes[receiptId] || '';
-      const res = await fetch('/api/payments/transfer-approve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          receiptId,
-          bookingId,
-          amount,
-          action: 'reject',
-          notes
-        })
+      const res = await sendJson('/api/payments/transfer-approve', {
+        receiptId,
+        bookingId,
+        amount,
+        action: 'reject',
+        notes
       });
 
       const json = await res.json();
@@ -2114,17 +1625,13 @@ function ReservasListInner() {
     setApprovingReceiptId(receiptId);
     try {
       const notes = rejectionNotes[receiptId] || '';
-      const res = await fetch('/api/payments/transfer-approve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          receiptId,
-          bookingId,
-          amount: parsedAmount,
-          action: 'approve',
-          notes,
-          accountId
-        })
+      const res = await sendJson('/api/payments/transfer-approve', {
+        receiptId,
+        bookingId,
+        amount: parsedAmount,
+        action: 'approve',
+        notes,
+        accountId
       });
 
       const json = await res.json();
@@ -2195,17 +1702,15 @@ function ReservasListInner() {
         })
         .catch(() => {});
 
-      const [res, chk, acc, capRes, trData, billRes] = await Promise.all([
+      const [res, chk, acc, capRes, trData] = await Promise.all([
         fetch(`/api/reservas?bypassCache=${bypassCache ? 'true' : 'false'}${completedHistoryRef.current ? `&completedDays=${COMPLETED_HISTORY_DAYS}` : ''}&t=` + Date.now()),
         supabase.from('checkins').select('*'),
         supabase.from('accounts').select('*').order('sort_index', { ascending: true }).order('name', { ascending: true }),
         supabase.from('settings').select('value').eq('key', 'capacity_settings').maybeSingle(),
-        fetchTransferReceipts(),
-        supabase.from('billing_requests').select('*').order('created_at', { ascending: false })
+        fetchTransferReceipts()
       ]);
       const json = await res.json();
       if (request !== reservasRequest.current) return;
-      if (billRes.data) setBillingRequests(billRes.data);
       
       let checkinMap: Record<string, any> = {};
       if (acc.data) setAccounts(acc.data);
@@ -2276,7 +1781,7 @@ function ReservasListInner() {
         // Si hay una reserva en la URL, sincronizar o actualizar sus datos
         const currentUrlId = getActiveUrlId();
         if (currentUrlId) {
-          const grouped = groupReservations(sorted);
+          const grouped = groupList(sorted);
           const found = grouped.find((r: any) => 
             String(r.id) === currentUrlId || 
             (r.is_group_card && Array.isArray(r.group_members) && r.group_members.some((m: any) => String(m.id) === currentUrlId)) ||
@@ -2289,7 +1794,7 @@ function ReservasListInner() {
         } else if (selectedRes) {
           // Si el usuario tenía una reserva abierta en pantalla sin ID en URL, actualizar sus datos
           const currentOpenId = String(selectedRes.id);
-          const grouped = groupReservations(sorted);
+          const grouped = groupList(sorted);
           const found = grouped.find((r: any) => 
             String(r.id) === currentOpenId || 
             (r.is_group_card && Array.isArray(r.group_members) && r.group_members.some((m: any) => String(m.id) === currentOpenId)) ||
@@ -2423,11 +1928,7 @@ function ReservasListInner() {
         payload.newPayment = paymentFor(selectedRes.id);
       }
 
-      const res = await fetch('/api/reservas', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+      const res = await sendJson('/api/reservas', payload, 'PUT');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al guardar los cambios');
 
@@ -2465,31 +1966,27 @@ function ReservasListInner() {
           ? `Grupo consolidado ${editGuestName} (ID: ${selectedRes.id}) - Modificó la reserva grupal con ${editGroupMembers.length} condominios: ${editGroupMembers.map(m => `${m.room_name} ($${m.price}, Dep: $${m.deposit})`).join(', ')}.`
           : `${selectedRes.guest_name} ${selectedRes.num_adult || 1}/${selectedRes.num_child || 0} (ID: ${selectedRes.id}) de la Habitación ${selectedRes.room_name || 'General'} - Modificó la reserva (Nombre: ${editGuestName}, Tel: ${editPhone}, Pax: ${editAdults}A/${editChildren}N, Total: MX$${editPrice}, Anticipo: MX$${editDeposit}).`;
 
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: employeeNum,
-            employee_name: employeeName,
-            department: employeeDept,
-            module: 'recepcion',
-            action: 'reserva_modificada_admin',
-            room: selectedRes.room_name || 'General',
-            details: JSON.stringify({
-              text: detailsText,
-              modificacion: {
-                bookingId: selectedRes.id,
-                guestName: editGuestName,
-                phone: editPhone,
-                numAdult: editAdults,
-                numChild: editChildren,
-                price: Number(editPrice),
-                deposit: Number(editDeposit),
-                notes: editNotes,
-                groupBookings: payload.groupBookings,
-                voucherUrl
-              }
-            })
+        await sendJson('/api/employee-logs', {
+          employee_num: employeeNum,
+          employee_name: employeeName,
+          department: employeeDept,
+          module: 'recepcion',
+          action: 'reserva_modificada_admin',
+          room: selectedRes.room_name || 'General',
+          details: JSON.stringify({
+            text: detailsText,
+            modificacion: {
+              bookingId: selectedRes.id,
+              guestName: editGuestName,
+              phone: editPhone,
+              numAdult: editAdults,
+              numChild: editChildren,
+              price: Number(editPrice),
+              deposit: Number(editDeposit),
+              notes: editNotes,
+              groupBookings: payload.groupBookings,
+              voucherUrl
+            }
           })
         });
       } catch (logErr) {
@@ -2721,16 +2218,12 @@ function ReservasListInner() {
       const newDeposit = oldDeposit + amountNum;
 
       // 1. Modificar depósito en Beds24 llamando a la API PUT /api/reservas
-      const res = await fetch('/api/reservas', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: targetBooking.id,
-          deposit: newDeposit,
-          newPayment: { amount: amountNum, method: abonoPaymentMethod },
-          addPaymentToDeposit: true
-        })
-      });
+      const res = await sendJson('/api/reservas', {
+        id: targetBooking.id,
+        deposit: newDeposit,
+        newPayment: { amount: amountNum, method: abonoPaymentMethod },
+        addPaymentToDeposit: true
+      }, 'PUT');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al guardar el anticipo en Beds24');
 
@@ -2767,18 +2260,14 @@ function ReservasListInner() {
       const phoneNumForWA = targetBooking.phone || targetBooking.mobile || targetBooking.guest_phone || '';
       if (phoneNumForWA) {
         const total = (targetBooking.price_estimate || targetBooking.price || 0);
-        fetch('/api/whatsapp/send-template', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            template: 'reservacion_confirmada',
-            booking: {
-              ...targetBooking,
-              deposit: newDeposit,
-              balance: Math.max(0, total - newDeposit),
-              last_payment_amount: amountNum
-            }
-          })
+        sendJson('/api/whatsapp/send-template', {
+          template: 'reservacion_confirmada',
+          booking: {
+            ...targetBooking,
+            deposit: newDeposit,
+            balance: Math.max(0, total - newDeposit),
+            last_payment_amount: amountNum
+          }
         }).catch(err => console.error("Error al enviar WhatsApp de confirmación:", err));
       }
 
@@ -2789,26 +2278,22 @@ function ReservasListInner() {
         const employeeName = emp.full_name;
         const employeeDept = emp.department;
 
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: employeeNum,
-            employee_name: employeeName,
-            department: employeeDept,
-            module: 'recepcion',
-            action: 'abono_registrado',
-            room: targetBooking.room_name || 'General',
-            details: JSON.stringify({
-              text: `${targetBooking.guest_name} ${targetBooking.num_adult || 1}/${targetBooking.num_child || 0} (ID: ${targetBooking.id}) de la Habitación ${targetBooking.room_name || 'General'} - Registró abono directo de MX$${amountNum} (Cuenta: ${abonoAccountId}, Método: ${abonoPaymentMethod}).`,
-              abono: {
-                bookingId: targetBooking.id,
-                amount: amountNum,
-                paymentMethod: abonoPaymentMethod,
-                accountId: abonoAccountId,
-                voucherUrl
-              }
-            })
+        await sendJson('/api/employee-logs', {
+          employee_num: employeeNum,
+          employee_name: employeeName,
+          department: employeeDept,
+          module: 'recepcion',
+          action: 'abono_registrado',
+          room: targetBooking.room_name || 'General',
+          details: JSON.stringify({
+            text: `${targetBooking.guest_name} ${targetBooking.num_adult || 1}/${targetBooking.num_child || 0} (ID: ${targetBooking.id}) de la Habitación ${targetBooking.room_name || 'General'} - Registró abono directo de MX$${amountNum} (Cuenta: ${abonoAccountId}, Método: ${abonoPaymentMethod}).`,
+            abono: {
+              bookingId: targetBooking.id,
+              amount: amountNum,
+              paymentMethod: abonoPaymentMethod,
+              accountId: abonoAccountId,
+              voucherUrl
+            }
           })
         });
       } catch (logErr) {
@@ -2920,16 +2405,12 @@ function ReservasListInner() {
       const newDeposit = oldDeposit + paymentAmountNum;
       
       // A. Llamar a la API PUT /api/reservas
-      const res = await fetch('/api/reservas', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: selectedRes.id,
-          checkOut: newCheckOut,
-          price: newPrice,
-          deposit: newDeposit
-        })
-      });
+      const res = await sendJson('/api/reservas', {
+        id: selectedRes.id,
+        checkOut: newCheckOut,
+        price: newPrice,
+        deposit: newDeposit
+      }, 'PUT');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al actualizar la reserva en el servidor');
       
@@ -2971,29 +2452,25 @@ function ReservasListInner() {
         const employeeName = emp.full_name;
         const employeeDept = emp.department;
         
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: employeeNum,
-            employee_name: employeeName,
-            department: employeeDept,
-            module: 'recepcion',
-            action: 'estancia_extendida_admin',
-            room: selectedRes.room_name || 'General',
-            details: JSON.stringify({
-              text: `${selectedRes.guest_name} (ID: ${selectedRes.id}) de la Habitación ${selectedRes.room_name || 'General'} - Extendió estancia +${extensionNights} noches (Check-Out: ${newCheckOut}, Cobro: MX$${extraCost}).`,
-              extension: {
-                bookingId: selectedRes.id,
-                extraNights: extensionNights,
-                extraCost: extraCost,
-                newCheckOut: newCheckOut,
-                paymentRegistered: extensionRegisterPayment,
-                paymentMethod: extensionPaymentMethod,
-                accountId: extensionAccountId,
-                voucherUrl
-              }
-            })
+        await sendJson('/api/employee-logs', {
+          employee_num: employeeNum,
+          employee_name: employeeName,
+          department: employeeDept,
+          module: 'recepcion',
+          action: 'estancia_extendida_admin',
+          room: selectedRes.room_name || 'General',
+          details: JSON.stringify({
+            text: `${selectedRes.guest_name} (ID: ${selectedRes.id}) de la Habitación ${selectedRes.room_name || 'General'} - Extendió estancia +${extensionNights} noches (Check-Out: ${newCheckOut}, Cobro: MX$${extraCost}).`,
+            extension: {
+              bookingId: selectedRes.id,
+              extraNights: extensionNights,
+              extraCost: extraCost,
+              newCheckOut: newCheckOut,
+              paymentRegistered: extensionRegisterPayment,
+              paymentMethod: extensionPaymentMethod,
+              accountId: extensionAccountId,
+              voucherUrl
+            }
           })
         });
       } catch (logErr) {
@@ -3098,20 +2575,16 @@ function ReservasListInner() {
         else appliedTotal = Math.round((appliedTotal + bookingAmount) * 100) / 100;
 
         try {
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: employeeNum,
-              employee_name: employeeName,
-              department: emp?.department || 'recepcion',
-              module: 'reservas',
-              action: 'abono_grupal_registrado',
-              room: booking.room_name || booking.room || 'General',
-              details: JSON.stringify({
-                text: `Anticipo grupal de MX$${bookingAmount} aplicado a ${booking.guest_name} Hab ${booking.room_name || booking.room} (proporcional del total MX$${totalAmount})`,
-                abono: { bookingId: booking.id, amount: bookingAmount, method: abonoPaymentMethod, accountId: abonoAccountId, voucherUrl }
-              })
+          await sendJson('/api/employee-logs', {
+            employee_num: employeeNum,
+            employee_name: employeeName,
+            department: emp?.department || 'recepcion',
+            module: 'reservas',
+            action: 'abono_grupal_registrado',
+            room: booking.room_name || booking.room || 'General',
+            details: JSON.stringify({
+              text: `Anticipo grupal de MX$${bookingAmount} aplicado a ${booking.guest_name} Hab ${booking.room_name || booking.room} (proporcional del total MX$${totalAmount})`,
+              abono: { bookingId: booking.id, amount: bookingAmount, method: abonoPaymentMethod, accountId: abonoAccountId, voucherUrl }
             })
           });
         } catch (e) { console.error('Error log abono grupal:', e); }
@@ -3152,18 +2625,14 @@ function ReservasListInner() {
         // Enviar confirmación por WhatsApp al titular del grupo
         const mainPhoneNum = selectedRes.phone || selectedRes.mobile || selectedRes.guest_phone || '';
         if (mainPhoneNum && appliedTotal > 0) {
-          fetch('/api/whatsapp/send-template', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              template: 'reservacion_confirmada',
-              booking: {
-                ...selectedRes,
-                deposit: newGroupDeposit,
-                balance: newGroupBalance,
-                last_payment_amount: appliedTotal
-              }
-            })
+          sendJson('/api/whatsapp/send-template', {
+            template: 'reservacion_confirmada',
+            booking: {
+              ...selectedRes,
+              deposit: newGroupDeposit,
+              balance: newGroupBalance,
+              last_payment_amount: appliedTotal
+            }
           }).catch(err => console.error("Error al enviar WhatsApp de anticipo grupal:", err));
         }
       } else {
@@ -3179,25 +2648,20 @@ function ReservasListInner() {
           const mainPhoneNum = selectedRes.phone || selectedRes.mobile || selectedRes.guest_phone || '';
           if (mainPhoneNum) {
             const total = (selectedRes.price_estimate || selectedRes.price || 0);
-            fetch('/api/whatsapp/send-template', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                template: 'reservacion_confirmada',
-                booking: {
-                  ...selectedRes,
-                  deposit: newMainDeposit,
-                  balance: Math.max(0, total - newMainDeposit),
-                  last_payment_amount: mainAmount
-                }
-              })
+            sendJson('/api/whatsapp/send-template', {
+              template: 'reservacion_confirmada',
+              booking: {
+                ...selectedRes,
+                deposit: newMainDeposit,
+                balance: Math.max(0, total - newMainDeposit),
+                last_payment_amount: mainAmount
+              }
             }).catch(err => console.error("Error al enviar WhatsApp de anticipo grupal:", err));
           }
         }
       }
 
       setShowAbonoFlow(false);
-      setAbonoGrupalMode(false);
       setAbonoAmount('');
       setAbonoPaymentMethod(null);
       setAbonoAccountId('');
@@ -3217,11 +2681,7 @@ function ReservasListInner() {
     if (!selectedRes) return;
     setRebalancingGroup(true);
     try {
-      const res = await fetch('/api/reservas/rebalance-group', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId: selectedRes.id })
-      });
+      const res = await sendJson('/api/reservas/rebalance-group', { bookingId: selectedRes.id });
       const json = await res.json();
       if (res.ok && json.success) {
         alert(`✅ ${json.message || 'Anticipos del grupo redistribuidos correctamente.'}`);
@@ -3288,24 +2748,20 @@ function ReservasListInner() {
         const employeeDept = emp.department;
 
         for (const block of blocksToCancel.filter(b => !errors.some(e => e.includes(String(b.id))))) {
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: employeeNum,
-              employee_name: employeeName,
-              department: employeeDept,
-              module: 'recepcion',
-              action: 'bloqueo_eliminado',
-              room: block.room_name || block.room || 'General',
-              details: JSON.stringify({
-                text: `${block.guest_name || 'Bloqueo'} (ID: ${block.id}) de la Habitación ${block.room_name || block.room || 'General'} - Se eliminó el bloqueo físico de mantenimiento de forma masiva.`,
-                cancelacion: {
-                  bookingId: block.id,
-                  guestName: block.guest_name,
-                  room: block.room_name || block.room || 'General'
-                }
-              })
+          await sendJson('/api/employee-logs', {
+            employee_num: employeeNum,
+            employee_name: employeeName,
+            department: employeeDept,
+            module: 'recepcion',
+            action: 'bloqueo_eliminado',
+            room: block.room_name || block.room || 'General',
+            details: JSON.stringify({
+              text: `${block.guest_name || 'Bloqueo'} (ID: ${block.id}) de la Habitación ${block.room_name || block.room || 'General'} - Se eliminó el bloqueo físico de mantenimiento de forma masiva.`,
+              cancelacion: {
+                bookingId: block.id,
+                guestName: block.guest_name,
+                room: block.room_name || block.room || 'General'
+              }
             })
           });
         }
@@ -3332,7 +2788,7 @@ function ReservasListInner() {
     }
   };
 
-  const executeAcknowledge = async (membersToAck: any[], targetResForUpdate: any) => {
+  const executeAcknowledge = async (membersToAck: any[]) => {
     if (membersToAck.length === 0) return;
     setAckLoading(true);
     try {
@@ -3371,21 +2827,17 @@ function ReservasListInner() {
 
       for (const member of membersToAck) {
         try {
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: employeeNum,
-              employee_name: employeeName,
-              department: employeeDept,
-              module: 'recepcion',
-              action: 'reserva_enterado',
-              room: member.room_name || member.room || 'General',
-              details: JSON.stringify({
-                text: `${member.guest_name} ${member.num_adult || 1}/${member.num_child || 0} (ID: ${member.id}) de la Habitación ${member.room_name || member.room || 'General'} - Marcó la reserva como enterado.`,
-                bookingId: member.id,
-                guestName: member.guest_name
-              })
+          await sendJson('/api/employee-logs', {
+            employee_num: employeeNum,
+            employee_name: employeeName,
+            department: employeeDept,
+            module: 'recepcion',
+            action: 'reserva_enterado',
+            room: member.room_name || member.room || 'General',
+            details: JSON.stringify({
+              text: `${member.guest_name} ${member.num_adult || 1}/${member.num_child || 0} (ID: ${member.id}) de la Habitación ${member.room_name || member.room || 'General'} - Marcó la reserva como enterado.`,
+              bookingId: member.id,
+              guestName: member.guest_name
             })
           });
         } catch (logErr) {
@@ -3438,7 +2890,7 @@ function ReservasListInner() {
     }
 
     if (newMembers.length === 1) {
-      await executeAcknowledge(newMembers, targetRes);
+      await executeAcknowledge(newMembers);
     } else {
       alert('ℹ️ Esta reserva (o todo su grupo) ya ha sido marcada como revisada anteriormente.');
     }
@@ -3468,13 +2920,9 @@ function ReservasListInner() {
       const members = targetRes.group_members || [targetRes];
 
       // Enviar WhatsApp (una sola vez con la reserva consolidada)
-      const res = await fetch('/api/whatsapp/send-template', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          template: 'ultimo_aviso',
-          booking: targetRes
-        })
+      const res = await sendJson('/api/whatsapp/send-template', {
+        template: 'ultimo_aviso',
+        booking: targetRes
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error de Meta API');
@@ -3502,21 +2950,17 @@ function ReservasListInner() {
         const employeeDept = emp.department;
 
         for (const member of members) {
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: employeeNum,
-              employee_name: employeeName,
-              department: employeeDept,
-              module: 'recepcion',
-              action: 'reserva_revisada', // Acción informativa
-              room: member.room_name || member.room || 'General',
-              details: JSON.stringify({
-                text: `Envió Último Aviso (Mensaje 2) a ${member.guest_name} (ID: ${member.id}) para la Habitación ${member.room_name || member.room || 'General'}. Se otorgó 3 horas de plazo para realizar el pago antes de su liberación automática.`,
-                bookingId: member.id,
-                guestName: member.guest_name
-              })
+          await sendJson('/api/employee-logs', {
+            employee_num: employeeNum,
+            employee_name: employeeName,
+            department: employeeDept,
+            module: 'recepcion',
+            action: 'reserva_revisada', // Acción informativa
+            room: member.room_name || member.room || 'General',
+            details: JSON.stringify({
+              text: `Envió Último Aviso (Mensaje 2) a ${member.guest_name} (ID: ${member.id}) para la Habitación ${member.room_name || member.room || 'General'}. Se otorgó 3 horas de plazo para realizar el pago antes de su liberación automática.`,
+              bookingId: member.id,
+              guestName: member.guest_name
             })
           });
         }
@@ -3583,21 +3027,14 @@ function ReservasListInner() {
       try {
         const emp = getOperatorForLog();
         for (const member of members) {
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              employee_num: emp.employee_num,
-              employee_name: emp.full_name,
-              department: emp.department,
-              module: 'recepcion',
-              action: 'reserva_cancelada',
-              room: member.room_name || member.room || 'General',
-              details: JSON.stringify({
-                text: `${member.guest_name} (ID: ${member.id}) de ${member.room_name || member.room} - Canceló y liberó habitación manualmente desde Sin Anticipo tras último aviso.`,
-                bookingId: member.id,
-                guestName: member.guest_name
-              })
+          await logEmployee(emp, {
+            module: 'recepcion',
+            action: 'reserva_cancelada',
+            room: member.room_name || member.room || 'General',
+            details: JSON.stringify({
+              text: `${member.guest_name} (ID: ${member.id}) de ${member.room_name || member.room} - Canceló y liberó habitación manualmente desde Sin Anticipo tras último aviso.`,
+              bookingId: member.id,
+              guestName: member.guest_name
             })
           });
         }
@@ -3654,11 +3091,7 @@ function ReservasListInner() {
 
     setReactivateLoading(true);
     try {
-      const res = await fetch(`/api/reservas`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: selectedRes.id, ids: memberIds, action: 'reactivate' })
-      });
+      const res = await sendJson(`/api/reservas`, { id: selectedRes.id, ids: memberIds, action: 'reactivate' }, 'PUT');
       const data = await res.json().catch(() => ({}));
       // Habitación ocupada por otra reserva: no se reactiva y no hay forma de forzarlo (solo un aviso)
       if (res.status === 409 && data?.code === 'ROOM_CONFLICT') {
@@ -3670,22 +3103,15 @@ function ReservasListInner() {
       // Registrar log de empleado
       try {
         const emp = getOperatorForLog();
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: emp.employee_num,
-            employee_name: emp.full_name,
-            department: emp.department,
-            module: 'recepcion',
-            action: 'reserva_reactivada',
-            room: selectedRes.room_name || selectedRes.room || 'General',
-            details: JSON.stringify({
-              text: `${selectedRes.guest_name} (ID: ${selectedRes.id}) - Reactivó la reserva cancelada (${memberIds.length} condominios).`,
-              bookingId: selectedRes.id,
-              guestName: selectedRes.guest_name,
-              memberIds: memberIds
-            })
+        await logEmployee(emp, {
+          module: 'recepcion',
+          action: 'reserva_reactivada',
+          room: selectedRes.room_name || selectedRes.room || 'General',
+          details: JSON.stringify({
+            text: `${selectedRes.guest_name} (ID: ${selectedRes.id}) - Reactivó la reserva cancelada (${memberIds.length} condominios).`,
+            bookingId: selectedRes.id,
+            guestName: selectedRes.guest_name,
+            memberIds: memberIds
           })
         });
       } catch (logErr) {
@@ -3713,11 +3139,7 @@ function ReservasListInner() {
   /** Tras reactivar: si al cancelar se quitaron cobros de Finanzas, preguntar si el dinero sigue en el hotel */
   const offerPaymentRestore = async (ids: string[]) => {
     const call = async (body: object) => {
-      const res = await fetch('/api/finances/restore-cancelled', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, ...body })
-      });
+      const res = await sendJson('/api/finances/restore-cancelled', { ids, ...body });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
       return data;
@@ -3776,24 +3198,20 @@ function ReservasListInner() {
           const employeeDept = emp.department;
 
           for (const room of roomsToCancel) {
-            await fetch('/api/employee-logs', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                employee_num: employeeNum,
-                employee_name: employeeName,
-                department: employeeDept,
-                module: 'recepcion',
-                action: 'reserva_cancelada',
-                room: room.room_name || room.room || 'General',
-                details: JSON.stringify({
-                  text: `${room.guest_name} ${room.num_adult || 1}/${room.num_child || 0} (ID: ${room.id}) de la Habitación ${room.room_name || room.room || 'General'} - Canceló permanentemente la reserva.`,
-                  cancelacion: {
-                    bookingId: room.id,
-                    guestName: room.guest_name,
-                    room: room.room_name || room.room || 'General'
-                  }
-                })
+            await sendJson('/api/employee-logs', {
+              employee_num: employeeNum,
+              employee_name: employeeName,
+              department: employeeDept,
+              module: 'recepcion',
+              action: 'reserva_cancelada',
+              room: room.room_name || room.room || 'General',
+              details: JSON.stringify({
+                text: `${room.guest_name} ${room.num_adult || 1}/${room.num_child || 0} (ID: ${room.id}) de la Habitación ${room.room_name || room.room || 'General'} - Canceló permanentemente la reserva.`,
+                cancelacion: {
+                  bookingId: room.id,
+                  guestName: room.guest_name,
+                  room: room.room_name || room.room || 'General'
+                }
               })
             });
           }
@@ -3888,7 +3306,6 @@ function ReservasListInner() {
   }, []);
 
 
-
   useEffect(() => {
     if (activeTab !== 'Completadas' || completedHistoryRef.current) return;
     completedHistoryRef.current = true;
@@ -3897,19 +3314,18 @@ function ReservasListInner() {
 
   const todayStr = getLocalDateStr();
 
-  // Reservas activas operativas: no canceladas, no bloqueos, no con checkout hecho, y su fecha de SALIDA es hoy o futura
-  // Esto incluye reservas en curso (check-in ya ocurrió, huésped en el hotel) y reservas próximas.
-  const activeReservas = reservas
-    .filter(r => r.status !== 'cancelled' && r.status !== 'black' && !r.is_checked_out && r.check_out >= todayStr)
-    .sort((a, b) => {
-      const compareIn = (a.check_in || '').localeCompare(b.check_in || '');
-      if (compareIn !== 0) return compareIn;
-      return (a.check_out || '').localeCompare(b.check_out || '');
-    });
-  // Avisos de WhatsApp sin entregar de una reserva (en una tarjeta de grupo, los de todas sus habitaciones)
-  const whatsappAlertsOf = (r: any): { template: string; attempts: number }[] =>
-    (r?.is_group_card ? (r.group_members || []) : [r]).flatMap((m: any) => whatsappAlerts[String(m?.id)] || []);
-  const alertedReservas = activeReservas.filter(r => whatsappAlertsOf(r).length > 0);
+  // Todo lo de la lista se guarda: solo se recalcula si cambian los datos o los filtros, no al teclear en una ficha
+  const split = useMemo(() => splitReservas(reservas, todayStr), [reservas, todayStr]);
+  const activeReservas = split.active;
+  const blockedReservas = split.blocked;
+  const tabCounts = useMemo(() => countTabs(activeReservas), [activeReservas]);
+  const groupedBase = useMemo(() => groupList(reservasOfTab(split, activeTab, todayStr)), [split, activeTab, todayStr, groupList]);
+  const groupedFiltered = useMemo(
+    () => filterReservas(groupedBase, { search, tab: activeTab, startDate, endDate }),
+    [groupedBase, search, activeTab, startDate, endDate],
+  );
+
+  const alertedReservas = activeReservas.filter(r => whatsappAlertsOf(r, whatsappAlerts).length > 0);
   // Avisos de precio mínimo (uno por habitación; en una tarjeta de grupo, los de todas sus habitaciones)
   const floorAlertItems = activeReservas.flatMap(r =>
     (r?.is_group_card ? (r.group_members || []) : [r]).flatMap((m: { id?: unknown; guest_name?: string; room_name?: string }) => {
@@ -3920,11 +3336,7 @@ function ReservasListInner() {
   const markFloorAlertReviewed = async (reservationId: string) => {
     setReviewingFloorAlert(reservationId);
     try {
-      const res = await fetch('/api/reservas/price-floor-alerts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reservationId }),
-      });
+      const res = await sendJson('/api/reservas/price-floor-alerts', { reservationId });
       const j = await res.json().catch(() => null);
       if (!res.ok || !j?.success) throw new Error(j?.error || 'No se pudo guardar');
       setFloorAlerts(prev => {
@@ -3945,118 +3357,17 @@ function ReservasListInner() {
     }
   };
 
-  // Reservas completadas / pasadas: ya hicieron checkout O la fecha de SALIDA ya transcurrió, y no están canceladas ni bloqueadas.
-  const completedReservas = reservas
-    .filter(r => r.status !== 'cancelled' && r.status !== 'black' && (r.is_checked_out || r.check_out < todayStr))
-    .sort((a, b) => {
-      const compareOut = (b.check_out || '').localeCompare(a.check_out || '');
-      if (compareOut !== 0) return compareOut;
-      return (b.check_in || '').localeCompare(a.check_in || '');
-    });
-  // Reservas canceladas: tienen estatus cancelado y se cancelaron en el último mes (30 días)
-  const cancelledReservas = reservas
-    .filter(r => {
-      if (r.status !== 'cancelled') return false;
-      const cancelDateStr = r.cancelled_at || r.updated_at || r.booking_time || r.check_in;
-      if (!cancelDateStr) return true;
-      const cancelledDate = new Date(cancelDateStr);
-      if (isNaN(cancelledDate.getTime())) return true;
-      const now = new Date();
-      const diffMs = now.getTime() - cancelledDate.getTime();
-      const diffDays = diffMs / (1000 * 60 * 60 * 24);
-      return diffDays >= -1 && diffDays <= 30;
-    })
-    .sort((a, b) => {
-      const dateA = a.cancelled_at || a.updated_at || a.booking_time || a.check_in || '';
-      const dateB = b.cancelled_at || b.updated_at || b.booking_time || b.check_in || '';
-      return dateB.localeCompare(dateA);
-    });
-  // Reservas bloqueadas (mantenimiento): tienen estatus black
-  const blockedReservas = reservas
-    .filter(r => r.status === 'black')
-    .sort((a, b) => {
-      const dateA = a.check_in || '';
-      const dateB = b.check_in || '';
-      return dateB.localeCompare(dateA);
-    });
-
-  // Próximas: confirmadas que aún no han llegado (activeReservas ya viene ordenada por entrada, la más cercana primero)
-  const upcomingReservas = activeTab === 'Próximas' ? activeReservas.filter(r => isUpcomingArrival(r, todayStr)) : [];
-
-  const baseList = activeTab === 'Canceladas'
-    ? cancelledReservas
-    : (activeTab === 'Completadas' ? completedReservas : (activeTab === 'Bloqueos' ? blockedReservas : (activeTab === 'Próximas' ? upcomingReservas : activeReservas)));
-
-  const groupedBase = groupReservations(baseList);
-
-  const groupedFiltered = groupedBase.filter((r: any) => {
-    const matchSearch = !search || 
-      normalizeText(r.guest_name).includes(normalizeText(search)) ||
-      (r.is_group_card 
-        ? r.group_members.some((m: any) => m.id?.toString().includes(search))
-        : r.id?.toString().includes(search)
-      );
-    
-    let matchTab = true;
-    if (activeTab === 'Nuevas') {
-      matchTab = r.is_group_card ? r.group_members.some(isReservationNew) : isReservationNew(r);
-    } else if (activeTab === 'Por Aprobar') {
-      matchTab = r.is_group_card 
-        ? r.group_members.some((m: any) => Array.isArray(m.transfer_receipts) && m.transfer_receipts.some((tr: any) => tr.status === 'pending'))
-        : Array.isArray(r.transfer_receipts) && r.transfer_receipts.some((tr: any) => tr.status === 'pending');
-    } else if (activeTab === 'Sin Anticipo') {
-      const isOtaBooking = (x: any) => ['airbnb', 'booking', 'expedia', 'vrbo'].some(c => 
-        (x.channel || '').toLowerCase().includes(c) || 
-        (x.guest_name || '').toLowerCase().includes(c)
-      );
-      const isDirectChannel = (x: any) => {
-        if (isOtaBooking(x)) return false;
-        const ch = (x.channel || '').toLowerCase().trim();
-        if (ch === 'bloqueo' || x.status === 'black') return false;
-        return true;
-      };
-      
-      if (r.is_group_card) {
-        matchTab = r.group_members.some((m: any) => 
-          isDirectChannel(m) && !isOtaBooking(m) && (!m.deposit || Number(m.deposit) === 0) && Number(m.price_estimate || m.price || 0) > 0
-        );
-      } else {
-        matchTab = isDirectChannel(r) && !isOtaBooking(r) && (!r.deposit || Number(r.deposit) === 0) && Number(r.price_estimate || r.price || 0) > 0;
-      }
-    }
-    else if (activeTab === 'Directas') {
-      const isOta = (x: any) => ['airbnb', 'booking', 'expedia', 'vrbo'].some(c => 
-        (x.channel || '').toLowerCase().includes(c) || 
-        (x.guest_name || '').toLowerCase().includes(c)
-      );
-      const isDirect = (x: any) => {
-        if (isOta(x)) return false;
-        const ch = (x.channel || '').toLowerCase().trim();
-        if (ch === 'bloqueo' || x.status === 'black') return false;
-        return true;
-      };
-      matchTab = r.is_group_card
-        ? r.group_members.some(isDirect)
-        : isDirect(r);
-    }
-    else if (activeTab !== 'Todas' && activeTab !== 'Próximas' && activeTab !== 'Completadas' && activeTab !== 'Canceladas' && activeTab !== 'Bloqueos') {
-      matchTab = r.is_group_card
-        ? r.group_members.some((m: any) => m.channel === activeTab)
-        : r.channel === activeTab;
-    }
-
-    let matchDateRange = true;
-    if (activeTab !== 'Canceladas') {
-      if (startDate && endDate) {
-        matchDateRange = (r.check_in <= endDate) && (r.check_out >= startDate);
-      } else if (startDate) {
-        matchDateRange = r.check_out >= startDate;
-      } else if (endDate) {
-        matchDateRange = r.check_in <= endDate;
-      }
-    }
-
-    return matchSearch && matchTab && matchDateRange;
+  // Acciones de las tarjetas, siempre en su última versión (ver ReservationList)
+  const cardActions = useRef<ReservationActions | null>(null);
+  useEffect(() => {
+    cardActions.current = {
+      open: openReservation,
+      separate: ids => setSeparatedGroupIds(prev => [...new Set([...prev, ...ids])]),
+      join: ids => setSeparatedGroupIds(prev => prev.filter(id => !ids.includes(id))),
+      acknowledge: handleAcknowledgeReserva,
+      sendLastNotice: handleSendUltimoAviso,
+      cancelAndRelease: handleCancelAndLiberate,
+    };
   });
 
   const tabLabel = (() => {
@@ -4082,15 +3393,10 @@ function ReservasListInner() {
   const totalRevenue = groupedFiltered.reduce((sum: number, r: any) => sum + toMXN(r.price_estimate, isUsdGuest(r.guest_name) ? 'USD' : 'MXN', rates), 0);
 
   return (
-    <div className="space-y-4 pb-24 bg-[#fafafa]">
+    <div className="space-y-4 pb-24 bg-app">
       
       <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-[22px] font-semibold text-zinc-900 tracking-tight">Reservas</h2>
-          <p className="text-[13px] font-medium text-zinc-500 mt-0.5">
-            {isLoading ? '...' : `${groupedFiltered.length} ${tabLabel} · ${formatMoney(totalRevenue, 'MXN')} estimado`}
-          </p>
-        </div>
+        <SectionHeader title="Reservas" subtitle={isLoading ? 'Cargando…' : `${groupedFiltered.length} ${tabLabel} · ${formatMoney(totalRevenue, 'MXN')} estimado`} />
         <div className="flex items-center gap-2">
           {activeTab === 'Bloqueos' && userRole === 'admin' && (
             <button
@@ -4123,50 +3429,9 @@ function ReservasListInner() {
 
       {/* Buscador y Rango de Fechas */}
       <div className="space-y-2.5">
-        <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" size={15} strokeWidth={2.5} />
-          <input 
-            type="text"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Buscar por nombre o ID..."
-            className="w-full bg-white border border-zinc-200/80 rounded-xl py-3 pl-10 pr-10 text-[14px] font-medium focus:outline-none focus:border-zinc-400 focus:ring-2 focus:ring-zinc-900/10 transition-all shadow-[0_2px_8px_rgba(0,0,0,0.03)] placeholder:text-zinc-400"
-          />
-          {search && (
-            <button 
-              type="button"
-              onClick={() => setSearch('')}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center bg-zinc-100 rounded-full text-zinc-400 hover:text-zinc-600 active:scale-95 transition-transform cursor-pointer"
-            >
-              <X size={12} strokeWidth={3} />
-            </button>
-          )}
-        </div>
+        <SearchBox value={search} onChange={setSearch} placeholder="Buscar por nombre o ID" />
         
-        <div className="grid grid-cols-2 gap-2">
-          <div className="relative">
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[9px] font-bold text-zinc-400 uppercase tracking-wider">Desde</span>
-            <input 
-              type="date"
-              value={startDate}
-              onChange={e => setStartDate(e.target.value)}
-              onBlur={e => setStartDate((e.target as HTMLInputElement).value)}
-              onInput={e => setStartDate((e.target as HTMLInputElement).value)}
-              className="w-full bg-white border border-zinc-200/80 rounded-xl py-2 pl-12 pr-2 text-[12px] font-semibold text-zinc-700 outline-none focus:border-zinc-400 transition-all shadow-sm"
-            />
-          </div>
-          <div className="relative">
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[9px] font-bold text-zinc-400 uppercase tracking-wider">Hasta</span>
-            <input 
-              type="date"
-              value={endDate}
-              onChange={e => setEndDate(e.target.value)}
-              onBlur={e => setEndDate((e.target as HTMLInputElement).value)}
-              onInput={e => setEndDate((e.target as HTMLInputElement).value)}
-              className="w-full bg-white border border-zinc-200/80 rounded-xl py-2 pl-12 pr-2 text-[12px] font-semibold text-zinc-700 outline-none focus:border-zinc-400 transition-all shadow-sm"
-            />
-          </div>
-        </div>
+        <DateRangeFields from={startDate} to={endDate} onFrom={setStartDate} onTo={setEndDate} />
 
         {(startDate || endDate) && (
           <div className="flex justify-end animate-in fade-in duration-200">
@@ -4257,25 +3522,13 @@ function ReservasListInner() {
       )}
 
       {/* Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+      <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
         {TABS.map(t => {
           const isNuevas = t === 'Nuevas';
           const isSinAnticipo = t === 'Sin Anticipo';
           const isPorAprobar = t === 'Por Aprobar';
           
-          const nuevasCount = activeReservas.filter(isReservationNew).length;
-          const sinAnticipoCount = activeReservas.filter(r => {
-            const isOtaBooking = ['airbnb', 'booking', 'expedia', 'vrbo'].some(c => 
-              (r.channel || '').toLowerCase().includes(c) || 
-              (r.guest_name || '').toLowerCase().includes(c)
-            );
-            const ch = (r.channel || '').toLowerCase().trim();
-            const isDirectChannel = !isOtaBooking && ch !== 'bloqueo' && r.status !== 'black';
-            return isDirectChannel && (!r.deposit || Number(r.deposit) === 0) && Number(r.price_estimate || r.price || 0) > 0;
-          }).length;
-          const porAprobarCount = activeReservas.filter(r => 
-            Array.isArray(r.transfer_receipts) && r.transfer_receipts.some((tr: any) => tr.status === 'pending')
-          ).length;
+          const { nuevas: nuevasCount, sinAnticipo: sinAnticipoCount, porAprobar: porAprobarCount } = tabCounts;
 
           const displayLabel = isNuevas && nuevasCount > 0 
             ? `Nuevas (${nuevasCount})` 
@@ -4292,7 +3545,7 @@ function ReservasListInner() {
               className={`whitespace-nowrap px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition-all active:scale-[0.98] flex items-center gap-1.5 ${
                 activeTab === t
                   ? (isSinAnticipo ? 'bg-rose-600 text-white shadow-sm' : isPorAprobar ? 'bg-amber-500 text-white shadow-sm' : 'bg-zinc-900 text-white shadow-sm')
-                  : (isSinAnticipo && sinAnticipoCount > 0 ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100' : isPorAprobar && porAprobarCount > 0 ? 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100' : 'bg-white text-zinc-650 border border-zinc-200/80 hover:bg-zinc-50')
+                  : (isSinAnticipo && sinAnticipoCount > 0 ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100' : isPorAprobar && porAprobarCount > 0 ? 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100' : 'bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50')
               }`}
             >
               <span>{displayLabel}</span>
@@ -4322,85 +3575,7 @@ function ReservasListInner() {
       )}
 
       {/* Lista */}
-      {activeTab === 'Facturas' ? (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between mb-1">
-            <h3 className="text-[13px] font-extrabold text-zinc-700 uppercase tracking-wider">
-              🧾 Solicitudes de Factura ({billingRequests.length})
-            </h3>
-          </div>
-          {billingRequests.length === 0 ? (
-            <div className="bg-white border border-dashed border-zinc-200 rounded-2xl p-10 flex flex-col items-center text-center">
-              <p className="text-[14px] font-semibold text-zinc-400">No hay solicitudes de factura aún.</p>
-            </div>
-          ) : (
-            billingRequests.map((br: any) => (
-              <div key={br.id} className="bg-white border border-zinc-200/80 rounded-2xl shadow-sm p-4 space-y-3">
-                {/* Header */}
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-extrabold text-zinc-900 text-[13.5px]">{br.guest_name}</p>
-                    <p className="text-[11px] text-zinc-500 font-semibold mt-0.5">{br.room_name} · ID: {br.reservation_id}</p>
-                  </div>
-                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide border ${br.status === 'processed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
-                    {br.status === 'processed' ? '✅ Facturado' : '⏳ Pendiente'}
-                  </span>
-                </div>
-                {/* Datos fiscales */}
-                <div className="bg-zinc-50 rounded-xl p-3 space-y-1.5 text-[11.5px]">
-                  <div className="flex gap-2"><span className="text-zinc-500 w-24 shrink-0 font-semibold">Correo:</span><span className="font-bold text-zinc-900 break-all">{br.email}</span></div>
-                  <div className="flex gap-2"><span className="text-zinc-500 w-24 shrink-0 font-semibold">CFDI:</span><span className="font-bold text-zinc-900">{br.cfdi_use}</span></div>
-                  <div className="flex gap-2"><span className="text-zinc-500 w-24 shrink-0 font-semibold">Monto:</span><span className="font-extrabold text-indigo-700">${Number(br.amount || 0).toLocaleString('es-MX')} MXN</span></div>
-                  {br.notes && <div className="flex gap-2"><span className="text-zinc-500 w-24 shrink-0 font-semibold">Obs.:</span><span className="font-medium text-zinc-700 whitespace-pre-line">{br.notes}</span></div>}
-                  <div className="flex gap-2"><span className="text-zinc-500 w-24 shrink-0 font-semibold">Fecha:</span><span className="font-medium text-zinc-600">{new Date(br.created_at).toLocaleString('es-MX')}</span></div>
-                </div>
-                {/* Acciones */}
-                <div className="flex gap-2 flex-wrap">
-                  {br.pdf_url && (
-                    <a
-                      href={br.pdf_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-extrabold text-[11px] rounded-xl border border-indigo-200 transition-all"
-                    >
-                      📎 Ver Constancia (PDF)
-                    </a>
-                  )}
-                  <button
-                    onClick={() => {
-                      const text = [
-                        `Nombre: ${br.guest_name}`,
-                        `Habitación: ${br.room_name}`,
-                        `ID Reserva: ${br.reservation_id}`,
-                        `Correo: ${br.email}`,
-                        `CFDI: ${br.cfdi_use}`,
-                        `Monto: $${Number(br.amount || 0).toLocaleString('es-MX')} MXN`,
-                        `Observaciones: ${br.notes || '(Ninguna)'}`,
-                        `PDF: ${typeof br.pdf_url === 'string' && br.pdf_url.startsWith('/') ? window.location.origin + br.pdf_url : br.pdf_url}`
-                      ].join('\n');
-                      navigator.clipboard.writeText(text).catch(() => {});
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-extrabold text-[11px] rounded-xl border border-zinc-200 transition-all cursor-pointer"
-                  >
-                    📋 Copiar Datos SAT
-                  </button>
-                  {br.status !== 'processed' && (
-                    <button
-                      onClick={async () => {
-                        const { error } = await supabase.from('billing_requests').update({ status: 'processed' }).eq('id', br.id);
-                        if (!error) setBillingRequests(prev => prev.map(b => b.id === br.id ? { ...b, status: 'processed' } : b));
-                      }}
-                      className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-extrabold text-[11px] rounded-xl border border-emerald-200 transition-all cursor-pointer"
-                    >
-                      ✅ Marcar como Facturado
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      ) : isLoading ? (
+      {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map(i => (
             <div key={i} className="bg-white border border-zinc-200/80 rounded-2xl p-4 animate-pulse h-28" />
@@ -4414,237 +3589,26 @@ function ReservasListInner() {
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {groupedFiltered.map((r: any) => {
-            const isArrival = r.check_in === todayStr;
-            const isDeparture = r.check_out === todayStr;
-            return (
-              <div 
-                key={r.id}
-                onClick={() => {
-                  setSelectedRes(r);
-                  if (typeof window !== 'undefined') {
-                    window.history.replaceState(null, '', `/reservas?id=${r.id}`);
-                  }
-                }}
-                className="bg-white border border-zinc-200/80 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] p-4 flex flex-col gap-3 hover:border-zinc-300 transition-colors active:scale-[0.99] cursor-pointer animate-in fade-in duration-200"
-              >
-                {/* Header */}
-                <div className="flex justify-between items-start">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 border ${
-                      isArrival ? 'bg-emerald-50 border-emerald-100 text-emerald-600' :
-                      isDeparture ? 'bg-amber-50 border-amber-100 text-amber-600' :
-                      'bg-zinc-100 border-zinc-200 text-zinc-650'
-                    }`}>
-                      {isArrival ? <ArrowDownLeft size={18} strokeWidth={2.5} /> :
-                       isDeparture ? <ArrowUpRight size={18} strokeWidth={2.5} /> :
-                       <User size={18} strokeWidth={2.5} />}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <h3 className="font-semibold text-zinc-900 text-[14px] leading-tight">
-                          {r.guest_name} <span className="text-zinc-500 font-medium text-[11px]">({r.num_adult || 1}A{Number(r.num_child) > 0 ? ` / ${r.num_child}N` : ''})</span>
-                        </h3>
-                        {isReservationNew(r) && (
-                          <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-150 animate-pulse">
-                            NUEVA 🆕
-                          </span>
-                        )}
-                        {isArrival && <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">HOY LLEGA</span>}
-                        {isDeparture && <span className="text-[9px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-100">HOY SALE</span>}
-                        {r.is_group_card && (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">
-                            GRUPO CONSOLIDADO 🏨 ({r.group_members?.length || 2} habs)
-                          </span>
-                        )}
-                        {r.is_separated_group_member && (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-200">
-                            PARTE DE GRUPO 🏨 ({r.group_room_index} de {r.group_total_rooms})
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[12.5px] font-bold text-zinc-700 mt-1 flex items-center gap-1.5">
-                        <BedDouble size={13} className="text-zinc-400" />
-                        <span>{r.room_name}</span>
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {r.is_group_card && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const memberIds = (r.group_members || []).map((m: any) => String(m.id));
-                          setSeparatedGroupIds(prev => Array.from(new Set([...prev, ...memberIds])));
-                        }}
-                        className="px-2 py-0.5 text-[9.5px] font-extrabold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md transition-all cursor-pointer uppercase select-none active:scale-[0.97] flex items-center gap-1 shadow-2xs"
-                        title="Desglosar este grupo en habitaciones individuales"
-                      >
-                        🔓 Separar
-                      </button>
-                    )}
-                    {r.is_separated_group_member && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const siblingIds = r.group_sibling_ids || [String(r.id)];
-                          setSeparatedGroupIds(prev => prev.filter(id => !siblingIds.includes(id)));
-                        }}
-                        className="px-2 py-0.5 text-[9.5px] font-extrabold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-all cursor-pointer uppercase select-none active:scale-[0.97] flex items-center gap-1 shadow-2xs"
-                        title="Unir estas habitaciones en una sola reserva consolidada"
-                      >
-                        🔗 Consolidar
-                      </button>
-                    )}
-                    {whatsappAlertsOf(r).length > 0 && (
-                      <span
-                        className="px-2 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 font-extrabold rounded text-[9.5px] uppercase tracking-wide"
-                        title="WhatsApp no entregado: contactar por la OTA o por llamada"
-                      >
-                        ⚠ WhatsApp
-                      </span>
-                    )}
-                    <span className="px-2 py-0.5 bg-blue-50 border border-blue-100 text-blue-700 font-bold rounded text-[9.5px] uppercase tracking-wide">
-                      {r.channel}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Desglose Financiero */}
-                <div className="grid grid-cols-3 gap-2 text-center text-[12px] py-2 px-3 bg-zinc-50 border border-zinc-150 rounded-xl font-sans">
-                  <div>
-                    <span className="text-[9px] font-bold text-zinc-450 uppercase tracking-wider block">Total</span>
-                    <span className="font-extrabold text-zinc-850">{fmtCurrency(r.price_estimate || 0, r.guest_name)}</span>
-                  </div>
-                  <div>
-                    <span className="text-[9px] font-bold text-zinc-450 uppercase tracking-wider block">Anticipo</span>
-                    <span className="font-extrabold text-emerald-600">{fmtCurrency(r.deposit || 0, r.guest_name)}</span>
-                  </div>
-                  <div>
-                    <span className="text-[9px] font-bold text-zinc-450 uppercase tracking-wider block">Adeudo</span>
-                    {(() => {
-                      const isOta = r.channel && CHANNEL_COLLECT_OTAS.some(c => r.channel.toLowerCase().includes(c));
-                      const balanceVal = isOta ? 0 : Math.max(0, Number(r.price_estimate || r.price || 0) - Number(r.deposit || 0));
-                      return (
-                        <span className={`font-black ${balanceVal > 0 ? 'text-amber-600' : 'text-zinc-650'}`}>
-                          {fmtCurrency(balanceVal, r.guest_name)}
-                        </span>
-                      );
-                    })()}
-                  </div>
-                </div>
-
-                {/* Fechas y Estancia */}
-                {activeTab === 'Próximas' && r.check_in && (
-                  <div className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-100 rounded-lg px-3 py-1.5">
-                    {arrivalLabel(daysUntilArrival(r.check_in, todayStr))}
-                  </div>
-                )}
-                {activeTab === 'Sin Anticipo' && r.booking_time && (
-                  <div className="flex items-center gap-2 text-[11px] font-semibold bg-rose-50 border border-rose-100 rounded-lg px-3 py-1.5">
-                    <span className="text-rose-600">📅 Ingresada al sistema:</span>
-                    <strong className="text-rose-800">{format(parseISO(r.booking_time.split(' ')[0] || r.booking_time.split('T')[0]), 'dd MMM yyyy', { locale: es })}</strong>
-                    <span className="text-rose-500 ml-auto">
-                      {(() => {
-                        const createdDate = new Date(r.booking_time);
-                        const today = new Date();
-                        const d1 = new Date(createdDate.getFullYear(), createdDate.getMonth(), createdDate.getDate());
-                        const d2 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-                        const diffTime = d2.getTime() - d1.getTime();
-                        const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
-                        return diffDays <= 0 ? 'Hoy' : diffDays === 1 ? 'Hace 1 día' : `Hace ${diffDays} días`;
-                      })()}
-                    </span>
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between text-[11.5px] text-zinc-500 font-semibold border-t border-zinc-100 pt-2 px-1">
-                  <span>In: <strong className="text-zinc-800">{r.check_in ? format(parseISO(r.check_in), 'dd MMM yyyy', { locale: es }) : '—'}</strong></span>
-                  <span className="bg-zinc-100 text-zinc-650 px-2 py-0.5 rounded font-bold text-[10.5px]">{r.nights} noche{r.nights !== 1 ? 's' : ''}</span>
-                  <span>Out: <strong className="text-zinc-800">{r.check_out ? format(parseISO(r.check_out), 'dd MMM yyyy', { locale: es }) : '—'}</strong></span>
-                </div>
-
-                <StatusBadge status={r.status} isCheckedIn={r.is_checked_in} isCheckedOut={r.is_checked_out} />
-
-                {userRole === 'admin' && activeTab === 'Nuevas' && isReservationNew(r) && (
-                  <div className="flex gap-2 mt-2.5">
-                    <button
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        await handleAcknowledgeReserva(r);
-                      }}
-                      title="Revisado (quitar de Nuevas)"
-                      className="flex-[1.3] py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[11px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] cursor-pointer"
-                    >
-                      ✓ REVISADO
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const start = calendarStartFor(r.check_in);
-                        if (start) {
-                          try { sessionStorage.setItem(CALENDAR_START_KEY, start); } catch {}
-                        }
-                        router.push('/calendario');
-                      }}
-                      className="flex-1 py-2.5 bg-white hover:bg-zinc-50 text-zinc-800 border border-zinc-300 font-extrabold text-[11px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] cursor-pointer"
-                    >
-                      📅 CALENDARIO
-                    </button>
-                  </div>
-                )}
-
-                {userRole === 'admin' && activeTab === 'Sin Anticipo' && (
-                  <div className="mt-2 flex flex-col gap-1.5 w-full">
-                    {r.last_notice_sent ? (
-                      <>
-                        <div className="w-full py-2 bg-zinc-100 text-zinc-600 border border-zinc-200/90 rounded-xl font-bold text-[10.5px] uppercase tracking-wider flex items-center justify-center gap-1.5">
-                          <span>ÚLTIMO AVISO ENVIADO</span>
-                          <span className="text-emerald-600">✅</span>
-                        </div>
-                        {!isPlatformBooking(r.channel, r.guest_name) && (
-                          <button
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              await handleCancelAndLiberate(r);
-                            }}
-                            className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white font-extrabold text-[11px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                          >
-                            ❌ CANCELAR Y LIBERAR HABITACIÓN
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      <button
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          await handleSendUltimoAviso(r);
-                        }}
-                        className="w-full py-2.5 bg-amber-600 hover:bg-amber-700 active:scale-[0.98] text-white font-extrabold text-[11px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                      >
-                        ⚠️ ENVIAR ÚLTIMO AVISO (MENSAJE 2)
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <ReservationList
+          items={groupedFiltered}
+          tab={activeTab}
+          resetKey={`${activeTab}|${search}|${startDate}|${endDate}`}
+          todayStr={todayStr}
+          isAdmin={userRole === 'admin'}
+          whatsappAlerts={whatsappAlerts}
+          actions={cardActions}
+        />
       )}
 
       {/* Modal de Detalles de Reserva */}
       {selectedRes && (
         <div 
           onClick={handleCloseModal}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-0 sm:p-4 transition-all duration-300"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 transition-all duration-300"
         >
           <div 
             onClick={e => e.stopPropagation()}
-            className="bg-white w-full sm:w-[400px] h-[85vh] sm:h-auto sm:max-h-[85vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom"
+            className="bg-white w-full sm:w-[400px] h-[85vh] sm:h-auto sm:max-h-[85vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-8"
           >
             {/* Cabecera Modal */}
             <div className="px-6 py-5 border-b border-zinc-100 flex items-center justify-between sticky top-0 bg-white z-10 font-sans">
@@ -4666,17 +3630,17 @@ function ReservasListInner() {
                 {userRole === 'admin' && selectedRes.id !== 'walkin' && (
                   <button
                    onClick={() => { setShowGuestPortalIframe(String(selectedRes.id)); setPortalIframeKey(prev => prev + 1); }}
-                    className="px-2.5 py-1 text-[11px] font-extrabold text-blue-700 bg-blue-50 border border-blue-150 hover:bg-blue-100 rounded-lg transition-all flex items-center gap-1 cursor-pointer select-none"
+                    className="px-2.5 py-1 text-[11px] font-extrabold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-all flex items-center gap-1 cursor-pointer select-none"
                   >
-                    🌐 Portal
+                    Portal
                   </button>
                 )}
                 {selectedRes.status !== 'cancelled' && userRole === 'admin' && (
                   <button
                     onClick={() => { setEditProof(EMPTY_PROOF); setIsEditingRes(!isEditingRes); }}
-                    className="px-2.5 py-1 text-[11px] font-bold text-zinc-650 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors cursor-pointer"
+                    className="px-2.5 py-1 text-[11px] font-bold text-zinc-600 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors cursor-pointer"
                   >
-                    {isEditingRes ? 'Cancelar' : 'Editar 📝'}
+                    {isEditingRes ? 'Cancelar' : 'Editar'}
                   </button>
                 )}
                 <button 
@@ -4689,7 +3653,7 @@ function ReservasListInner() {
             </div>
 
             {/* Contenido Modal */}
-            <div className="flex-1 overflow-y-auto overscroll-y-contain p-6 pb-28 space-y-6">
+            <div className="flex-1 overflow-y-auto overscroll-y-contain p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-6">
               
               {isEditingRes ? (
                 // Formulario de Edición Admin
@@ -4734,7 +3698,7 @@ function ReservasListInner() {
                                 value={editAdults}
                                 onChange={e => { const v = Number(e.target.value); adjustEditPriceForGuests(v, editChildren); setEditAdults(v); }}
                                 className={`w-full border border-zinc-200 rounded-xl px-3 py-2.5 outline-none text-[13px] font-semibold shadow-sm ${
-                                  isOtaRes ? 'bg-zinc-150 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900 cursor-pointer focus:border-zinc-400'
+                                  isOtaRes ? 'bg-zinc-100 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900 cursor-pointer focus:border-zinc-400'
                                 }`}
                               >
                                 {Array.from({ length: maxAdultOptions }, (_, i) => i + 1).map(n => (
@@ -4749,7 +3713,7 @@ function ReservasListInner() {
                                 value={editChildren}
                                 onChange={e => { const v = Number(e.target.value); adjustEditPriceForGuests(editAdults, v); setEditChildren(v); }}
                                 className={`w-full border border-zinc-200 rounded-xl px-3 py-2.5 outline-none text-[13px] font-semibold shadow-sm ${
-                                  isOtaRes ? 'bg-zinc-150 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900 cursor-pointer focus:border-zinc-400'
+                                  isOtaRes ? 'bg-zinc-100 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900 cursor-pointer focus:border-zinc-400'
                                 }`}
                               >
                                 {Array.from({ length: maxChildOptions + 1 }, (_, i) => i).map(n => (
@@ -4776,8 +3740,8 @@ function ReservasListInner() {
                   <div className="bg-zinc-50 border border-zinc-200/80 p-4 rounded-2xl space-y-3 shadow-[0_2px_8px_rgba(0,0,0,0.01)] text-left">
                     <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block">Fechas de Estancia</span>
                     {isCheckedIn && (
-                      <div className="bg-amber-50 border border-amber-200 text-amber-850 text-[11px] font-bold p-3 rounded-xl leading-snug">
-                        ⚠️ Para modificar las fechas de un huésped "En Casa", por favor cancela la edición y utiliza el botón verde <b>"En Casa (Extender Estancia 🗓️)"</b> en el panel de detalles para asegurar el registro correcto en finanzas.
+                      <div className="bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold p-3 rounded-xl leading-snug">
+                        Para modificar las fechas de un huésped "En Casa", por favor cancela la edición y utiliza el botón verde <b>"En Casa (Extender Estancia)"</b> en el panel de detalles para asegurar el registro correcto en finanzas.
                       </div>
                     )}
                     <div className="grid grid-cols-2 gap-3">
@@ -4869,7 +3833,7 @@ function ReservasListInner() {
                       <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-0.5">Habitación Asignada</span>
                       <span className="text-[14px] font-bold text-zinc-900 mt-0.5">{selectedRes.room_name || 'Sin asignar'}</span>
                     </div>
-                    <span className="text-[10px] text-zinc-455 font-bold italic shrink-0">Bypass de reasignación*</span>
+                    <span className="text-[10px] text-zinc-500 font-bold italic shrink-0">Bypass de reasignación*</span>
                   </div>
 
                   {/* 4. Canal reservado */}
@@ -4908,7 +3872,7 @@ function ReservasListInner() {
                                 <BedDouble size={13} className="text-blue-500" />
                                 {member.room_name}
                               </span>
-                              <span className="text-[9.5px] font-bold text-blue-400">
+                              <span className="text-[10px] font-bold text-blue-400">
                                 ID: {member.id}
                               </span>
                             </div>
@@ -4922,7 +3886,7 @@ function ReservasListInner() {
                             {/* Pax */}
                             <div className="grid grid-cols-2 gap-3">
                               <div>
-                                <label className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Adultos</label>
+                                <label className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Adultos</label>
                                 <select
                                   disabled={isMemberOta}
                                   value={member.num_adult}
@@ -4931,7 +3895,7 @@ function ReservasListInner() {
                                     setEditGroupMembers(prev => prev.map(m => m.id === member.id ? { ...m, num_adult: val } : m));
                                   }}
                                   className={`w-full border border-zinc-200 rounded-xl px-2.5 py-2 outline-none text-[12px] font-semibold shadow-sm ${
-                                    isMemberOta ? 'bg-zinc-150 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900 cursor-pointer focus:border-zinc-400'
+                                    isMemberOta ? 'bg-zinc-100 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900 cursor-pointer focus:border-zinc-400'
                                   }`}
                                 >
                                   {Array.from({ length: maxAdultOptions }, (_, i) => i + 1).map(n => (
@@ -4940,7 +3904,7 @@ function ReservasListInner() {
                                 </select>
                               </div>
                               <div>
-                                <label className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Niños</label>
+                                <label className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Niños</label>
                                 <select
                                   disabled={isMemberOta}
                                   value={member.num_child}
@@ -4949,7 +3913,7 @@ function ReservasListInner() {
                                     setEditGroupMembers(prev => prev.map(m => m.id === member.id ? { ...m, num_child: val } : m));
                                   }}
                                   className={`w-full border border-zinc-200 rounded-xl px-2.5 py-2 outline-none text-[12px] font-semibold shadow-sm ${
-                                    isMemberOta ? 'bg-zinc-150 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900 cursor-pointer focus:border-zinc-400'
+                                    isMemberOta ? 'bg-zinc-100 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900 cursor-pointer focus:border-zinc-400'
                                   }`}
                                 >
                                   {Array.from({ length: maxChildOptions + 1 }, (_, i) => i).map(n => (
@@ -4968,7 +3932,7 @@ function ReservasListInner() {
                             {/* Tarifa diaria */}
                             <div className="grid grid-cols-2 gap-3 pt-1">
                               <div>
-                                <label className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Tarifa diaria</label>
+                                <label className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Tarifa diaria</label>
                                 <div className="relative">
                                   <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-zinc-400 text-xs">$</span>
                                   <input
@@ -4986,14 +3950,14 @@ function ReservasListInner() {
                                       }));
                                     }}
                                     className={`w-full border border-zinc-200 rounded-xl py-2 pl-6 pr-2 font-bold text-[13px] focus:outline-none focus:ring-2 focus:ring-zinc-900/10 shadow-sm ${
-                                      isMemberOta ? 'bg-zinc-150 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900'
+                                      isMemberOta ? 'bg-zinc-100 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900'
                                     }`}
                                   />
                                 </div>
                               </div>
 
                               <div>
-                                <label className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Total Habitación</label>
+                                <label className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Total Habitación</label>
                                 <div className="relative">
                                   <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-zinc-400 text-xs">$</span>
                                   <input
@@ -5008,7 +3972,7 @@ function ReservasListInner() {
 
                             {/* Anticipo */}
                             <div>
-                              <label className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Anticipo de Habitación</label>
+                              <label className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider pl-0.5 mb-1 block">Anticipo de Habitación</label>
                               <div className="relative">
                                 <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-zinc-400 text-xs">$</span>
                                 <input
@@ -5059,7 +4023,7 @@ function ReservasListInner() {
                               }
                             }}
                             className={`w-full border border-zinc-200 rounded-xl py-2.5 pl-7 pr-4 font-bold text-[14px] focus:outline-none focus:ring-2 focus:ring-zinc-900/10 shadow-sm ${
-                              isOtaRes ? 'bg-zinc-150 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900'
+                              isOtaRes ? 'bg-zinc-100 text-zinc-400 cursor-not-allowed border-zinc-100' : 'bg-white text-zinc-900'
                             }`}
                           />
                         </div>
@@ -5069,7 +4033,7 @@ function ReservasListInner() {
                       <div className="bg-zinc-50 border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)]">
                         <label className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest pl-0.5 mb-1.5 block">Total de la reserva</label>
                         <div className="relative">
-                          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-zinc-450 text-sm">$</span>
+                          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-zinc-500 text-sm">$</span>
                           <input
                             type="number"
                             value={editPrice}
@@ -5128,16 +4092,7 @@ function ReservasListInner() {
                   </div>
 
                   {/* 9. Fecha check in- días de estancia- fecha check Out */}
-                  <div className="bg-zinc-50 border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)]">
-                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-1">Check-in · Estancia · Check-out</span>
-                    <div className="flex items-center justify-between text-[13px] font-semibold text-zinc-900 mt-1 bg-white border border-zinc-150 p-3 rounded-xl">
-                      <span>{selectedRes.check_in ? format(parseISO(selectedRes.check_in), 'dd MMM yyyy', { locale: es }) : '—'}</span>
-                      <span className="bg-zinc-100 text-zinc-700 px-2.5 py-0.5 rounded-lg font-bold text-[11px] shrink-0 border border-zinc-200">
-                        {selectedRes.nights} noche{selectedRes.nights !== 1 ? 's' : ''}
-                      </span>
-                      <span>{selectedRes.check_out ? format(parseISO(selectedRes.check_out), 'dd MMM yyyy', { locale: es }) : '—'}</span>
-                    </div>
-                  </div>
+                  <StayDates reserva={selectedRes} />
 
                   {/* Observaciones / Notas */}
                   <div>
@@ -5155,7 +4110,7 @@ function ReservasListInner() {
                     disabled={saveEditLoading}
                     className="w-full bg-zinc-900 hover:bg-zinc-950 text-white font-extrabold text-[12px] tracking-wide uppercase py-3.5 rounded-2xl transition-all cursor-pointer shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    {saveEditLoading ? 'Guardando Cambios...' : '💾 Guardar Cambios'}
+                    {saveEditLoading ? 'Guardando Cambios...' : 'Guardar Cambios'}
                   </button>
                 </div>
               
@@ -5227,7 +4182,7 @@ function ReservasListInner() {
                             className="flex-1 border-2 border-dashed border-zinc-200 hover:border-zinc-300 hover:bg-zinc-100 bg-zinc-50 rounded-2xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-all outline-none"
                           >
                             <Camera size={18} className="text-zinc-500" />
-                            <span className="text-[11px] font-extrabold text-zinc-700">Tomar Foto 📸</span>
+                            <span className="text-[11px] font-extrabold text-zinc-700">Tomar Foto</span>
                           </button>
                           <button
                             type="button"
@@ -5235,14 +4190,14 @@ function ReservasListInner() {
                             className="flex-1 border-2 border-dashed border-zinc-200 hover:border-zinc-300 hover:bg-zinc-100 bg-zinc-50 rounded-2xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-all outline-none"
                           >
                             <Upload size={18} className="text-zinc-500" />
-                            <span className="text-[11px] font-extrabold text-zinc-700">Subir Archivo 📁</span>
+                            <span className="text-[11px] font-extrabold text-zinc-700">Subir Archivo</span>
                           </button>
                         </div>
                       ) : (
                         <div className="space-y-2 animate-in fade-in duration-200">
                           <div 
                             onClick={() => setZoomImage(dniPreview)}
-                            className="relative rounded-2xl overflow-hidden border border-zinc-200 shadow-sm bg-white cursor-zoom-in hover:brightness-95 transition-all"
+                            className="relative rounded-2xl overflow-hidden border border-zinc-200 shadow-sm bg-white cursor-zoom-in-95 hover:brightness-95 transition-all"
                           >
                             <img src={dniPreview} alt="DNI Preview" className="w-full h-36 object-cover" />
                           </div>
@@ -5252,14 +4207,14 @@ function ReservasListInner() {
                               onClick={() => docInputCameraRef.current?.click()}
                               className="flex-1 py-2.5 bg-zinc-900 hover:bg-zinc-950 text-white text-[11px] font-extrabold rounded-xl transition-all shadow-md flex items-center justify-center gap-1 cursor-pointer active:scale-98"
                             >
-                              <Camera size={13} /> Cámara 📸
+                              <Camera size={13} /> Cámara
                             </button>
                             <button
                               type="button"
                               onClick={() => docInputGalleryRef.current?.click()}
                               className="flex-1 py-2.5 bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 text-[11px] font-extrabold rounded-xl transition-all shadow-sm flex items-center justify-center gap-1 cursor-pointer active:scale-98"
                             >
-                              <Upload size={13} /> Galería 📁
+                              <Upload size={13} /> Galería
                             </button>
                             <button
                               type="button"
@@ -5291,10 +4246,10 @@ function ReservasListInner() {
                           className={`flex-1 py-1.5 text-[11px] font-extrabold rounded-lg transition-all border-none cursor-pointer ${
                             checkInSelectedIds.length === groupBookings.length
                               ? 'bg-white text-zinc-950 shadow-sm'
-                              : 'text-zinc-550 hover:text-zinc-700 bg-transparent'
+                              : 'text-zinc-600 hover:text-zinc-700 bg-transparent'
                           }`}
                         >
-                          👥 Check-In Grupal (Todas)
+                          Check-In Grupal (Todas)
                         </button>
                         <button
                           type="button"
@@ -5302,10 +4257,10 @@ function ReservasListInner() {
                           className={`flex-1 py-1.5 text-[11px] font-extrabold rounded-lg transition-all border-none cursor-pointer ${
                             checkInSelectedIds.length === 1 && checkInSelectedIds.includes(String(selectedRes.id))
                               ? 'bg-white text-zinc-950 shadow-sm'
-                              : 'text-zinc-550 hover:text-zinc-700 bg-transparent'
+                              : 'text-zinc-600 hover:text-zinc-700 bg-transparent'
                           }`}
                         >
-                          👤 Check-In Individual (Solo ésta)
+                          Check-In Individual (Solo ésta)
                         </button>
                       </div>
 
@@ -5342,7 +4297,7 @@ function ReservasListInner() {
                                         <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-black tracking-wide shrink-0 ${
                                           isSel ? 'bg-blue-600 text-white shadow-xs' : 'bg-blue-100 text-blue-800 border border-blue-200'
                                         }`}>
-                                          🚪 Hab. {roomNum}
+                                          Hab. {roomNum}
                                         </span>
                                       )}
                                       <span className={`text-[12.5px] font-bold leading-snug break-words ${isSel ? 'text-blue-950 font-extrabold' : 'text-zinc-800'}`}>
@@ -5350,7 +4305,7 @@ function ReservasListInner() {
                                       </span>
                                     </div>
                                   </div>
-                                  <span className="text-[10px] font-extrabold text-zinc-550 shrink-0 mt-0.5">
+                                  <span className="text-[10px] font-extrabold text-zinc-600 shrink-0 mt-0.5">
                                     Adeudo: {fmtCurrency(bBal, b.guest_name)}
                                   </span>
                                 </div>
@@ -5424,7 +4379,7 @@ function ReservasListInner() {
 
                       return (
                         <div className="space-y-4">
-                          <div className="bg-zinc-50 border border-zinc-250 rounded-2xl p-4 shadow-sm animate-in fade-in duration-300">
+                          <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-4 shadow-sm animate-in fade-in duration-300">
                             <span className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-widest block mb-2 text-left">
                               Dispersión de Pago Automatizada ({channel})
                             </span>
@@ -5451,7 +4406,7 @@ function ReservasListInner() {
 
                     return (
                       <div className="space-y-4">
-                        <div className="bg-rose-50 border border-rose-250 rounded-2xl p-4 flex items-center justify-between shadow-sm animate-in fade-in duration-300">
+                        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-center justify-between shadow-sm animate-in fade-in duration-300">
                           <div className="space-y-0.5">
                             <span className="text-[10px] font-extrabold text-rose-800 uppercase tracking-widest block">
                               Adeudo por Pagar
@@ -5468,27 +4423,7 @@ function ReservasListInner() {
                         </div>
 
                         <p className="text-[12px] font-bold text-zinc-500 uppercase tracking-widest mb-1 pt-3 border-t border-zinc-100">Registrar Pago</p>
-                        <div className="flex gap-2 mb-2">
-                          {[
-                            { id: 'efectivo', label: 'Efectivo', icon: Wallet },
-                            { id: 'tarjeta', label: 'Tarjeta', icon: BedDouble },
-                            { id: 'transferencia', label: 'Transf.', icon: Send }
-                          ].map(m => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => { setPaymentMethod(m.id); setPaymentReference(''); setPaymentEnvelope(''); }}
-                              className={`flex-1 py-3 border-[2px] rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
-                                paymentMethod === m.id
-                                  ? 'border-zinc-900 bg-zinc-900 text-white shadow-sm'
-                                  : 'border-zinc-200 bg-white text-zinc-650 hover:bg-zinc-50'
-                              }`}
-                            >
-                              <m.icon size={15} />
-                              <span className="text-[11px] font-bold">{m.label}</span>
-                            </button>
-                          ))}
-                        </div>
+                        <MethodButtons value={paymentMethod} onChange={method => { setPaymentMethod(method); setPaymentReference(''); setPaymentEnvelope(''); }} />
 
                         <div className="mb-2">
                           <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1.5">
@@ -5523,34 +4458,7 @@ function ReservasListInner() {
                             className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 outline-none text-[13px] focus:ring-2 focus:ring-zinc-900/10 font-medium text-zinc-900 cursor-pointer"
                           >
                             <option value="" disabled>Selecciona una opción</option>
-                            {paymentMethod === 'efectivo' ? (
-                              cashAccounts(accounts, selectedRes?.guest_name).map(a => (
-<option key={a.id} value={a.id}>{a.name}</option>
-))
-                            ) : (
-                              accounts
-                                .filter(a => {
-                                  const isUSD = selectedRes?.guest_name?.toUpperCase().includes('(US DOLLARS)');
-                                  if (isUSD) {
-                                    const isUSDAcc = a.currency?.toUpperCase() === 'USD';
-                                    if (!isUSDAcc) return false;
-                                    const name = a.name.trim().toUpperCase();
-                                    return !name.includes('EFE') && !name.includes('CASH');
-                                  } else {
-                                    const name = a.name.trim().toUpperCase();
-                                    if (paymentMethod === 'tarjeta') {
-                                      return name === 'HSBC FISCAL' || name === 'MERCADO PAGO';
-                                    }
-                                    if (paymentMethod === 'transferencia') {
-                                      return a.group_type === 'BANCOS' || a.group_type === 'EXTRANJERO';
-                                    }
-                                    return false;
-                                  }
-                                })
-                                .map(a => (
-                                  <option key={a.id} value={a.id}>{a.name}</option>
-                                ))
-                            )}
+                            {accountsForMethod(accounts, paymentMethod, isUsdGuest(selectedRes?.guest_name)).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                           </select>
                         </div>
 
@@ -5569,104 +4477,8 @@ function ReservasListInner() {
 
                         {/* ADJUNTAR VOUCHER DE PAGO TPV / COMPROBANTE DE TRANSFERENCIA (OBLIGATORIO) */}
                         {(paymentMethod === 'tarjeta' || paymentMethod === 'transferencia') && (
-                          <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-2xl space-y-3 mb-2 animate-in fade-in duration-200">
-                            <div className="flex items-center justify-between">
-                              <h4 className="text-[12px] font-extrabold text-amber-950 uppercase tracking-wider flex items-center gap-1.5">
-                                <CreditCard size={15} className="text-amber-600" />
-                                <span>Voucher TPV / Comprobante de Pago</span>
-                              </h4>
-                              <span className="text-[10px] font-extrabold text-red-600 bg-red-100 border border-red-200 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                                * OBLIGATORIO
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-amber-900 font-medium leading-relaxed">
-                              Has seleccionado pago con <strong>{paymentMethod === 'tarjeta' ? 'Tarjeta (TPV)' : 'Transferencia'}</strong>. Es obligatorio adjuntar la foto del comprobante / voucher para documentar la reservación.
-                            </p>
-
-                            {voucherUploadLoading ? (
-                              <div className="border border-amber-200 bg-white/80 rounded-2xl h-24 flex flex-col items-center justify-center gap-2">
-                                <Loader2 className="w-5 h-5 text-amber-600 animate-spin" />
-                                <span className="text-[12px] font-bold text-amber-800">Procesando voucher...</span>
-                              </div>
-                            ) : !voucherPreview ? (
-                              <div className="border-2 border-dashed border-amber-300 bg-white/70 rounded-2xl p-4 flex flex-col items-center gap-3">
-                                <span className="text-[11px] font-bold text-amber-800 uppercase tracking-widest text-center">
-                                  Subir Voucher TPV / Comprobante
-                                </span>
-                                <div className="flex gap-2 w-full">
-                                  <button
-                                    type="button"
-                                    onClick={() => fileVoucherCameraRef.current?.click()}
-                                    className="flex-1 py-3 bg-amber-900 hover:bg-amber-950 text-white text-[12px] font-extrabold rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
-                                  >
-                                    <Camera size={15} /> Cámara 📸
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => fileVoucherGalleryRef.current?.click()}
-                                    className="flex-1 py-3 bg-white border border-amber-300 text-amber-950 text-[12px] font-extrabold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-98 hover:bg-amber-50"
-                                  >
-                                    <Upload size={14} className="text-amber-700" /> Cargar Archivo 📁
-                                  </button>
-                                </div>
-                                <input
-                                  type="file" accept="image/*" capture="environment"
-                                  ref={fileVoucherCameraRef} onChange={handleVoucherUpload} className="hidden"
-                                />
-                                <input
-                                  type="file" accept="image/*,application/pdf"
-                                  ref={fileVoucherGalleryRef} onChange={handleVoucherUpload} className="hidden"
-                                />
-                              </div>
-                            ) : (
-                              <div className="space-y-2 animate-in fade-in duration-200">
-                                <div 
-                                  onClick={() => setZoomImage(voucherPreview)}
-                                  className="relative rounded-2xl border border-amber-300 shadow-sm bg-white cursor-zoom-in hover:brightness-95 transition-all overflow-hidden"
-                                >
-                                  <img src={voucherPreview} alt="Voucher Preview" className="w-full h-36 object-cover" />
-                                  <div className="absolute top-2 right-2 bg-black/60 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
-                                    <CheckCircle2 size={12} className="text-emerald-400" /> Voucher Cargado
-                                  </div>
-                                </div>
-                                <div className="flex gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => fileVoucherCameraRef.current?.click()}
-                                    className="flex-1 py-2 bg-amber-900 hover:bg-amber-950 text-white text-[11px] font-extrabold rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
-                                  >
-                                    <Camera size={13} /> Cambiar Foto 📸
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => fileVoucherGalleryRef.current?.click()}
-                                    className="flex-1 py-2 bg-white border border-amber-300 text-amber-950 text-[11px] font-extrabold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-98 hover:bg-amber-50"
-                                  >
-                                    <Upload size={13} className="text-amber-700" /> Galería 📁
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setVoucherPreview(null);
-                                      setVoucherFile(null);
-                                    }}
-                                    className="px-3 bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 flex items-center justify-center rounded-xl transition-all cursor-pointer shadow-sm active:scale-98"
-                                    title="Eliminar voucher"
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
-                                </div>
-                                <input
-                                  type="file" accept="image/*" capture="environment"
-                                  ref={fileVoucherCameraRef} onChange={handleVoucherUpload} className="hidden"
-                                />
-                                <input
-                                  type="file" accept="image/*,application/pdf"
-                                  ref={fileVoucherGalleryRef} onChange={handleVoucherUpload} className="hidden"
-                                />
-                              </div>
-                            )}
-                          </div>
+                          <VoucherCard byCard={paymentMethod === 'tarjeta'} loading={voucherUploadLoading} preview={voucherPreview}
+                            onFile={handleVoucherUpload} onRemove={() => { setVoucherPreview(null); setVoucherFile(null); }} onZoom={setZoomImage} />
                         )}
                       </div>
                     );
@@ -5786,7 +4598,7 @@ function ReservasListInner() {
                         }}
                         className="text-[11px] font-bold text-blue-600 hover:text-blue-700 bg-blue-50/50 hover:bg-blue-100/50 border border-blue-100 px-2.5 py-1.5 rounded-xl transition-colors cursor-pointer"
                       >
-                        Reasignar 🔀
+                        Reasignar
                       </button>
                     )}
                   </div>
@@ -5832,14 +4644,14 @@ function ReservasListInner() {
                                   }}
                                   className="px-2.5 py-1 text-[10px] font-extrabold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg transition-all cursor-pointer uppercase select-none active:scale-[0.97] flex items-center gap-1 shadow-2xs"
                                 >
-                                  🔓 Separar Grupo
+                                  Separar Grupo
                                 </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     const allMembers = groupBookings;
-                                    const groupCard = buildGroupCard(allMembers);
+                                    const groupCard = buildGroupCard(allMembers, capacitySettings);
                                     if (groupCard) {
                                       const memberIds = allMembers.map((m: any) => String(m.id));
                                       setSeparatedGroupIds(prev => prev.filter(id => !memberIds.includes(id)));
@@ -5851,13 +4663,13 @@ function ReservasListInner() {
                                   }}
                                   className="px-2.5 py-1 text-[10px] font-extrabold text-blue-800 bg-blue-100 hover:bg-blue-200 border border-blue-300 rounded-lg transition-all cursor-pointer uppercase select-none active:scale-[0.97] flex items-center gap-1 shadow-2xs"
                                 >
-                                  🔗 Consolidar Grupo
+                                  Consolidar Grupo
                                 </button>
                               )}
 
                               {totalGroupBalance > 0 && (
                                 <div className="text-right shrink-0">
-                                  <span className="text-[9px] font-bold text-rose-500 uppercase tracking-wider block">Adeudo Total</span>
+                                  <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider block">Adeudo Total</span>
                                   <span className="text-[13px] font-black text-rose-600 bg-rose-50 border border-rose-100 px-2 py-0.5 rounded-lg">
                                     {fmtCurrency(totalGroupBalance, selectedRes.guest_name)}
                                   </span>
@@ -5870,13 +4682,13 @@ function ReservasListInner() {
                         {selectedRes.is_group_card ? (
                           <div className="bg-blue-50/80 border border-blue-200/80 p-3 rounded-2xl text-left shadow-2xs">
                             <p className="text-[11px] text-blue-950 font-bold leading-relaxed">
-                              👥 <b>Estás viendo el grupo consolidado.</b> Al hacer clic en <b>"Editar 📝"</b> arriba podrás modificar huéspedes, fechas, anticipos y balance de todo el grupo a la vez. O usa el botón <b>"🔓 Separar Grupo"</b> para desglosar y gestionar cada habitación individualmente.
+                              <b>Estás viendo el grupo consolidado.</b> Al hacer clic en <b>"Editar"</b> arriba podrás modificar huéspedes, fechas, anticipos y balance de todo el grupo a la vez. O usa el botón <b>"Separar Grupo"</b> para desglosar y gestionar cada habitación individualmente.
                             </p>
                           </div>
                         ) : (
                           <div className="bg-amber-50/80 border border-amber-200/80 p-3 rounded-2xl text-left shadow-2xs">
                             <p className="text-[11px] text-amber-950 font-bold leading-relaxed">
-                              🏢 <b>Estás viendo esta habitación individualmente.</b> Los cambios de tarifa, anticipo o pax se aplicarán únicamente a esta habitación. Para volver a unirlas en una sola pantalla consolidada, haz clic en <b>"🔗 Consolidar Grupo"</b>.
+                              <b>Estás viendo esta habitación individualmente.</b> Los cambios de tarifa, anticipo o pax se aplicarán únicamente a esta habitación. Para volver a unirlas en una sola pantalla consolidada, haz clic en <b>"Consolidar Grupo"</b>.
                             </p>
                           </div>
                         )}
@@ -5891,7 +4703,7 @@ function ReservasListInner() {
                                 <span className="font-bold text-blue-800 flex items-center gap-1.5 flex-wrap">
                                   <BedDouble size={11} className="text-blue-500 shrink-0" />
                                   {b.room_name || b.room}
-                                  {isCurrent && <span className="text-[8px] font-extrabold text-blue-600 bg-blue-50 border border-blue-200 px-1 py-0.5 rounded">ACTUAL</span>}
+                                  {isCurrent && <span className="text-[10px] font-extrabold text-blue-600 bg-blue-50 border border-blue-200 px-1 py-0.5 rounded">ACTUAL</span>}
                                   {(() => {
                                     const total = (b.display_num_adult !== undefined ? b.display_num_adult : (b.num_adult || 0)) + 
                                                   (b.display_num_child !== undefined ? b.display_num_child : (b.num_child || 0));
@@ -5899,8 +4711,8 @@ function ReservasListInner() {
                                     const baseCapacity = getCapacityRules(b.room_name || b.room || '', capacitySettings || undefined).base;
                                     const isExtra = total > baseCapacity;
                                     return (
-                                      <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8.5px] font-bold border ${isExtra ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-zinc-50 border-zinc-200 text-zinc-600'}`}>
-                                        👤 {total} {total === 1 ? 'huésped' : 'huéspedes'}
+                                      <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold border ${isExtra ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-zinc-50 border-zinc-200 text-zinc-600'}`}>
+                                        {total} {total === 1 ? 'huésped' : 'huéspedes'}
                                         {isExtra && <span className="text-amber-500 font-black">+extra</span>}
                                       </span>
                                     );
@@ -5923,17 +4735,17 @@ function ReservasListInner() {
                                               window.history.replaceState(null, '', `/reservas?id=${b.id}`);
                                             }
                                           }}
-                                          className="text-[9.5px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-150 hover:bg-indigo-100 px-1.5 py-0.5 rounded transition-all cursor-pointer active:scale-95"
+                                          className="text-[10px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 px-1.5 py-0.5 rounded transition-all cursor-pointer active:scale-95"
                                         >
-                                          Seleccionar 🔎
+                                          Seleccionar
                                         </button>
                                       )}
                                       <button
                                         type="button"
                                         onClick={() => { setShowReassignModal(true); setReassigningRes(b); }}
-                                        className="text-[9.5px] font-extrabold text-blue-600 bg-blue-50 border border-blue-100 hover:bg-blue-100 px-1.5 py-0.5 rounded transition-all cursor-pointer active:scale-95"
+                                        className="text-[10px] font-extrabold text-blue-600 bg-blue-50 border border-blue-100 hover:bg-blue-100 px-1.5 py-0.5 rounded transition-all cursor-pointer active:scale-95"
                                       >
-                                        Reasignar 🔀
+                                        Reasignar
                                       </button>
                                     </>
                                   )}
@@ -5948,7 +4760,7 @@ function ReservasListInner() {
                         <div className="pt-2 border-t border-blue-200/60 flex items-center justify-between gap-3 flex-wrap">
                           <div className="flex-1 text-left min-w-[200px]">
                             <p className="text-[10px] font-semibold text-blue-600 leading-tight">
-                              💡 Al registrar un anticipo, puedes distribuirlo proporcionalmente en todas las habitaciones del grupo.
+                              Al registrar un anticipo, puedes distribuirlo proporcionalmente en todas las habitaciones del grupo.
                             </p>
                             {totalGroupBalance > 0 && (
                               <p className="text-[11px] font-extrabold text-blue-900 mt-1">
@@ -5962,7 +4774,7 @@ function ReservasListInner() {
                             disabled={rebalancingGroup}
                             className="shrink-0 px-2.5 py-1.5 text-[10px] font-extrabold bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-all cursor-pointer shadow-sm"
                           >
-                            {rebalancingGroup ? 'Rebalanceando...' : '⚖️ Rebalancear anticipos'}
+                            {rebalancingGroup ? 'Rebalanceando...' : 'Rebalancear anticipos'}
                           </button>
                         </div>
                       </div>
@@ -6006,7 +4818,7 @@ function ReservasListInner() {
                           })}
                         </div>
                         <div className="pt-2 border-t border-zinc-200/80 flex justify-between items-center text-[12px]">
-                          <span className="font-extrabold text-zinc-500 uppercase tracking-wider text-[9.5px]">Total Diario del Grupo:</span>
+                          <span className="font-extrabold text-zinc-500 uppercase tracking-wider text-[10px]">Total Diario del Grupo:</span>
                           <span className="font-black text-zinc-900">
                             {fmtCurrency(
                               selectedRes.group_members.reduce((sum: number, m: any) => {
@@ -6042,7 +4854,7 @@ function ReservasListInner() {
                             {fmtCurrency(groupBookings.reduce((sum: number, b: any) => sum + Number(b.price_estimate || b.price || 0), 0), selectedRes.guest_name)}
                           </p>
                           {!selectedRes.is_group_card && (
-                            <span className="text-[9.5px] text-zinc-400 block mt-0.5">(Habitación actual: {fmtCurrency(selectedRes.price_estimate || 0, selectedRes.guest_name)})</span>
+                            <span className="text-[10px] text-zinc-400 block mt-0.5">(Habitación actual: {fmtCurrency(selectedRes.price_estimate || 0, selectedRes.guest_name)})</span>
                           )}
                         </>
                       ) : (
@@ -6110,7 +4922,7 @@ function ReservasListInner() {
                             )}
                           </p>
                           {!selectedRes.is_group_card && (
-                            <span className="text-[9.5px] text-zinc-400 block mt-0.5">(Habitación actual: {fmtCurrency(selectedRes.deposit || 0, selectedRes.guest_name)})</span>
+                            <span className="text-[10px] text-zinc-400 block mt-0.5">(Habitación actual: {fmtCurrency(selectedRes.deposit || 0, selectedRes.guest_name)})</span>
                           )}
                         </>
                       ) : (
@@ -6142,9 +4954,9 @@ function ReservasListInner() {
                         return (
                           <>
                             <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-0.5">
-                              {isGroup ? '👥 Adeudo Total del Grupo (Consolidado)' : 'Adeudo Pendiente'}
+                              {isGroup ? 'Adeudo Total del Grupo (Consolidado)' : 'Adeudo Pendiente'}
                             </span>
-                            <p className={`text-[15px] font-black mt-0.5 ${balanceVal > 0 ? 'text-amber-600' : 'text-zinc-650'}`}>
+                            <p className={`text-[15px] font-black mt-0.5 ${balanceVal > 0 ? 'text-amber-600' : 'text-zinc-600'}`}>
                               {fmtCurrency(balanceVal, selectedRes.guest_name)}
                             </p>
                           </>
@@ -6154,16 +4966,7 @@ function ReservasListInner() {
                   </div>
 
                   {/* 9. Fecha check in- días de estancia- fecha check Out */}
-                  <div className="bg-zinc-50 border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)]">
-                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-1">Check-in · Estancia · Check-out</span>
-                    <div className="flex items-center justify-between text-[13px] font-semibold text-zinc-900 mt-1 bg-white border border-zinc-150 p-3 rounded-xl">
-                      <span>{selectedRes.check_in ? format(parseISO(selectedRes.check_in), 'dd MMM yyyy', { locale: es }) : '—'}</span>
-                      <span className="bg-zinc-100 text-zinc-700 px-2.5 py-0.5 rounded-lg font-bold text-[11px] shrink-0 border border-zinc-200">
-                        {selectedRes.nights} noche{selectedRes.nights !== 1 ? 's' : ''}
-                      </span>
-                      <span>{selectedRes.check_out ? format(parseISO(selectedRes.check_out), 'dd MMM yyyy', { locale: es }) : '—'}</span>
-                    </div>
-                  </div>
+                  <StayDates reserva={selectedRes} />
 
                   {/* OBSERVACIONES DE LA RESERVA (Editable desde Admin en cualquier momento) */}
                   <div className="bg-amber-50/60 border border-amber-200 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)] text-left space-y-2.5 mt-1">
@@ -6181,7 +4984,7 @@ function ReservasListInner() {
                           }}
                           className="text-[10.5px] font-extrabold bg-amber-100 hover:bg-amber-200 text-amber-900 px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 shadow-xs"
                         >
-                          <Edit size={11} /> Editar Observaciones 📝
+                          <Edit size={11} /> Editar Observaciones
                         </button>
                       ) : (
                         <button
@@ -6225,9 +5028,9 @@ function ReservasListInner() {
                     <div className="bg-zinc-50 border border-zinc-200/85 p-4 rounded-2xl mt-1">
                       <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-2">Identificación del Huésped</span>
                       {userRole === 'recepcion' && selectedRes.check_in && selectedRes.check_in > todayStr ? (
-                        <div className="flex items-center gap-2.5 px-4 py-3 bg-zinc-100 border border-zinc-205 text-zinc-450 font-bold rounded-xl text-[12px] shadow-sm select-none">
+                        <div className="flex items-center gap-2.5 px-4 py-3 bg-zinc-100 border border-zinc-200 text-zinc-500 font-bold rounded-xl text-[12px] shadow-sm select-none">
                           <Lock size={15} className="text-zinc-400 shrink-0" />
-                          <span>🔒 Oculto hasta el día de llegada ({format(parseISO(selectedRes.check_in), 'dd MMM yyyy', { locale: es })})</span>
+                          <span>Oculto hasta el día de llegada ({format(parseISO(selectedRes.check_in), 'dd MMM yyyy', { locale: es })})</span>
                         </div>
                       ) : (
                         <a 
@@ -6263,7 +5066,7 @@ function ReservasListInner() {
                           className="flex items-center gap-2.5 px-4 py-3 bg-white border border-amber-200 hover:bg-amber-50 text-amber-900 hover:text-amber-950 font-bold rounded-xl text-[12.5px] transition-all cursor-pointer shadow-sm w-full"
                         >
                           <CreditCard size={15} className="text-amber-600 shrink-0" />
-                          <span>Ver Voucher TPV / Comprobante 💳 ↗</span>
+                          <span>Ver Voucher TPV / Comprobante ↗</span>
                         </a>
                       </div>
                     );
@@ -6278,7 +5081,6 @@ function ReservasListInner() {
                         {selectedRes.transfer_receipts.map((receipt: any) => {
                           const isPending = receipt.status === 'pending';
                           const isApproved = receipt.status === 'approved';
-                          const isRejected = receipt.status === 'rejected';
                           const isProcessing = approvingReceiptId === receipt.id;
 
                           return (
@@ -6314,13 +5116,13 @@ function ReservasListInner() {
                               {/* Detalles */}
                               <div className="grid grid-cols-2 gap-2 text-[11px] font-medium text-zinc-500 bg-zinc-50 p-2 rounded-lg">
                                 <div>
-                                  <span className="block text-[8px] font-bold text-zinc-400 uppercase tracking-wider">Fecha de Envío</span>
+                                  <span className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Fecha de Envío</span>
                                   <span className="text-zinc-800 font-semibold">
                                     {receipt.created_at ? new Date(receipt.created_at).toLocaleString('es-MX') : '—'}
                                   </span>
                                 </div>
                                 <div>
-                                  <span className="block text-[8px] font-bold text-zinc-400 uppercase tracking-wider">Registrado por</span>
+                                  <span className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Registrado por</span>
                                   <span className="text-zinc-800 font-semibold truncate block">
                                     {receipt.guest_name || 'Huésped'}
                                   </span>
@@ -6330,8 +5132,8 @@ function ReservasListInner() {
                               {receipt.notes && (
                                 <div className="bg-blue-50/70 border border-blue-200/80 p-2.5 rounded-xl text-[11px] text-blue-950 font-medium space-y-1">
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[9px] font-extrabold text-blue-700 uppercase tracking-wider flex items-center gap-1">
-                                      🏦 Cuenta / Método Destino:
+                                    <span className="text-[10px] font-extrabold text-blue-700 uppercase tracking-wider flex items-center gap-1">
+                                      Cuenta / Método Destino:
                                     </span>
                                     <span className="font-black text-blue-900 bg-white px-2 py-0.5 rounded-md border border-blue-200 shadow-2xs">
                                       {receipt.notes.includes('[Banco Destino:')
@@ -6363,7 +5165,7 @@ function ReservasListInner() {
                                       value={rejectionNotes[receipt.id] || ''}
                                       onChange={(e) => setRejectionNotes(prev => ({ ...prev, [receipt.id]: e.target.value }))}
                                       placeholder="Escribe notas o motivo si vas a rechazar el pago..."
-                                      className="w-full bg-white border border-zinc-200 rounded-lg p-2 text-zinc-800 text-[11px] outline-none focus:border-zinc-350 h-14 resize-none shadow-sm"
+                                      className="w-full bg-white border border-zinc-200 rounded-lg p-2 text-zinc-800 text-[11px] outline-none focus:border-zinc-300 h-14 resize-none shadow-sm"
                                     />
                                     
                                     <div className="flex gap-2">
@@ -6372,7 +5174,7 @@ function ReservasListInner() {
                                         disabled={isProcessing}
                                         className="flex-1 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold rounded-lg text-[11px] transition-colors disabled:opacity-55 cursor-pointer"
                                       >
-                                        <span>❌ Rechazar</span>
+                                        <span>Rechazar</span>
                                       </button>
                                       <button
                                         onClick={() => handleProcessTransferReceipt(receipt.id, receipt.booking_id.toString(), receipt.amount, 'approve')}
@@ -6382,7 +5184,7 @@ function ReservasListInner() {
                                         {isProcessing ? (
                                           <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                                         ) : (
-                                          <span>✅ Aprobar</span>
+                                          <span>Aprobar</span>
                                         )}
                                       </button>
                                     </div>
@@ -6390,7 +5192,7 @@ function ReservasListInner() {
                                  )}
                                  {isPending && userRole !== 'admin' && (
                                    <div className="bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold p-2.5 rounded-lg text-center mt-2">
-                                     🔒 Pendiente de aprobación por Administrador
+                                     Pendiente de aprobación por Administrador
                                    </div>
                                  )}
                               </div>
@@ -6408,99 +5210,14 @@ function ReservasListInner() {
                    selectedRes.id !== 'walkin' &&
                    !['Airbnb', 'Booking.com'].includes(selectedRes.channel || '') && 
                    Number(selectedRes.deposit || 0) === 0 && (
-                    <div className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)] space-y-3.5 mt-1">
-                      <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
-                        <span className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-1.5">
-                          <svg className="w-3.5 h-3.5 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                          </svg>
-                          Ajustes de Pago en Portal
-                        </span>
-                        <span className="text-[9px] font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                          Personalizado
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div className="space-y-0.5 text-left">
-                          <label className="text-xs font-bold text-zinc-800">Botón Mercado Pago</label>
-                          <p className="text-[10px] text-zinc-400">Habilitar cobro con tarjeta en portal</p>
-                        </div>
-                        <button
-                          onClick={() => handleUpdatePortalSettings(!portalShowCardPayment, portalTransferAccount, portalLanguage, portalMuteNotifications)}
-                          className={`w-11 h-6 rounded-full transition-colors relative outline-none flex items-center px-1 shrink-0 cursor-pointer ${
-                            portalShowCardPayment ? 'bg-indigo-600 justify-end' : 'bg-zinc-200 justify-start'
-                          }`}
-                        >
-                          <span className="w-4 h-4 bg-white rounded-full shadow-sm block" />
-                        </button>
-                      </div>
-
-                      <div className="space-y-1.5 text-left">
-                        <div className="space-y-0.5">
-                          <label className="text-xs font-bold text-zinc-800">Cuenta de Transferencia</label>
-                          <p className="text-[10px] text-zinc-400">Banco para depósito que se mostrará al huésped</p>
-                        </div>
-                        <select
-                          value={portalTransferAccount}
-                          onChange={(e) => handleUpdatePortalSettings(portalShowCardPayment, e.target.value, portalLanguage, portalMuteNotifications)}
-                          className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none text-[12px] font-bold text-zinc-800 focus:ring-2 focus:ring-indigo-500/10 cursor-pointer"
-                        >
-                          <option value="santander">SANTANDER (Laura Isabel Corral)</option>
-                          <option value="banamex">BANAMEX (Rolando Diaz)</option>
-                          <option value="hsbc">HSBC (Rolando Diaz)</option>
-                          <option value="wise_mxn">WISE MXN (Rolando Diaz)</option>
-                          <option value="wise">WISE USD (Rolando Diaz)</option>
-                          <option value="paypal">PAYPAL USD (Live Huatulco)</option>
-                        </select>
-                      </div>
-                    </div>
+                    <PortalPaymentSettings showCard={portalShowCardPayment} account={portalTransferAccount} language={portalLanguage}
+                      mute={portalMuteNotifications} onSave={handleUpdatePortalSettings} />
                   )}
 
                   {/* Ajustes de Notificaciones y Mensajería (Para todas las reservas) */}
                   {selectedRes && selectedRes.id !== 'walkin' && (
-                    <div className="bg-white border border-zinc-200/80 p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.01)] space-y-3.5 mt-2">
-                      <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
-                        <span className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-1.5">
-                          <svg className="w-3.5 h-3.5 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-                          </svg>
-                          Notificaciones de la Reserva
-                        </span>
-                      </div>
-
-                      <div className="space-y-1.5 text-left">
-                        <div className="space-y-0.5">
-                          <label className="text-xs font-bold text-zinc-800">Idioma de Comunicación</label>
-                          <p className="text-[10px] text-zinc-400">Idioma preferido del huésped para notificaciones</p>
-                        </div>
-                        <select
-                          value={portalLanguage}
-                          onChange={(e) => handleUpdatePortalSettings(portalShowCardPayment, portalTransferAccount, e.target.value, portalMuteNotifications)}
-                          className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 outline-none text-[12px] font-bold text-zinc-800 focus:ring-2 focus:ring-indigo-500/10 cursor-pointer"
-                        >
-                          <option value="es">Español 🇲🇽</option>
-                          <option value="en">Inglés 🇺🇸</option>
-                        </select>
-                      </div>
-
-                      <div className="flex items-center justify-between border-t border-zinc-100 pt-3">
-                        <div className="space-y-0.5 text-left">
-                          <label className="text-xs font-bold text-zinc-800">Silenciar Notificaciones</label>
-                          <p className="text-[10px] text-zinc-400">Desactivar mensajes automáticos de WhatsApp para esta reserva</p>
-                        </div>
-                        <button
-                          onClick={() => handleUpdatePortalSettings(portalShowCardPayment, portalTransferAccount, portalLanguage, !portalMuteNotifications)}
-                          className={`w-11 h-6 rounded-full transition-colors relative outline-none flex items-center px-1 shrink-0 cursor-pointer ${
-                            portalMuteNotifications ? 'bg-amber-600 justify-end' : 'bg-zinc-200 justify-start'
-                          }`}
-                        >
-                          <span className="w-4 h-4 bg-white rounded-full shadow-sm block" />
-                        </button>
-                      </div>
-                    </div>
+                    <PortalMessageSettings showCard={portalShowCardPayment} account={portalTransferAccount} language={portalLanguage}
+                      mute={portalMuteNotifications} onSave={handleUpdatePortalSettings} />
                   )}
 
                   {/* Historial real de WhatsApp (Meta API) */}
@@ -6649,7 +5366,7 @@ function ReservasListInner() {
                       {showExtensionFlow ? (
                         <div className="bg-zinc-50 border border-zinc-200 p-4.5 rounded-2xl space-y-4 text-left animate-in fade-in duration-205">
                           <div className="flex justify-between items-center pb-2 border-b border-zinc-200">
-                            <h4 className="text-[12px] font-extrabold text-zinc-800 uppercase tracking-wider">🗓️ Extender Estancia</h4>
+                            <h4 className="text-[12px] font-extrabold text-zinc-800 uppercase tracking-wider">Extender Estancia</h4>
                             <button 
                               onClick={() => { setShowExtensionFlow(false); }}
                               className="text-[11px] font-bold text-zinc-500 hover:text-zinc-700 cursor-pointer"
@@ -6661,25 +5378,7 @@ function ReservasListInner() {
                           {/* Stepper de noches adicionales */}
                           <div className="space-y-1.5">
                             <label className="text-[10px] font-extrabold text-zinc-500 uppercase tracking-widest pl-0.5 block">Noches Adicionales</label>
-                            <div className="flex items-center w-full bg-white border border-zinc-200 rounded-xl h-12 focus-within:border-zinc-400 transition-all">
-                              <button
-                                type="button"
-                                onClick={() => setExtensionNights(prev => Math.max(1, prev - 1))}
-                                className="w-12 h-full flex items-center justify-center text-zinc-500 hover:text-zinc-800 border-r border-zinc-100 cursor-pointer"
-                              >
-                                <Minus size={15} strokeWidth={2.5} />
-                              </button>
-                              <span className="flex-1 text-center font-bold text-[14px] text-zinc-900 select-none">
-                                {extensionNights} Noche{extensionNights !== 1 ? 's' : ''}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setExtensionNights(prev => prev + 1)}
-                                className="w-12 h-full flex items-center justify-center text-zinc-500 hover:text-zinc-800 border-l border-zinc-100 cursor-pointer"
-                              >
-                                <Plus size={15} strokeWidth={2.5} />
-                              </button>
-                            </div>
+                            <NightsStepper value={extensionNights} onChange={setExtensionNights} />
                             <span className="text-[10px] text-zinc-500 pl-0.5 block">
                               Nueva Salida: <span className="font-bold text-zinc-700">{format(parseISO(addDaysToDateStr(selectedRes.check_out || selectedRes.departure || '', extensionNights)), "dd MMM yyyy", { locale: es })}</span>
                             </span>
@@ -6698,7 +5397,7 @@ function ReservasListInner() {
                                 className="w-full bg-white border border-zinc-200 rounded-xl py-2.5 pl-7 pr-4 font-bold text-[14px] focus:outline-none focus:ring-2 focus:ring-zinc-900/10 text-zinc-900"
                               />
                             </div>
-                            <span className="text-[9px] text-zinc-450 pl-0.5 block leading-normal">
+                            <span className="text-[10px] text-zinc-500 pl-0.5 block leading-normal">
                               * Basado en la tarifa promedio de {fmtCurrency(Math.round(Number(selectedRes.price_estimate || 0) / (selectedRes.nights || 1)), selectedRes.guest_name)}/noche. Deja en blanco para usar la sugerida.
                             </span>
                           </div>
@@ -6720,30 +5419,7 @@ function ReservasListInner() {
                           {/* Flujo de pago */}
                           {extensionRegisterPayment && (
                             <div className="space-y-3.5 pt-1.5 border-t border-zinc-200/50 animate-in fade-in duration-200">
-                              <div className="space-y-1.5">
-                                <span className="text-[9px] font-bold text-zinc-455 uppercase tracking-widest block pl-0.5">Método de Pago</span>
-                                <div className="flex gap-1.5">
-                                  {[
-                                    { id: 'efectivo', label: 'Efectivo', icon: Wallet },
-                                    { id: 'tarjeta', label: 'Tarjeta', icon: BedDouble },
-                                    { id: 'transferencia', label: 'Transf.', icon: Send }
-                                  ].map(m => (
-                                    <button
-                                      key={m.id}
-                                      type="button"
-                                      onClick={() => setExtensionPaymentMethod(m.id as any)}
-                                      className={`flex-1 py-1.5 px-2 border rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                                        extensionPaymentMethod === m.id
-                                          ? 'border-zinc-900 bg-zinc-900 text-white shadow-sm'
-                                          : 'border-zinc-200 bg-white text-zinc-650 hover:bg-zinc-50'
-                                      }`}
-                                    >
-                                      <m.icon size={11} />
-                                      <span className="text-[10px] font-bold">{m.label}</span>
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
+                              <MethodPicker value={extensionPaymentMethod} onChange={setExtensionPaymentMethod} />
 
                               {extensionPaymentMethod === 'efectivo' && (
                                 <EnvelopeSelect value={extensionEnvelope} onChange={setExtensionEnvelope} />
@@ -6761,36 +5437,7 @@ function ReservasListInner() {
                                     className="w-full bg-white border border-zinc-200 rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer"
                                   >
                                     <option value="" disabled>Selecciona la cuenta...</option>
-                                    {extensionPaymentMethod === 'efectivo' ? (
-                                      cashAccounts(accounts, selectedRes?.guest_name).map(acc => (
-<option key={acc.id} value={acc.id}>{acc.name}</option>
-))
-                                    ) : (
-                                      accounts
-                                        .filter(acc => {
-                                          const isUSD = selectedRes?.guest_name?.toUpperCase().includes('(US DOLLARS)');
-                                          if (isUSD) {
-                                            const isUSDAcc = acc.currency?.toUpperCase() === 'USD';
-                                            if (!isUSDAcc) return false;
-                                            const name = acc.name.trim().toUpperCase();
-                                            return !name.includes('EFE') && !name.includes('CASH');
-                                          } else {
-                                            const name = acc.name.trim().toUpperCase();
-                                            if (extensionPaymentMethod === 'tarjeta') {
-                                              return name === 'HSBC FISCAL' || name === 'MERCADO PAGO';
-                                            }
-                                            if (extensionPaymentMethod === 'transferencia') {
-                                              return acc.group_type === 'BANCOS' || acc.group_type === 'EXTRANJERO';
-                                            }
-                                            return false;
-                                          }
-                                        })
-                                        .map(acc => (
-                                          <option key={acc.id} value={acc.id}>
-                                            {acc.name}
-                                          </option>
-                                        ))
-                                    )}
+                                    {accountsForMethod(accounts, extensionPaymentMethod, isUsdGuest(selectedRes?.guest_name)).map(acc => <option key={acc.id} value={acc.id}>{acc.name}</option>)}
                                   </select>
                                 </div>
                               )}
@@ -6817,13 +5464,7 @@ function ReservasListInner() {
                             if (!collidingRes) return null;
                             const isBlock = collidingRes.status === 'black' || collidingRes.channel === 'Bloqueo';
                             return (
-                              <div className="bg-rose-50 border border-rose-100 text-rose-800 text-[11px] font-bold p-3 rounded-xl leading-snug animate-in fade-in duration-200 mt-2 mb-2 text-left">
-                                {isBlock ? (
-                                  <>🛑 Bloqueo Activo: Esta habitación tiene un bloqueo de administración/mantenimiento para las nuevas fechas. No se puede realizar la extensión.</>
-                                ) : (
-                                  <>🛑 Conflicto de Disponibilidad: Esta habitación ya se encuentra reservada u ocupada por otro huésped para las nuevas fechas. No se puede realizar la extensión.</>
-                                )}
-                              </div>
+                              <ExtensionConflict isBlock={isBlock} />
                             );
                           })()}
 
@@ -6859,7 +5500,7 @@ function ReservasListInner() {
                       ) : showAbonoFlow ? (
                         <div className="bg-zinc-50 border border-zinc-200 p-4.5 rounded-2xl space-y-4">
                           <div className="flex justify-between items-center pb-2 border-b border-zinc-200">
-                            <h4 className="text-[12px] font-extrabold text-zinc-800 uppercase tracking-wider">💰 Registrar Nuevo Anticipo</h4>
+                            <h4 className="text-[12px] font-extrabold text-zinc-800 uppercase tracking-wider">Registrar Nuevo Anticipo</h4>
                             <button 
                               onClick={() => setShowAbonoFlow(false)}
                               className="text-[11px] font-bold text-zinc-500 hover:text-zinc-700 cursor-pointer border-none bg-transparent"
@@ -6883,7 +5524,7 @@ function ReservasListInner() {
                                 }}
                                 className="w-full bg-white border border-zinc-200 rounded-xl px-3 py-2.5 outline-none text-[13px] font-semibold text-zinc-900 focus:ring-2 focus:ring-zinc-900/10 cursor-pointer shadow-sm"
                               >
-                                <option value="group">⚖️ Distribuir proporcionalmente en el grupo ({directGroupBookings.length} hab.)</option>
+                                <option value="group">Distribuir proporcionalmente en el grupo ({directGroupBookings.length} hab.)</option>
                                 {directGroupBookings.map((b: any) => (
                                   <option key={b.id} value={b.id}>
                                     Solo Hab. {b.room_name || b.room || 'General'} ({b.guest_name})
@@ -6944,30 +5585,7 @@ function ReservasListInner() {
                             </span>
                           </div>
 
-                          <div className="space-y-1.5">
-                            <span className="text-[9px] font-bold text-zinc-450 uppercase tracking-widest block">Método de Pago</span>
-                            <div className="flex gap-1.5">
-                              {[
-                                { id: 'efectivo', label: 'Efectivo', icon: Wallet },
-                                { id: 'tarjeta', label: 'Tarjeta', icon: BedDouble },
-                                { id: 'transferencia', label: 'Transf.', icon: Send }
-                              ].map(m => (
-                                <button
-                                  key={m.id}
-                                  type="button"
-                                  onClick={() => setAbonoPaymentMethod(m.id as any)}
-                                  className={`flex-1 py-1.5 px-2 border rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                                    abonoPaymentMethod === m.id
-                                      ? 'border-zinc-900 bg-zinc-900 text-white shadow-sm'
-                                      : 'border-zinc-200 bg-white text-zinc-650 hover:bg-zinc-50'
-                                  }`}
-                                >
-                                  <m.icon size={11} />
-                                  <span className="text-[10px] font-bold">{m.label}</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
+                          <MethodPicker value={abonoPaymentMethod} onChange={setAbonoPaymentMethod} />
 
                           {abonoPaymentMethod === 'efectivo' && (
                             <EnvelopeSelect value={abonoEnvelope} onChange={setAbonoEnvelope} />
@@ -6985,36 +5603,7 @@ function ReservasListInner() {
                                 className="w-full bg-white border border-zinc-200 rounded-lg p-2.5 text-zinc-900 font-semibold text-[12px] focus:border-zinc-400 transition-all outline-none cursor-pointer"
                               >
                                 <option value="" disabled>Selecciona la cuenta...</option>
-                                {abonoPaymentMethod === 'efectivo' ? (
-                                  cashAccounts(accounts, selectedRes?.guest_name).map(acc => (
-<option key={acc.id} value={acc.id}>{acc.name}</option>
-))
-                                ) : (
-                                  accounts
-                                    .filter(acc => {
-                                      const isUSD = selectedRes?.guest_name?.toUpperCase().includes('(US DOLLARS)');
-                                      if (isUSD) {
-                                        const isUSDAcc = acc.currency?.toUpperCase() === 'USD';
-                                        if (!isUSDAcc) return false;
-                                        const name = acc.name.trim().toUpperCase();
-                                        return !name.includes('EFE') && !name.includes('CASH');
-                                      } else {
-                                        const name = acc.name.trim().toUpperCase();
-                                        if (abonoPaymentMethod === 'tarjeta') {
-                                          return name === 'HSBC FISCAL' || name === 'MERCADO PAGO';
-                                        }
-                                        if (abonoPaymentMethod === 'transferencia') {
-                                          return acc.group_type === 'BANCOS' || acc.group_type === 'EXTRANJERO';
-                                        }
-                                        return false;
-                                      }
-                                    })
-                                    .map(acc => (
-                                      <option key={acc.id} value={acc.id}>
-                                        {acc.name}
-                                      </option>
-                                    ))
-                                )}
+                                {accountsForMethod(accounts, abonoPaymentMethod, isUsdGuest(selectedRes?.guest_name)).map(acc => <option key={acc.id} value={acc.id}>{acc.name}</option>)}
                               </select>
                             </div>
                           )}
@@ -7047,7 +5636,7 @@ function ReservasListInner() {
                                 }}
                                 className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[13px] rounded-xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-md shadow-emerald-600/10 cursor-pointer text-center"
                               >
-                                💰 Registrar Anticipo
+                                Registrar Anticipo
                               </button>
                             )}
                             {!isOtaRes && (getRole() === 'admin' || selectedRes?.checked_in || (selectedRes?.check_in && selectedRes.check_in <= new Date().toLocaleDateString('sv-SE'))) && (
@@ -7064,7 +5653,7 @@ function ReservasListInner() {
                                 }}
                                 className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-[13px] rounded-xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-md shadow-blue-600/10 cursor-pointer text-center"
                               >
-                                🗓️ Extender Estancia
+                                Extender Estancia
                               </button>
                             )}
                           </div>
@@ -7085,7 +5674,7 @@ function ReservasListInner() {
               )}
 
               {/* Botones de Acción (Movidos adentro del Scroll para evitar que se corten en móvil) */}
-              <div className="pt-4 border-t border-zinc-150 flex flex-col gap-2 mt-4">
+              <div className="pt-4 border-t border-zinc-200 flex flex-col gap-2 mt-4">
                 {userRole === 'admin' && activeTab === 'Nuevas' && isReservationNew(selectedRes) && (
                   <button
                     onClick={() => handleAcknowledgeReserva()}
@@ -7118,7 +5707,7 @@ function ReservasListInner() {
                           }}
                           className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[12.5px] py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] shadow-sm cursor-pointer"
                         >
-                          <CheckCircle2 size={15} /> Extender Estancia 🗓️
+                          <CheckCircle2 size={15} /> Extender Estancia
                         </button>
                       ) : (
                         <div className="col-span-2 bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[12px] py-2 rounded-xl flex items-center justify-center gap-1.5 select-none">
@@ -7142,7 +5731,7 @@ function ReservasListInner() {
                             className="bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-[12.5px] py-2.5 rounded-xl flex items-center justify-center gap-1.5 border border-amber-200 transition-colors shadow-sm col-span-2"
                           >
                             <CreditCard size={15} className="text-amber-600 shrink-0" /> 
-                            <span>Ver Voucher TPV / Comprobante 💳</span>
+                            <span>Ver Voucher TPV / Comprobante</span>
                           </a>
                         );
                       })()}
@@ -7159,7 +5748,7 @@ function ReservasListInner() {
                             disabled={checkInLoading}
                             className="bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-[12.5px] py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] border border-rose-200 shadow-sm cursor-pointer disabled:opacity-50"
                           >
-                            <LogOut size={15} /> Salida Hoy 🚨
+                            <LogOut size={15} /> Salida Hoy
                           </button>
                         </>
                       )}
@@ -7316,7 +5905,7 @@ function ReservasListInner() {
                         ) : (
                           <>
                             <AlertCircle size={14} />
-                            {selectedRes.status === 'black' ? 'Eliminar Bloqueo 🔓' : 'Cancelar Reserva'}
+                            {selectedRes.status === 'black' ? 'Eliminar Bloqueo' : 'Cancelar Reserva'}
                           </>
                         )}
                       </button>
@@ -7365,7 +5954,7 @@ function ReservasListInner() {
                       (userRole === 'admin' && (!selectedRes.is_checked_out || selectedRes.status === 'cancelled')) ? '' : 'col-span-2'
                     }`}
                   >
-                    Ver en Beds24 🔗
+                    Ver en Beds24
                   </button>
                 </div>
 
@@ -7375,15 +5964,13 @@ function ReservasListInner() {
                       <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
                         <div className="flex items-center gap-2">
                           <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                            <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-                            </svg>
+                            <WhatsAppIcon />
                           </span>
                           <div>
                             <span className="text-[11px] font-black text-zinc-900 uppercase tracking-wider block">
                               {portalLanguage === 'en' ? 'WhatsApp Templates' : 'Plantillas de Mensajes'}
                             </span>
-                            <span className="text-[9px] font-bold text-zinc-400">Manual de Comunicación Oficial</span>
+                            <span className="text-[10px] font-bold text-zinc-400">Manual de Comunicación Oficial</span>
                           </div>
                         </div>
 
@@ -7935,24 +6522,20 @@ function ReservasListInner() {
 
                           setSendingTemplate(true);
                           try {
-                            const res = await fetch('/api/whatsapp/send-template', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({
-                                template: apiTemplateKey,
-                                booking: {
-                                  id: selectedRes.id,
-                                  guest_name: selectedRes.guest_name || selectedRes.name,
-                                  phone: cleanPhone,
-                                  price: selectedRes.price || selectedRes.price_estimate,
-                                  deposit: selectedRes.deposit,
-                                  last_payment_amount: selectedRes.last_payment_amount,
-                                  currency: selectedRes.currency,
-                                  lang: portalLanguage,
-                                  language: portalLanguage
-                                },
-                                lang: portalLanguage
-                              })
+                            const res = await sendJson('/api/whatsapp/send-template', {
+                              template: apiTemplateKey,
+                              booking: {
+                                id: selectedRes.id,
+                                guest_name: selectedRes.guest_name || selectedRes.name,
+                                phone: cleanPhone,
+                                price: selectedRes.price || selectedRes.price_estimate,
+                                deposit: selectedRes.deposit,
+                                last_payment_amount: selectedRes.last_payment_amount,
+                                currency: selectedRes.currency,
+                                lang: portalLanguage,
+                                language: portalLanguage
+                              },
+                              lang: portalLanguage
                             });
                             const data = await res.json();
                             if (data.success) {
@@ -8042,9 +6625,7 @@ function ReservasListInner() {
                                 </>
                               ) : (
                                 <>
-                                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-                                </svg>
+                                  <WhatsAppIcon />
                                 <span>Enviar Plantilla Oficial (API WhatsApp Meta)</span>
                               </>
                             )}
@@ -8092,15 +6673,15 @@ function ReservasListInner() {
       {/* Modal Vista Previa del Portal (Huésped) */}
       {showGuestPortalIframe && (
         <div 
-          className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200"
+          className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200"
           onClick={() => setShowGuestPortalIframe(null)}
         >
           <div 
-            className="bg-[#F6F5F2] w-full max-w-lg mx-auto rounded-3xl overflow-hidden flex flex-col h-[90vh] shadow-2xl border border-zinc-200 animate-in zoom-in-95 duration-200"
+            className="bg-app w-full max-w-lg mx-auto rounded-3xl overflow-hidden flex flex-col h-[90vh] shadow-2xl border border-zinc-200 animate-in zoom-in-95 duration-200"
             onClick={e => e.stopPropagation()}
           >
             {/* Header de la Vista previa */}
-            <div className="bg-white px-5 py-4 border-b border-zinc-150 flex items-center justify-between shrink-0 font-sans">
+            <div className="bg-white px-5 py-4 border-b border-zinc-200 flex items-center justify-between shrink-0 font-sans">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse" />
                 <span className="text-[12px] font-black text-zinc-900 uppercase tracking-wider">
@@ -8129,8 +6710,8 @@ function ReservasListInner() {
       )}
 
       {showCancelModal && selectedRes && (
-        <div className="fixed inset-0 z-[250] bg-zinc-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] border border-zinc-150">
+        <div className="fixed inset-0 z-[250] bg-zinc-950/60 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] border border-zinc-200">
             {/* Cabecera */}
             <div className="p-6 pb-4 border-b border-zinc-100 flex items-center gap-3">
               <div className="w-10 h-10 bg-rose-50 border border-rose-100 rounded-2xl flex items-center justify-center text-rose-600 shrink-0">
@@ -8144,7 +6725,7 @@ function ReservasListInner() {
               </div>
               <button
                 onClick={() => setShowCancelModal(false)}
-                className="ml-auto w-8 h-8 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 text-zinc-655 rounded-full transition-colors active:scale-95 cursor-pointer border-none"
+                className="ml-auto w-8 h-8 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 text-zinc-600 rounded-full transition-colors active:scale-95 cursor-pointer border-none"
               >
                 <X size={15} strokeWidth={2.5} />
               </button>
@@ -8161,7 +6742,7 @@ function ReservasListInner() {
               </p>
 
               {groupBookings.length > 1 && (
-                <div className="flex justify-between items-center bg-zinc-50 border border-zinc-150 p-3 rounded-2xl">
+                <div className="flex justify-between items-center bg-zinc-50 border border-zinc-200 p-3 rounded-2xl">
                   <span className="text-[12px] font-bold text-zinc-700">Seleccionar todas ({groupBookings.length})</span>
                   <button
                     onClick={() => {
@@ -8172,7 +6753,7 @@ function ReservasListInner() {
                         setCancelSelectedIds(groupBookings.map((b: any) => String(b.id)));
                       }
                     }}
-                    className="text-[11.5px] font-extrabold text-indigo-600 hover:text-indigo-750 transition-colors uppercase tracking-wider cursor-pointer border-none bg-transparent"
+                    className="text-[11.5px] font-extrabold text-indigo-600 hover:text-indigo-700 transition-colors uppercase tracking-wider cursor-pointer border-none bg-transparent"
                   >
                     {cancelSelectedIds.length === groupBookings.length ? 'Deseleccionar todas' : 'Seleccionar todas'}
                   </button>
@@ -8219,7 +6800,7 @@ function ReservasListInner() {
                                     ? 'bg-rose-600 text-white shadow-xs' 
                                     : 'bg-rose-100 text-rose-800 border border-rose-200'
                                 }`}>
-                                  🚪 Hab. {roomNum}
+                                  Hab. {roomNum}
                                 </span>
                               )}
                               <span className={`text-[13px] font-bold leading-snug break-words ${isSelected ? 'text-rose-950 font-black' : 'text-zinc-800'}`}>
@@ -8238,7 +6819,7 @@ function ReservasListInner() {
                         </div>
                         <div className="flex justify-between items-center mt-2.5 pt-2 border-t border-zinc-100">
                           <span className="text-[10.5px] font-extrabold text-zinc-400 uppercase tracking-widest">Adeudo</span>
-                          <span className={`text-[12px] font-black ${bBal > 0 ? 'text-amber-600' : 'text-zinc-650'}`}>
+                          <span className={`text-[12px] font-black ${bBal > 0 ? 'text-amber-600' : 'text-zinc-600'}`}>
                             {fmtCurrency(bBal, selectedRes.guest_name)}
                           </span>
                         </div>
@@ -8278,8 +6859,8 @@ function ReservasListInner() {
       )}
 
       {showMassUnlockModal && (
-        <div className="fixed inset-0 z-[250] bg-zinc-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] border border-zinc-150">
+        <div className="fixed inset-0 z-[250] bg-zinc-950/60 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] border border-zinc-200">
             {/* Cabecera */}
             <div className="p-6 pb-4 border-b border-zinc-100 flex items-center gap-3">
               <div className="w-10 h-10 bg-rose-50 border border-rose-100 rounded-2xl flex items-center justify-center text-rose-600 shrink-0">
@@ -8314,7 +6895,7 @@ function ReservasListInner() {
                 </div>
               ) : (
                 <>
-                  <div className="flex justify-between items-center bg-zinc-50 border border-zinc-150 p-3 rounded-2xl">
+                  <div className="flex justify-between items-center bg-zinc-50 border border-zinc-200 p-3 rounded-2xl">
                     <span className="text-[12px] font-bold text-zinc-700">Seleccionar todos ({blockedReservas.length})</span>
                     <button
                       onClick={() => {
@@ -8325,7 +6906,7 @@ function ReservasListInner() {
                           setMassUnlockSelectedIds(blockedReservas.map((b: any) => String(b.id)));
                         }
                       }}
-                      className="text-[11.5px] font-extrabold text-indigo-600 hover:text-indigo-750 transition-colors uppercase tracking-wider cursor-pointer border-none bg-transparent"
+                      className="text-[11.5px] font-extrabold text-indigo-600 hover:text-indigo-700 transition-colors uppercase tracking-wider cursor-pointer border-none bg-transparent"
                     >
                       {massUnlockSelectedIds.length === blockedReservas.length ? 'Deseleccionar todos' : 'Seleccionar todos'}
                     </button>
@@ -8373,7 +6954,7 @@ function ReservasListInner() {
                                         ? 'bg-rose-600 text-white shadow-xs' 
                                         : 'bg-rose-100 text-rose-800 border border-rose-200'
                                     }`}>
-                                      🚪 Hab. {roomNumber}
+                                      Hab. {roomNumber}
                                     </span>
                                   )}
                                   <span className={`text-[13px] font-extrabold leading-snug break-words ${isSelected ? 'text-rose-950 font-black' : 'text-zinc-800'}`}>
@@ -8405,8 +6986,8 @@ function ReservasListInner() {
 
                             {/* Fecha de Creación */}
                             <div className="flex justify-between items-center mt-2 pt-2 border-t border-zinc-100">
-                              <span className="text-[9.5px] font-extrabold text-zinc-400 uppercase tracking-widest">Creado el</span>
-                              <span className="text-[10.5px] font-bold text-zinc-650">
+                              <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">Creado el</span>
+                              <span className="text-[10.5px] font-bold text-zinc-600">
                                 {createdDateFormatted}
                               </span>
                             </div>
@@ -8452,8 +7033,8 @@ function ReservasListInner() {
 
       {/* Modal Superpuesto de Reasignación */}
       {showReassignModal && selectedRes && (
-        <div className="fixed inset-0 z-[250] bg-zinc-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] border border-zinc-150">
+        <div className="fixed inset-0 z-[250] bg-zinc-950/60 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] border border-zinc-200">
             {/* Cabecera */}
             <div className="p-6 pb-4 border-b border-zinc-100 flex items-center gap-3">
               <div className="w-10 h-10 bg-blue-50 border border-blue-100 rounded-2xl flex items-center justify-center text-blue-600 shrink-0">
@@ -8465,7 +7046,7 @@ function ReservasListInner() {
               </div>
               <button
                 onClick={() => { setShowReassignModal(false); setReassigningRes(null); setTargetRoomName(''); }}
-                className="ml-auto w-8 h-8 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 text-zinc-655 rounded-full transition-colors active:scale-95 cursor-pointer border-none"
+                className="ml-auto w-8 h-8 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 text-zinc-600 rounded-full transition-colors active:scale-95 cursor-pointer border-none"
               >
                 <X size={15} strokeWidth={2.5} />
               </button>
@@ -8473,7 +7054,7 @@ function ReservasListInner() {
 
             {/* Selector de Habitación del Grupo */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4 font-sans text-left animate-in duration-200">
-              <p className="text-[12.5px] font-semibold text-zinc-655 leading-relaxed">
+              <p className="text-[12.5px] font-semibold text-zinc-600 leading-relaxed">
                 Selecciona cuál de las habitaciones del grupo deseas cambiar de ubicación física:
               </p>
 
@@ -8513,11 +7094,11 @@ function ReservasListInner() {
                                       ? 'bg-blue-600 text-white shadow-xs' 
                                       : 'bg-blue-100 text-blue-800 border border-blue-200'
                                   }`}>
-                                    🚪 Hab. {roomNum}
+                                    Hab. {roomNum}
                                   </span>
                                 );
                               })()}
-                              <span className={`text-[13px] font-bold leading-snug break-words ${isSelected ? 'text-blue-950 font-extrabold' : 'text-zinc-850'}`}>
+                              <span className={`text-[13px] font-bold leading-snug break-words ${isSelected ? 'text-blue-950 font-extrabold' : 'text-zinc-800'}`}>
                                 {b.room_name || b.room || 'General'}
                               </span>
                             </div>
@@ -8547,16 +7128,16 @@ function ReservasListInner() {
                     <select
                       value={targetRoomName}
                       onChange={e => setTargetRoomName(e.target.value)}
-                      disabled={loadingAvailability}
+                      disabled={reassign.loadingAvailability}
                       className="w-full bg-white border border-zinc-200 rounded-xl px-3 py-2.5 outline-none text-[13px] font-semibold text-zinc-900 focus:ring-2 focus:ring-blue-600/10 cursor-pointer shadow-sm disabled:opacity-50"
                     >
                       <option value="" disabled>
-                        {loadingAvailability ? '⏳ Analizando ocupación en tiempo real...' : 'Selecciona una habitación física...'}
+                        {reassign.loadingAvailability ? '⏳ Analizando ocupación en tiempo real...' : 'Selecciona una habitación física...'}
                       </option>
                       {PHYSICAL_ROOM_GROUPS.map(group => (
                         <optgroup key={group.category} label={group.category}>
                           {group.rooms.map(room => {
-                            const isAvail = availableRooms[room] === true;
+                            const isAvail = reassign.availableRooms[room] === true;
                             const isCurrent = (reassigningRes.room || '').includes(room);
                             const totalGuests = Number(reassigningRes.display_num_adult !== undefined ? reassigningRes.display_num_adult : (reassigningRes.num_adult || 1)) + 
                                                 Number(reassigningRes.display_num_child !== undefined ? reassigningRes.display_num_child : (reassigningRes.num_child || 0));
@@ -8564,7 +7145,7 @@ function ReservasListInner() {
                             const exceedsCapacity = totalGuests > capRules.max;
                             return (
                               <option key={room} value={room} disabled={!isAvail || isCurrent || exceedsCapacity}>
-                                Habitación {room} {isCurrent ? '(Actual)' : !isAvail ? (loadingAvailability ? '⏳ (Analizando...)' : '🔴 (Ocupada)') : exceedsCapacity ? `⚠️ (Capacidad excedida: máx ${capRules.max} huéspedes)` : '🟢 (Disponible)'}
+                                Habitación {room} {isCurrent ? '(Actual)' : !isAvail ? (reassign.loadingAvailability ? '⏳ (Analizando...)' : '🔴 (Ocupada)') : exceedsCapacity ? `⚠️ (Capacidad excedida: máx ${capRules.max} huéspedes)` : '🟢 (Disponible)'}
                               </option>
                             );
                           })}
@@ -8582,87 +7163,7 @@ function ReservasListInner() {
                     </div>
                   )}
 
-                  {isCategoryChanged && (
-                    <div className="mt-3.5 bg-amber-50 border border-amber-250 p-4 rounded-2xl space-y-3 animate-in fade-in duration-200 text-left">
-                      <div className="flex gap-2 text-amber-800">
-                        <AlertTriangle className="shrink-0 mt-0.5" size={16} />
-                        <div className="text-[12px] font-semibold leading-normal">
-                          La habitación seleccionada es de un <strong>tipo o categoría diferente</strong>. Se recomienda actualizar la tarifa.
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5 pl-0.5">
-                          <label className="text-[10.5px] font-extrabold text-amber-900 uppercase tracking-wider">
-                            Tarifa por Noche (Editable):
-                          </label>
-                          {previewBreakdown?.rateName && (
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                              previewBreakdown.isDiscount 
-                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300' 
-                                : 'bg-blue-100 text-blue-800 border-blue-300'
-                            }`}>
-                              {previewBreakdown.isDiscount ? '🏷️ ' : '📅 '}
-                              {previewBreakdown.rateName}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="relative">
-                          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[14px] font-bold text-zinc-500">$</span>
-                          <input
-                            type="number"
-                            disabled={previewLoading}
-                            value={reassignedDailyRate}
-                            onChange={e => {
-                              const val = e.target.value;
-                              setReassignedDailyRate(val);
-                              const resNights = Math.max(1, reassigningRes?.nights || (reassigningRes?.check_in && reassigningRes?.check_out ? Math.round((new Date(reassigningRes.check_out + 'T12:00:00').getTime() - new Date(reassigningRes.check_in + 'T12:00:00').getTime()) / (1000 * 60 * 60 * 24)) : 1));
-                              if (val !== '' && !isNaN(Number(val))) {
-                                setReassignedPrice(String(Math.round(Number(val) * resNights)));
-                              } else {
-                                setReassignedPrice('');
-                              }
-                            }}
-                            className="w-full bg-white border border-zinc-200 rounded-xl py-2.5 pl-7 pr-24 font-extrabold text-[15px] text-zinc-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 shadow-xs"
-                            placeholder={previewLoading ? 'Calculando tarifa...' : 'Tarifa diaria...'}
-                          />
-                          <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-zinc-400">
-                            MXN / noche
-                          </span>
-                        </div>
-                        {previewLoading && (
-                          <span className="text-[10px] text-amber-700 font-medium block mt-1 animate-pulse">
-                            ⏳ Obteniendo tarifa recomendada...
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Resumen conciso del Total */}
-                      {reassignedDailyRate !== '' && !previewLoading && (() => {
-                        const resNights = Math.max(1, reassigningRes?.nights || (reassigningRes?.check_in && reassigningRes?.check_out ? Math.round((new Date(reassigningRes.check_out + 'T12:00:00').getTime() - new Date(reassigningRes.check_in + 'T12:00:00').getTime()) / (1000 * 60 * 60 * 24)) : 1));
-                        const computedTotal = Math.round(Number(reassignedDailyRate || 0) * resNights);
-                        return (
-                          <div className="bg-white border border-amber-200 rounded-xl p-3 flex items-center justify-between shadow-xs">
-                            <div>
-                              <span className="text-[9.5px] font-bold text-zinc-400 uppercase tracking-wider block">
-                                Total de la Reserva ({resNights} {resNights === 1 ? 'noche' : 'noches'})
-                              </span>
-                              <div className="flex items-baseline gap-1.5 mt-0.5">
-                                <span className="text-[16px] font-black text-blue-900">
-                                  ${computedTotal.toLocaleString('es-MX')}
-                                </span>
-                                <span className="text-[11px] font-bold text-zinc-400">MXN</span>
-                              </div>
-                            </div>
-                            <div className="text-right text-[10.5px] font-semibold text-zinc-500">
-                              <span>${Number(reassignedDailyRate).toLocaleString('es-MX')} × {resNights} {resNights === 1 ? 'noche' : 'noches'}</span>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  )}
+                  {reassign.isCategoryChanged && <ReassignRateCard preview={reassign} />}
                 </div>
               )}
             </div>
@@ -8671,7 +7172,7 @@ function ReservasListInner() {
             <div className="p-6 border-t border-zinc-100 bg-zinc-50 flex flex-col gap-2.5">
               <button
                 onClick={handleReassignRoom}
-                disabled={reassignLoading || !targetRoomName || !reassigningRes}
+                disabled={reassignLoading || reassign.previewLoading || !targetRoomName || !reassigningRes}
                 className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-2xl text-[13px] uppercase tracking-wider shadow-md shadow-blue-600/10 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 cursor-pointer border-none"
               >
                 {reassignLoading ? (
@@ -8696,8 +7197,8 @@ function ReservasListInner() {
 
       {/* Modal Superpuesto de Revisión Grupal Interactivo */}
       {showAcknowledgeGroupModal && ackGroupTargetRes && (
-        <div className="fixed inset-0 z-[260] bg-zinc-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] border border-zinc-150">
+        <div className="fixed inset-0 z-[260] bg-zinc-950/60 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] border border-zinc-200">
             {/* Cabecera */}
             <div className="p-6 pb-4 border-b border-zinc-100 flex items-center gap-3">
               <div className="w-10 h-10 bg-indigo-50 border border-indigo-100 rounded-2xl flex items-center justify-center text-indigo-600 shrink-0">
@@ -8709,7 +7210,7 @@ function ReservasListInner() {
               </div>
               <button
                 onClick={() => { setShowAcknowledgeGroupModal(false); setAcknowledgeGroupMembers([]); setSelectedAckMemberIds([]); setAckGroupTargetRes(null); }}
-                className="ml-auto w-8 h-8 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 text-zinc-655 rounded-full transition-colors active:scale-95 cursor-pointer border-none"
+                className="ml-auto w-8 h-8 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 text-zinc-600 rounded-full transition-colors active:scale-95 cursor-pointer border-none"
               >
                 <X size={15} strokeWidth={2.5} />
               </button>
@@ -8717,7 +7218,7 @@ function ReservasListInner() {
 
             {/* Listado de Habitaciones a Revisar */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4 font-sans text-left animate-in duration-200">
-              <p className="text-[12.5px] font-semibold text-zinc-655 leading-relaxed">
+              <p className="text-[12.5px] font-semibold text-zinc-600 leading-relaxed">
                 Esta es una reservación grupal con múltiples habitaciones. Selecciona cuáles deseas marcar como revisadas (quitar de nuevas):
               </p>
 
@@ -8754,7 +7255,7 @@ function ReservasListInner() {
                                 if (!roomNum) return null;
                                 return (
                                   <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-black tracking-wide shrink-0 bg-indigo-100 text-indigo-800 border border-indigo-200">
-                                    🚪 Hab. {roomNum}
+                                    Hab. {roomNum}
                                   </span>
                                 );
                               })()}
@@ -8763,7 +7264,7 @@ function ReservasListInner() {
                               </span>
                             </div>
                           </div>
-                          <span className="text-[10px] font-extrabold text-zinc-455 uppercase shrink-0 mt-0.5">
+                          <span className="text-[10px] font-extrabold text-zinc-500 uppercase shrink-0 mt-0.5">
                             ID: {m.id}
                           </span>
                         </div>
@@ -8782,7 +7283,7 @@ function ReservasListInner() {
               <button
                 onClick={async () => {
                   const toAck = acknowledgeGroupMembers.filter(m => selectedAckMemberIds.includes(String(m.id)));
-                  await executeAcknowledge(toAck, ackGroupTargetRes);
+                  await executeAcknowledge(toAck);
                 }}
                 disabled={ackLoading || selectedAckMemberIds.length === 0}
                 className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-2xl text-[13px] uppercase tracking-wider shadow-md shadow-indigo-600/10 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 cursor-pointer border-none"
@@ -8809,8 +7310,8 @@ function ReservasListInner() {
 
       {/* Modal de Aprobación de Transferencia con Selector de Cuenta */}
       {transferApprovalModal && (
-        <div className="fixed inset-0 z-[270] bg-zinc-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col border border-zinc-150">
+        <div className="fixed inset-0 z-[270] bg-zinc-950/60 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col border border-zinc-200">
             {/* Header */}
             <div className="p-6 pb-4 border-b border-zinc-100 flex items-center gap-3">
               <div className="w-11 h-11 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-center justify-center text-emerald-600 shrink-0 shadow-2xs">
@@ -8919,70 +7420,12 @@ function ReservasListInner() {
 
       {/* Modal de Resumen y Acceso a Grupo de WhatsApp Recepción */}
       {checkInSummaryModal?.show && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-zinc-200 overflow-hidden flex flex-col max-h-[90vh]">
-            {/* Header */}
-            <div className="p-5 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center text-white">
-                  <CheckCircle2 size={22} />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-[15px] leading-tight">Check-In Completado 🎉</h3>
-                  <p className="text-[11.5px] text-emerald-100 font-medium">Resumen listo para enviar al grupo de Recepción</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setCheckInSummaryModal(null)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Body */}
-            <div className="p-5 space-y-4 overflow-y-auto flex-1 text-left">
-              <div className="p-3 bg-emerald-50 border border-emerald-200/80 rounded-2xl flex items-start gap-2.5">
-                <Sparkles className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                <div className="text-[12px] text-emerald-900 leading-snug">
-                  <strong>¡Check-In registrado exitosamente!</strong><br />
-                  Pulsa el botón verde para abrir el grupo de WhatsApp de Recepción y pegar el resumen del huésped.
-                </div>
-              </div>
-
-              <div>
-                <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-widest block mb-1.5">
-                  Vista Previa del Mensaje ({checkInSummaryModal.reservationTitle})
-                </span>
-                <pre className="bg-zinc-950 text-zinc-100 p-4 rounded-2xl text-[11.5px] font-mono leading-relaxed whitespace-pre-wrap select-all max-h-60 overflow-y-auto border border-zinc-800 shadow-inner">
-                  {checkInSummaryModal.text}
-                </pre>
-              </div>
-            </div>
-
-            {/* Footer Buttons - Único botón principal */}
-            <div className="p-5 bg-zinc-50 border-t border-zinc-100">
-              <button
-                type="button"
-                onClick={async () => {
-                  const textToSend = checkInSummaryModal.text;
-                  await copyToClipboard(textToSend);
-                  setCheckInSummaryModal(null);
-                  openWhatsAppUrl({ text: textToSend });
-                }}
-                className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[14px] rounded-2xl transition-all shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 cursor-pointer active:scale-98"
-              >
-                <MessageCircle size={20} />
-                <span>Abrir WhatsApp y Pegar Resumen 💬</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <CheckInSummaryModal summary={checkInSummaryModal} onClose={() => setCheckInSummaryModal(null)} />
       )}
 
       {zoomImage && (
         <div
-          className="fixed inset-0 z-[99999] bg-black/90 backdrop-blur-sm overflow-auto animate-in fade-in duration-200"
+          className="fixed inset-0 z-[99999] bg-black/90 overflow-auto animate-in fade-in duration-200"
           onClick={() => setZoomImage(null)}
         >
           <button

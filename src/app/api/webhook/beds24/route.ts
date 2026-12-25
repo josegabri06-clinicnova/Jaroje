@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { 
-  normalizePhone, 
-  sendTemplate1_SolicitudRecibida, 
-  sendTemplate3_ReservacionConfirmada, 
-  sendTemplate4_DisponibilidadLiberada, 
-  detectLanguageFromPhone 
+import {
+  normalizePhone,
+  sendTemplate1_SolicitudRecibida,
+  sendTemplate3_ReservacionConfirmada,
+  sendTemplate4_DisponibilidadLiberada,
+  detectLanguageFromPhone
 } from '@/lib/whatsapp';
 import { getBeds24Token, clearBeds24Cache, syncBeds24BookingLocal, isInvoicePayment, extractPhoneFromBookingData, isDummyOrInvalidPhone, cleanGuestEmail, updateBeds24BookingPhone } from '@/lib/beds24';
 import { deleteCancelledReservationFinances } from '@/lib/finances';
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     
     // Beds24 template mapping:
     // { "roomId": "[ROOMID]", "checkIn": "[FIRSTNIGHT]", "checkOut": "[LASTNIGHT]", "source": "[SOURCE]", "bookingId": "[BOOKID]", "guestName": "[GUESTNAME]" }
-    const { roomId, checkIn, checkOut, source, bookingId, guestName } = payload;
+    const { source, bookingId, guestName } = payload;
 
     if (!bookingId) {
       return NextResponse.json({ error: 'Falta bookingId' }, { status: 400 });

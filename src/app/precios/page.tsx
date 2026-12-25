@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { 
-  Calculator, Zap, Check, AlertCircle, RefreshCw, X, Tag, Percent, CalendarDays, Trash2, Calendar, Save,
-  ArrowUp, ArrowDown, ArrowUpDown
+import {
+  Calculator, Check, AlertCircle, RefreshCw, X, Tag, Trash2, Calendar, Save,
+  ArrowUp, ArrowDown, ArrowUpDown, ChevronDown
 } from 'lucide-react';
 import { JAROJE_PRICES } from '@/lib/beds24-pure';
 import { createDbClient } from '@/lib/db-client';
@@ -17,6 +17,8 @@ import PriceFloorsEditor from '@/components/PriceFloorsEditor';
 import TarifasResumen from '@/components/TarifasResumen';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Pill } from '@/components/ui/Pill';
+import { useRefresh } from '@/lib/use-refresh';
+import { sendJson } from '@/lib/send-json';
 
 const fmtDate = (isoStr: string) => {
   if (!isoStr) return '';
@@ -43,10 +45,8 @@ export default function PreciosPage() {
 
   // --- TARIFAS BASE DE TEMPORADAS EN BASE DE DATOS ---
   const [seasonBasePrices, setSeasonBasePrices] = useState<Record<string, Record<string, number>>>(JAROJE_PRICES);
-  const [loadingSeasonBasePrices, setLoadingSeasonBasePrices] = useState(false);
 
   const loadSeasonBasePrices = async () => {
-    setLoadingSeasonBasePrices(true);
     try {
       const sb = createDbClient();
       const { data } = await sb.from('settings').select('value').eq('key', 'season_base_prices').maybeSingle();
@@ -56,18 +56,12 @@ export default function PreciosPage() {
       }
     } catch (e) {
       console.error("Error al cargar season_base_prices:", e);
-    } finally {
-      setLoadingSeasonBasePrices(false);
     }
   };
 
   const saveSeasonBasePricesToDB = async (updatedPrices: Record<string, Record<string, number>>) => {
     try {
-      const res = await fetch('/api/beds24-prices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ season_base_prices: updatedPrices }),
-      });
+      const res = await sendJson('/api/beds24-prices', { season_base_prices: updatedPrices });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Error al guardar tarifas base de temporada a través del backend');
@@ -164,12 +158,8 @@ export default function PreciosPage() {
   const handleSaveCapacitySettings = async () => {
     setSavingCapacity(true);
     try {
-      const res = await fetch('/api/beds24-prices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          capacitySettings
-        })
+      const res = await sendJson('/api/beds24-prices', {
+        capacitySettings
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Error al guardar');
@@ -244,15 +234,11 @@ export default function PreciosPage() {
       const nonOverlappingRanges = subtractDiscountsFromRanges(params.ranges, tempDiscounts, params.roomId);
 
       if (nonOverlappingRanges.length > 0) {
-        const res = await fetch('/api/beds24-prices', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            roomId: params.roomId,
-            priceRaw: newPriceRaw,
-            ranges: nonOverlappingRanges,
-          }),
-        });
+        const res = await sendJson('/api/beds24-prices', {
+          roomId: params.roomId,
+          priceRaw: newPriceRaw,
+          ranges: nonOverlappingRanges,
+        }, 'PUT');
         const json = await res.json();
         if (!json.success) throw new Error(json.error);
       }
@@ -332,15 +318,11 @@ export default function PreciosPage() {
         const nonOverlappingRanges = subtractDiscountsFromRanges(baseRanges, tempDiscounts, room.id);
 
         if (nonOverlappingRanges.length > 0) {
-          const res = await fetch('/api/beds24-prices', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              roomId: room.id,
-              priceRaw: newPriceRaw,
-              ranges: nonOverlappingRanges,
-            }),
-          });
+          const res = await sendJson('/api/beds24-prices', {
+            roomId: room.id,
+            priceRaw: newPriceRaw,
+            ranges: nonOverlappingRanges,
+          }, 'PUT');
           const json = await res.json();
           if (!json.success) throw new Error(json.error || `Error en habitación ${room.name}`);
         }
@@ -482,11 +464,7 @@ export default function PreciosPage() {
     setSavingSeasonRanges(true);
     try {
       const sortedToSave = sortSeasonRangesList(rangesToSave);
-      const saveRes = await fetch('/api/precios/save-ranges', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ranges: sortedToSave })
-      });
+      const saveRes = await sendJson('/api/precios/save-ranges', { ranges: sortedToSave });
       const saveData = await saveRes.json();
       if (!saveData.success) {
         throw new Error(saveData.error || 'Error al guardar en la base de datos');
@@ -517,6 +495,7 @@ export default function PreciosPage() {
     }
   };
 
+  useRefresh(() => Promise.all([loadBeds24Prices(), loadTempDiscounts()]));
   useEffect(() => {
     loadBeds24Prices();
     loadTempDiscounts();
@@ -597,11 +576,7 @@ export default function PreciosPage() {
   };
 
   const saveTempDiscounts = async (list: any[]) => {
-    const res = await fetch('/api/beds24-prices', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ temp_discounts: list }),
-    });
+    const res = await sendJson('/api/beds24-prices', { temp_discounts: list });
     const data = await res.json();
     if (!res.ok || !data.success) {
       throw new Error(data.error || 'Error al guardar tarifas especiales a través del backend');
@@ -633,11 +608,7 @@ export default function PreciosPage() {
     setTdSaving(true);
     try {
       for (const roomId of tdSelectedRooms) {
-        const res = await fetch('/api/beds24-prices', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ roomId, priceRaw, from: tdFrom, to: tdTo }),
-        });
+        const res = await sendJson('/api/beds24-prices', { roomId, priceRaw, from: tdFrom, to: tdTo }, 'PUT');
         const json = await res.json();
         if (!json.success) throw new Error(json.error || `Error en habitación ${roomId}`);
       }
@@ -698,10 +669,10 @@ export default function PreciosPage() {
   };
 
   return (
-    <div className="space-y-6 pb-24 bg-[#fafafa] min-h-screen text-zinc-950 font-sans">
+    <div className="space-y-6 pb-24">
       
       {/* Cabecera */}
-      <div className="px-6 pt-1">
+      <div>
         <SectionHeader
           title="Tarifas"
           subtitle="Edita las tarifas de Beds24 desde la app: los cambios se sincronizan solos."
@@ -709,8 +680,7 @@ export default function PreciosPage() {
         />
       </div>
 
-      {/* Main Content Area */}
-      <div className="px-6">
+      <div>
         <div className="space-y-6 animate-in fade-in duration-200">
 
           {/* Resumen: precio de cada temporada y de los próximos días */}
@@ -816,34 +786,34 @@ export default function PreciosPage() {
               {/* Preview de precios */}
               {tdPriceRaw > 0 && (
                 <div className="bg-zinc-900 rounded-2xl px-4 py-3.5 space-y-2.5">
-                  <span className="text-[9px] font-black text-zinc-500 uppercase tracking-widest block">Preview de precios calculados</span>
+                  <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block">Preview de precios calculados</span>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     <div className="bg-zinc-800 rounded-xl p-2.5 text-center">
-                      <span className="text-[9px] text-zinc-400 font-bold uppercase tracking-wide block mb-1">Base Beds24</span>
+                      <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wide block mb-1">Base Beds24</span>
                       <span className="text-[14px] font-black text-white">${Math.round(tdPriceRaw).toLocaleString('es-MX')}</span>
                     </div>
                     <div className="bg-emerald-900/50 rounded-xl p-2.5 text-center border border-emerald-800/30">
-                      <span className="text-[9px] text-emerald-400 font-bold uppercase tracking-wide block mb-1">📱 Directo</span>
+                      <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wide block mb-1">📱 Directo</span>
                       <span className="text-[14px] font-black text-white">${priceDirectoOf(tdPriceRaw).toLocaleString('es-MX')}</span>
                     </div>
                     <div className="bg-pink-900/40 rounded-xl p-2.5 text-center border border-pink-800/30">
-                      <span className="text-[9px] text-pink-300 font-bold uppercase tracking-wide block mb-1">🏠 Airbnb</span>
+                      <span className="text-[10px] text-pink-300 font-bold uppercase tracking-wide block mb-1">🏠 Airbnb</span>
                       <span className="text-[14px] font-black text-white">{tdAirbnbRooms.map(r => `${tdAirbnbRooms.length > 1 ? `${r.label} ` : ''}$${priceAirbnbOf(tdPriceRaw, r.id).toLocaleString('es-MX')}`).join(' · ')}</span>
                     </div>
                     <div className="bg-blue-900/40 rounded-xl p-2.5 text-center border border-blue-800/30">
-                      <span className="text-[9px] text-blue-300 font-bold uppercase tracking-wide block mb-1">🌐 Booking.com</span>
+                      <span className="text-[10px] text-blue-300 font-bold uppercase tracking-wide block mb-1">🌐 Booking.com</span>
                       <span className="text-[14px] font-black text-white">${tdPriceBooking.toLocaleString('es-MX')}</span>
                     </div>
                     <div className="bg-green-900/40 rounded-xl p-2.5 text-center border border-green-800/30">
-                      <span className="text-[9px] text-green-300 font-bold uppercase tracking-wide block mb-1">🎯 Google Ads</span>
+                      <span className="text-[10px] text-green-300 font-bold uppercase tracking-wide block mb-1">🎯 Google Ads</span>
                       <span className="text-[14px] font-black text-white">${tdPriceGoogle.toLocaleString('es-MX')}</span>
                     </div>
                     <div className="bg-amber-900/40 rounded-xl p-2.5 text-center border border-amber-800/30">
-                      <span className="text-[9px] text-amber-300 font-bold uppercase tracking-wide block mb-1">✈️ Expedia</span>
+                      <span className="text-[10px] text-amber-300 font-bold uppercase tracking-wide block mb-1">✈️ Expedia</span>
                       <span className="text-[14px] font-black text-white">${tdPriceExpedia.toLocaleString('es-MX')}</span>
                     </div>
                   </div>
-                  <p className="text-[9.5px] text-zinc-500 italic">
+                  <p className="text-[10px] text-zinc-500 italic">
                     Airbnb ({tdAirbnbRooms.map(r => `${r.label}: ${formulaAirbnb(r.id)}`).join(' | ')}) · Booking ({formulaBooking()}) · Google ({formulaGoogle()}) · Expedia ({formulaExpedia()}) · impuestos incluidos
                   </p>
                 </div>
@@ -881,8 +851,8 @@ export default function PreciosPage() {
                 disabled={tdSaving}
                 className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-extrabold text-[13px] rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
               >
-                {tdSaving ? <RefreshCw size={16} className="animate-spin" /> : <Tag size={16} />}
-                {tdSaving ? 'Aplicando en Beds24...' : 'Aplicar Tarifa Especial (Descuento/Aumento)'}
+                {tdSaving ? <RefreshCw size={16} className="shrink-0 animate-spin" /> : <Tag size={16} className="shrink-0" />}
+                {tdSaving ? 'Aplicando en Beds24...' : 'Aplicar tarifa especial'}
               </button>
 
               {/* Historial de tarifas especiales activas */}
@@ -923,20 +893,20 @@ export default function PreciosPage() {
           <div className="bg-white border border-zinc-200 rounded-3xl shadow-sm overflow-hidden">
             <button
               onClick={() => setShowSeasonsConfig(!showSeasonsConfig)}
-              className="w-full px-5 py-4 bg-gradient-to-r from-zinc-50 to-zinc-100/50 border-b border-zinc-150 flex items-center justify-between gap-3 text-left focus:outline-none cursor-pointer"
+              className="w-full px-5 py-4 bg-gradient-to-r from-zinc-50 to-zinc-100/50 border-b border-zinc-200 flex items-center justify-between gap-3 text-left focus:outline-none cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
                   <Calendar size={18} className="text-zinc-700" />
                 </div>
                 <div>
-                  <h3 className="text-[14px] font-black text-zinc-900 tracking-tight">Configuración de Fechas de Temporadas</h3>
+                  <h3 className="text-[14px] font-black text-zinc-900 tracking-tight">Fechas de temporadas</h3>
                   <p className="text-[11.5px] text-zinc-500 font-medium mt-0.5">
                     Modifica los rangos de fechas asignados a cada temporada.
                   </p>
                 </div>
               </div>
-              <span className="text-zinc-400 font-black text-xs">{showSeasonsConfig ? '▲ Colapsar' : '▼ Expandir'}</span>
+              <ChevronDown size={18} aria-hidden="true" className={`shrink-0 text-zinc-400 transition-transform ${showSeasonsConfig ? 'rotate-180' : ''}`} />
             </button>
 
             {showSeasonsConfig && (
@@ -984,7 +954,7 @@ export default function PreciosPage() {
                       });
 
                       return (
-                        <div key={seasonKey} className="border border-zinc-150 rounded-2xl p-4 space-y-3 bg-zinc-50/20">
+                        <div key={seasonKey} className="border border-zinc-200 rounded-2xl p-4 space-y-3 bg-zinc-50/20">
                           <div className="flex items-center justify-between border-b border-zinc-100 pb-2 flex-wrap gap-2">
                             <span className={`text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-md border ${colorClass}`}>
                               {seasonLabel}
@@ -1049,7 +1019,7 @@ export default function PreciosPage() {
 
                                     <div className="flex-1 grid grid-cols-2 gap-2">
                                       <div>
-                                        <span className="text-[8px] font-black text-zinc-400 uppercase tracking-widest block mb-0.5">Desde</span>
+                                        <span className="text-[10px] font-black text-zinc-400 uppercase tracking-widest block mb-0.5">Desde</span>
                                         <input
                                           type="date"
                                           value={range.from}
@@ -1062,7 +1032,7 @@ export default function PreciosPage() {
                                         />
                                       </div>
                                       <div>
-                                        <span className="text-[8px] font-black text-zinc-400 uppercase tracking-widest block mb-0.5">Hasta</span>
+                                        <span className="text-[10px] font-black text-zinc-400 uppercase tracking-widest block mb-0.5">Hasta</span>
                                         <input
                                           type="date"
                                           value={range.to}
@@ -1191,7 +1161,7 @@ export default function PreciosPage() {
                       orange: { badge: 'bg-orange-100 text-orange-700 ring-orange-200',ring: 'ring-orange-200', bg: 'bg-orange-50/40', text: 'text-orange-700' },
                       amber:  { badge: 'bg-amber-100 text-amber-700 ring-amber-200', ring: 'ring-amber-200',  bg: 'bg-amber-50/40',  text: 'text-amber-700'  },
                       sky:    { badge: 'bg-sky-100 text-sky-700 ring-sky-200',     ring: 'ring-sky-200',    bg: 'bg-sky-50/40',    text: 'text-sky-700'    },
-                      zinc:   { badge: 'bg-zinc-100 text-zinc-650 ring-zinc-200',   ring: 'ring-zinc-200',   bg: 'bg-zinc-50',      text: 'text-zinc-650'   },
+                      zinc:   { badge: 'bg-zinc-100 text-zinc-600 ring-zinc-200',   ring: 'ring-zinc-200',   bg: 'bg-zinc-50',      text: 'text-zinc-600'   },
                     };
 
                     return SEASONS_ORDER.map(sGroup => {
@@ -1234,7 +1204,7 @@ export default function PreciosPage() {
                         <div key={sGroup.id} className="bg-white border border-zinc-200 rounded-3xl shadow-sm overflow-hidden flex flex-col">
                           
                           {/* Cabecera de Temporada */}
-                          <div className="px-5 py-4 border-b border-zinc-100 bg-[#fafafa] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                          <div className="px-5 py-4 border-b border-zinc-100 bg-app flex flex-col md:flex-row md:items-center justify-between gap-4">
                             <div className="space-y-2.5">
                               <div className="flex items-center gap-2">
                                 <span className={`text-[10px] font-black px-2.5 py-1 rounded-md uppercase tracking-wider ${styles.badge} shadow-sm border border-transparent`}>
@@ -1242,7 +1212,7 @@ export default function PreciosPage() {
                                 </span>
                               </div>
                               <div className="flex flex-col">
-                                <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Periodos aplicables</span>
+                                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Periodos aplicables</span>
                                 <div className="flex flex-wrap gap-2">
                                   {uniquePeriods.map((p, idx) => (
                                     <span key={idx} className="bg-white text-zinc-800 text-[10px] font-extrabold px-2.5 py-1 rounded-lg border border-zinc-200/85 shadow-xs">
@@ -1258,7 +1228,7 @@ export default function PreciosPage() {
                               <button
                                 onClick={() => handleSaveBulkSeasonPrices(sGroup.id, sGroup.label)}
                                 disabled={isSavingBulk}
-                                className="md:self-end px-4.5 py-2.5 bg-indigo-650 hover:bg-indigo-755 disabled:opacity-40 text-white font-extrabold text-[11px] rounded-xl transition-all shadow-md active:scale-[0.96] flex items-center gap-1.5 cursor-pointer uppercase tracking-wider"
+                                className="md:self-end px-4.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-extrabold text-[11px] rounded-xl transition-all shadow-md active:scale-[0.96] flex items-center gap-1.5 cursor-pointer uppercase tracking-wider"
                               >
                                 {isSavingBulk ? (
                                   <RefreshCw size={12} className="animate-spin" />
@@ -1299,7 +1269,7 @@ export default function PreciosPage() {
                                     <span className="text-xl shrink-0">{room.icon}</span>
                                     <div className="min-w-0">
                                       <p className="text-[12.5px] font-black text-zinc-800 leading-snug">{room.name}</p>
-                                      <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest block mt-0.5">Beds24 Live</span>
+                                      <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mt-0.5">Beds24 Live</span>
                                     </div>
                                   </div>
 
@@ -1308,7 +1278,7 @@ export default function PreciosPage() {
                                     
                                     {/* Input Precio Base */}
                                     <div className="flex flex-col">
-                                      <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Precio Base</span>
+                                      <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Precio Base</span>
                                       <div className="relative">
                                         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-zinc-400">$</span>
                                         <input
@@ -1327,31 +1297,31 @@ export default function PreciosPage() {
 
                                     {/* Directo */}
                                     <div className="flex flex-col pl-1">
-                                      <span className="text-[9px] font-bold text-blue-500 uppercase tracking-wider">Directo ({formulaDirecto()})</span>
+                                      <span className="text-[10px] font-bold text-blue-500 uppercase tracking-wider">Directo ({formulaDirecto()})</span>
                                       <span className="text-[12px] font-black text-zinc-700 mt-1">${pDirecto > 0 ? pDirecto.toLocaleString('es-MX') : '—'}</span>
                                     </div>
 
                                     {/* Airbnb */}
                                     <div className="flex flex-col pl-1">
-                                      <span className="text-[9px] font-bold text-rose-500 uppercase tracking-wider">Airbnb ({formulaAirbnb(room.id)})</span>
+                                      <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider">Airbnb ({formulaAirbnb(room.id)})</span>
                                       <span className="text-[12px] font-black text-rose-600 mt-1">${pAirbnb > 0 ? pAirbnb.toLocaleString('es-MX') : '—'}</span>
                                     </div>
 
                                     {/* Booking */}
                                     <div className="flex flex-col pl-1">
-                                      <span className="text-[9px] font-bold text-sky-500 uppercase tracking-wider">Booking ({formulaBooking()})</span>
+                                      <span className="text-[10px] font-bold text-sky-500 uppercase tracking-wider">Booking ({formulaBooking()})</span>
                                       <span className="text-[12px] font-black text-sky-600 mt-1">${pBooking > 0 ? pBooking.toLocaleString('es-MX') : '—'}</span>
                                     </div>
 
                                     {/* Google Ads */}
                                     <div className="flex flex-col pl-1">
-                                      <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-wider">Google ({formulaGoogle()})</span>
+                                      <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">Google ({formulaGoogle()})</span>
                                       <span className="text-[12px] font-black text-emerald-600 mt-1">${pGoogle > 0 ? pGoogle.toLocaleString('es-MX') : '—'}</span>
                                     </div>
 
                                     {/* Expedia */}
                                     <div className="flex flex-col pl-1">
-                                      <span className="text-[9px] font-bold text-amber-600 uppercase tracking-wider">Expedia ({formulaExpedia()})</span>
+                                      <span className="text-[10px] font-bold text-amber-600 uppercase tracking-wider">Expedia ({formulaExpedia()})</span>
                                       <span className="text-[12px] font-black text-amber-600 mt-1">${pExpedia > 0 ? pExpedia.toLocaleString('es-MX') : '—'}</span>
                                     </div>
 
@@ -1381,14 +1351,14 @@ export default function PreciosPage() {
                                         </button>
                                         <button
                                           onClick={() => setEditedSeasonPrices(prev => { const n = { ...prev }; delete n[seasonKey]; return n; })}
-                                          className="p-2 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-150 rounded-lg cursor-pointer transition-colors"
+                                          className="p-2 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-lg cursor-pointer transition-colors"
                                           title="Deshacer cambios"
                                         >
                                           <X size={11} />
                                         </button>
                                       </>
                                     ) : (
-                                      <span className="text-[9.5px] font-bold text-zinc-400 uppercase tracking-wider">Sincronizado</span>
+                                      <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Sincronizado</span>
                                     )}
                                   </div>
 
@@ -1423,25 +1393,25 @@ export default function PreciosPage() {
                 const losExpanded = expandedLos[room.id] ?? false;
 
                 return (
-                  <div key={room.id} className="border border-zinc-150 rounded-2xl overflow-hidden bg-zinc-50/20">
+                  <div key={room.id} className="border border-zinc-200 rounded-2xl overflow-hidden bg-zinc-50/20">
                     <button
                       onClick={() => setExpandedLos(prev => ({ ...prev, [room.id]: !prev[room.id] }))}
-                      className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-zinc-50 transition-colors border-b border-zinc-150"
+                      className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-zinc-50 transition-colors border-b border-zinc-200"
                     >
                       <div className="flex items-center gap-2">
                         <span className="text-lg">{room.icon}</span>
                         <span className="text-[12px] font-black text-zinc-800">{room.name}</span>
                       </div>
-                      <span className="text-[10px] text-zinc-450">{losExpanded ? '▲ Colapsar' : '▼ Ver descuentos'}</span>
+                      <span className="text-[10px] text-zinc-500">{losExpanded ? '▲ Colapsar' : '▼ Ver descuentos'}</span>
                     </button>
 
                     {losExpanded && (
                       <div className="p-4 space-y-0">
-                        <div className="grid grid-cols-[1.2fr_1fr_1fr_1fr] gap-1 pb-1.5 mb-1 border-b border-zinc-100 text-[8px] font-extrabold text-zinc-450 uppercase">
+                        <div className="grid grid-cols-[1.2fr_1fr_1fr_1fr] gap-1 pb-1.5 mb-1 border-b border-zinc-100 text-[10px] font-extrabold text-zinc-500 uppercase">
                           <span>Estancia</span>
                           <span className="text-right">Directo</span>
-                          <span className="text-right text-rose-450">Airbnb</span>
-                          <span className="text-right text-sky-450">Booking</span>
+                          <span className="text-right text-rose-500">Airbnb</span>
+                          <span className="text-right text-sky-500">Booking</span>
                         </div>
                         {(room.tiers as any[]).map((tier: any, idx: number) => {
                           const isBase = tier.offsetPct === 0;
@@ -1449,16 +1419,16 @@ export default function PreciosPage() {
                           return (
                             <div key={idx} className={`grid grid-cols-[1.2fr_1fr_1fr_1fr] gap-1 py-1 ${isBase ? 'font-extrabold text-zinc-800' : 'text-zinc-500'} text-[10px]`}>
                               <div className="flex items-center gap-1 min-w-0">
-                                {!isBase && <span className="text-[8px] text-emerald-600 font-black shrink-0">{tier.offsetPct}%</span>}
+                                {!isBase && <span className="text-[10px] text-emerald-600 font-black shrink-0">{tier.offsetPct}%</span>}
                                 <span className="truncate">{stayLabel}</span>
                               </div>
                               <span className="text-right">{tier.priceRaw > 0 ? `$${priceDirectoOf(tier.priceRaw).toLocaleString('es-MX')}` : '—'}</span>
-                              <span className={`text-right ${isBase ? 'text-rose-600 font-extrabold' : 'text-rose-450'}`}>{tier.priceRaw > 0 ? `$${priceAirbnbOf(tier.priceRaw, room.id).toLocaleString('es-MX')}` : '—'}</span>
-                              <span className={`text-right ${isBase ? 'text-sky-600 font-extrabold' : 'text-sky-450'}`}>{tier.priceRaw > 0 ? `$${priceBookingOf(tier.priceRaw).toLocaleString('es-MX')}` : '—'}</span>
+                              <span className={`text-right ${isBase ? 'text-rose-600 font-extrabold' : 'text-rose-500'}`}>{tier.priceRaw > 0 ? `$${priceAirbnbOf(tier.priceRaw, room.id).toLocaleString('es-MX')}` : '—'}</span>
+                              <span className={`text-right ${isBase ? 'text-sky-600 font-extrabold' : 'text-sky-500'}`}>{tier.priceRaw > 0 ? `$${priceBookingOf(tier.priceRaw).toLocaleString('es-MX')}` : '—'}</span>
                             </div>
                           );
                         })}
-                        <p className="text-[8px] text-zinc-400 pt-2 italic">* Calculado sobre la tarifa de referencia de la 1ª temporada en Beds24</p>
+                        <p className="text-[10px] text-zinc-400 pt-2 italic">* Calculado sobre la tarifa de referencia de la 1ª temporada en Beds24</p>
                       </div>
                     )}
                   </div>
@@ -1524,7 +1494,7 @@ export default function PreciosPage() {
 
                     <div className="flex-1 grid grid-cols-2 gap-4">
                       <div className="flex flex-col">
-                        <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Huéspedes sin costo (Base)</span>
+                        <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Huéspedes sin costo (Base)</span>
                         <input
                           type="number"
                           value={config.base}
@@ -1536,7 +1506,7 @@ export default function PreciosPage() {
                         />
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Huéspedes Máximos (Límite)</span>
+                        <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Huéspedes Máximos (Límite)</span>
                         <input
                           type="number"
                           value={config.max}

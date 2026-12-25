@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { ExternalLink, Loader2, Mail, Save } from 'lucide-react';
 import { getRole } from '@/lib/auth';
 import { gmailComposeUrl, cleanGuestEmail, isDummyOrInvalidEmail, isWellFormedEmail } from '@/lib/guest-email';
+import { sendJson } from '@/lib/send-json';
 
 interface GuestContactFieldProps {
   /** Reserva (la primera es la principal; en grupos, todas las habitaciones) */
@@ -50,11 +51,7 @@ export function GuestContactField({ bookingIds, email, startOnEmail = false, onS
     setSaving(true);
     setError('');
     try {
-      const res = await fetch('/api/reservas/contact-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingIds, email: next }),
-      });
+      const res = await sendJson('/api/reservas/contact-email', { bookingIds, email: next });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) throw new Error(json.error || 'No se pudo guardar el correo.');
       setEditing(false);

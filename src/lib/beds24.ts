@@ -9,10 +9,9 @@ import { toReservationRow, MIRROR_SYNC_KEY } from '@/lib/beds24-row';
 import { protectOtaContacts } from '@/lib/guest-phone-guard';
 import { OTA_MULTIPLIERS, OTA_PROMO_FACTOR, airbnbTaxFor } from '@/lib/ota-multipliers';
 import { hasPhoneExtension, isVirtualPhone } from '@/lib/virtual-phone';
-import { getSeason, JAROJE_PRICES, getParentMapping, areBookingsInSameGroup, detectAndAdjustGroupGuests, getDirectTotalForStay, getBeds24RoomIdAndUnit, getRoomMetadata, getUnitName, getCapacityRules, isDummyOrInvalidPhone, isDummyOrInvalidEmail, cleanGuestEmail } from '@/lib/beds24-pure';
+import { getSeason, JAROJE_PRICES, getParentMapping, areBookingsInSameGroup, detectAndAdjustGroupGuests, getDirectTotalForStay, getBeds24RoomIdAndUnit, getRoomMetadata, getUnitName, getCapacityRules, isDummyOrInvalidPhone, cleanGuestEmail } from '@/lib/beds24-pure';
 // Las pantallas importan estas funciones de beds24-pure.ts; se reexportan aquí para no tocar a quienes ya las usan desde el servidor.
-export { JAROJE_PRICES, JAROJE_CATALOG, getUnitName, getBeds24RoomIdAndUnit, getParentMapping, getSeason, getRoomMetadata, getGroupExtraGuestFee, getCapacityRules, getDirectStayBreakdown, getDirectTotalForStay, computeOtaSplit, isDummyOrInvalidPhone, isDummyOrInvalidEmail, cleanGuestEmail, extractGroupRoomsFromNotes, areBookingsInSameGroup, detectAndAdjustGroupGuests } from '@/lib/beds24-pure';
-export type { DirectStayBreakdown } from '@/lib/beds24-pure';
+export { JAROJE_PRICES, JAROJE_CATALOG, getUnitName, getBeds24RoomIdAndUnit, getParentMapping, getSeason, getRoomMetadata, getGroupExtraGuestFee, getCapacityRules, getDirectStayBreakdown, isDummyOrInvalidPhone, cleanGuestEmail, areBookingsInSameGroup, detectAndAdjustGroupGuests } from '@/lib/beds24-pure';
 
 // Resolver el ID de habitación hijo específico de Beds24 a partir del ID padre y el unitId
 export function getChildRoomId(parentId: string | null | undefined, unitId: string | null | undefined): string | null {
@@ -841,8 +840,6 @@ export async function checkIfOtaIsAlreadyAdjusted(
       let group: any[] = [];
 
       if (allBookings && allBookings.length > 0) {
-        const targetName = `${b.firstName || ''} ${b.lastName || ''}`.trim().toLowerCase();
-        const targetPhone = (b.phone || b.mobile || b.guestPhone || '').trim();
 
         group = allBookings.filter((sib: any) => {
           return areBookingsInSameGroup(b, sib);
@@ -1226,7 +1223,6 @@ async function doFetchAndMapBeds24Bookings(fast: boolean = false, includeCancell
 
       const roomData = getRoomMetadata(b.roomId, b.roomName);
       let pricePerNight = (b.price !== undefined && b.price !== null && b.price !== '') ? (Number(b.price) / nights) : null;
-      const hasInvoiceItems = Array.isArray(b.invoiceItems) && b.invoiceItems.length > 0;
       if (!isOTA && pricePerNight === null) {
         pricePerNight = getAverageRatesForDates(String(b.roomId), b.arrival, b.departure, rawSource, beds24RatesMap, String(b.unitId || ''), dynamicSettings, true);
       } else if (isOTA && pricePerNight === null) {
@@ -1286,7 +1282,6 @@ async function doFetchAndMapBeds24Bookings(fast: boolean = false, includeCancell
       const calculatedCharges = isOTA 
         ? (isProtectedOta ? totalRevenue : (otaIsAlreadyAdjusted || totalInvoiceCharges === baseRevenue ? baseRevenue : totalRevenue)) 
         : (totalInvoiceCharges > 0 ? totalInvoiceCharges : totalRevenue);
-      const calculatedBalance = Math.max(0, calculatedCharges - actualPaid);
 
       // Airbnb cobra el 100% online por adelantado: con un pago registrado en Beds24 el huésped ya pagó todo.
 // (Payments solo trae el payout; la comisión y el ISH los retiene Airbnb: payout + comisión + ISH = total).
@@ -2168,11 +2163,6 @@ export async function updateBeds24BookingEmail(bookingIds: (string | number)[], 
  * siguen tomando a Beds24 como autoridad sin condiciones.
  */
 export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: string }): Promise<any> {
-  const arrivalDate = b.arrival ? new Date(b.arrival) : null;
-  const departureDate = b.departure ? new Date(b.departure) : null;
-  const nights = (arrivalDate && departureDate)
-    ? Math.max(1, Math.round((departureDate.getTime() - arrivalDate.getTime()) / (1000 * 60 * 60 * 24)))
-    : 1;
 
   const rawSource = String(`${b.referer || ''} ${b.source || ''} ${b.apiSource || ''} ${b.apiReference || ''}`).toLowerCase();
   const guestNameUpper = `${b.firstName || ''} ${b.lastName || ''}`.toUpperCase();
@@ -2284,7 +2274,6 @@ export async function syncBeds24BookingLocal(b: any, overrides?: { phone?: strin
   const calculatedCharges = isOTA 
     ? (isProtectedOta ? finalPriceVal : (otaIsAlreadyAdjusted || totalInvoiceCharges === priceVal ? priceVal : finalPriceVal)) 
     : (totalInvoiceCharges > 0 ? totalInvoiceCharges : finalPriceVal);
-  const calculatedBalance = Math.max(0, calculatedCharges - actualPaid);
 
   // Airbnb cobra el 100% online por adelantado: con un pago registrado en Beds24 el huésped ya pagó todo.
 // (Payments solo trae el payout; la comisión y el ISH los retiene Airbnb: payout + comisión + ISH = total).
@@ -2444,7 +2433,6 @@ export async function syncBeds24ReservationsRange(
   toDateStr: string
 ): Promise<{ success: boolean; count: number }> {
   console.log(`[Beds24 Range Sync] Iniciando sincronización desde ${fromDateStr} hasta ${toDateStr}...`);
-  const token = await getBeds24Token();
   const bookingsArray = await fetchAllRawBeds24Bookings(fromDateStr, toDateStr, true);
 
   let dynamicSettings: any = null;
@@ -2611,7 +2599,6 @@ export async function syncBeds24ReservationsRange(
       const calculatedCharges = isOTA 
         ? (isProtectedOta ? totalRevenue : (otaIsAlreadyAdjusted || totalInvoiceCharges === baseRevenue ? baseRevenue : totalRevenue)) 
         : (totalInvoiceCharges > 0 ? totalInvoiceCharges : totalRevenue);
-      const calculatedBalance = Math.max(0, calculatedCharges - actualPaid);
 
       // Airbnb cobra el 100% online por adelantado: con un pago registrado en Beds24 el huésped ya pagó todo.
 // (Payments solo trae el payout; la comisión y el ISH los retiene Airbnb: payout + comisión + ISH = total).

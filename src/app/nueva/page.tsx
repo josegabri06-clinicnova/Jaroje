@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { ShieldAlert, CheckCircle2, Lock, Unlock, X, Wallet, BedDouble, Send, Minus, Plus } from 'lucide-react';
+import { ShieldAlert, CheckCircle2, Lock, Unlock, X, Minus, Plus } from 'lucide-react';
 import { getActiveEmployee, verifyAdminPin } from '@/lib/auth';
-import { getUnitName, getRoomMetadata, getParentMapping, getCapacityRules } from '@/lib/beds24-pure';
-import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
+import { getUnitName, getRoomMetadata, getParentMapping, getCapacityRules, getSeason } from '@/lib/beds24-pure';
+import { hotelToday, isBeforeHotelToday, isPastPick, PAST_DATE_MESSAGE, getLocalDateStr, addDaysToDateStr } from '@/lib/hotel-date';
 import { format, parseISO, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createDbClient } from '@/lib/db-client';
@@ -14,116 +14,16 @@ import { uploadGuestFile } from '@/lib/files-client';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 import { addToAccountBalance } from '@/lib/ota-accounts';
 import { detectLanguageFromPhone } from '@/lib/phone';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Tabs } from '@/components/ui/Tabs';
+import { sendJson } from '@/lib/send-json';
+import { accountsForMethod, ENVELOPES } from '@/lib/accounts';
+import { isUsdGuest } from '@/lib/currency';
+import { distributeGuestsInRooms, FALLBACK_PRICES } from '@/lib/room-assignment';
+import { MethodButtons } from '@/components/reserva/MethodButtons';
 
 // Base de datos a través de la pasarela del servidor (/api/db): requiere sesión y no usa la clave pública de Supabase
 const supabase = createDbClient();
-
-const PRICES: Record<string, Record<string, number>> = {
-  '679077': { baja: 1345, media: 1597, media_alta: 1681, alta: 1849 },
-  '679087': { baja: 2017, media: 2395, media_alta: 2521, alta: 2773 },
-  '679091': { baja: 2689, media: 3193, media_alta: 3361, alta: 3697 },
-  '679092': { baja: 4034, media: 4790, media_alta: 5042, alta: 5546 },
-  '679093': { baja: 5378, media: 6387, media_alta: 6723, alta: 7395 },
-  '685542': { baja: 1345, media: 1597, media_alta: 1681, alta: 1849 },
-  '685543': { baja: 2689, media: 3193, media_alta: 3361, alta: 3697 },
-};
-
-const ENVELOPES = Array.from({ length: 99 }, (_, i) => 'S' + String(i + 1).padStart(2, '0'));
-
-function getSeason(dateStr: string, dbRanges?: { season: string; from: string; to: string }[]): string {
-  if (!dateStr) return 'media';
-
-  // Si se proveen rangos personalizados de la base de datos, usarlos como prioridad
-  if (dbRanges && Array.isArray(dbRanges) && dbRanges.length > 0) {
-    const matched = dbRanges.find(r => dateStr >= r.from && dateStr <= r.to);
-    if (matched) {
-      return matched.season;
-    }
-    return 'baja'; // Por defecto si no está en ningún rango personalizado
-  }
-
-  // Fallback a las fechas verificadas por el usuario por defecto (2026-2027)
-  // TEMPORADA ALTA
-  if (
-    (dateStr >= '2026-12-18' && dateStr <= '2027-01-08') ||
-    (dateStr >= '2027-03-19' && dateStr <= '2027-04-03') ||
-    (dateStr >= '2027-12-17' && dateStr <= '2028-01-07')
-  ) {
-    return 'alta';
-  }
-
-  // TEMPORADA MEDIA-ALTA
-  if (
-    (dateStr >= '2026-07-15' && dateStr <= '2026-08-17') ||
-    (dateStr >= '2027-07-16' && dateStr <= '2027-08-13')
-  ) {
-    return 'media_alta';
-  }
-
-  // TEMPORADA MEDIA
-  if (
-    (dateStr >= '2026-09-12' && dateStr <= '2026-09-16') ||
-    (dateStr >= '2026-10-30' && dateStr <= '2026-12-17') ||
-    (dateStr >= '2027-05-14' && dateStr <= '2027-05-15') ||
-    (dateStr >= '2027-09-15' && dateStr <= '2027-09-18') ||
-    (dateStr >= '2027-10-29' && dateStr <= '2027-12-16')
-  ) {
-    return 'media';
-  }
-
-  // Si es del periodo 2026-2027 y no cayó en ninguna de las anteriores, es BAJA
-  if (dateStr >= '2026-01-01' && dateStr <= '2028-01-07') {
-    return 'baja';
-  }
-
-  // Fallback genérico mensual para otros años futuros (2028+)
-  const d = new Date(dateStr + 'T12:00:00');
-  const month = d.getMonth() + 1;
-  const day = d.getDate();
-
-  if ((month === 12 && day >= 20) || (month === 1 && day <= 10)) return 'alta';
-  if ((month === 3 && day >= 22) || (month === 4 && day <= 7)) return 'alta';
-  if ((month === 7 && day >= 15) || (month === 8 && day <= 16)) return 'media_alta';
-  if (month === 12 && day >= 15 && day <= 19) return 'media_alta';
-  if (month === 1 && day >= 11) return 'media';
-  if (month === 2) return 'media';
-  if (month === 3 && day < 22) return 'media';
-  if (month === 8 && day >= 17 && day <= 31) return 'media';
-  if (month === 9 && day >= 12 && day <= 15) return 'media';
-  if (month === 11 || (month === 12 && day <= 14)) return 'media';
-  return 'baja';
-}
-
-function getLocalDateStr(date: Date = new Date()): string {
-  try {
-    const formatter = new Intl.DateTimeFormat('fr-CA', {
-      timeZone: 'America/Mexico_City',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    });
-    return formatter.format(date);
-  } catch (e) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-}
-
-function getNextDayStr(dateStr: string): string {
-  if (!dateStr) return '';
-  const d = new Date(dateStr + 'T12:00:00');
-  d.setDate(d.getDate() + 1);
-  return getLocalDateStr(d);
-}
-
-function addDaysToDateStr(dateStr: string, days: number): string {
-  if (!dateStr) return '';
-  const d = new Date(dateStr + 'T12:00:00');
-  d.setDate(d.getDate() + days);
-  return getLocalDateStr(d);
-}
 
 export default function VercelActionForm() {
   const router = useRouter();
@@ -156,7 +56,6 @@ export default function VercelActionForm() {
   const [loadingInventory, setLoadingInventory] = useState(false);
   const [isPriceUnlocked, setIsPriceUnlocked] = useState(false);
   const [isDailyRateEdited, setIsDailyRateEdited] = useState(false);
-  const [isDepositEdited, setIsDepositEdited] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [showPinModal, setShowPinModal] = useState(false);
   const [accounts, setAccounts] = useState<any[]>([]);
@@ -206,7 +105,6 @@ export default function VercelActionForm() {
   }, []);
 
 
-
   const { maxCapacity, baseCapacity } = useMemo(() => {
     const roomsToBook = form.groupRooms && form.groupRooms.length > 0
       ? form.groupRooms
@@ -223,86 +121,6 @@ export default function VercelActionForm() {
     return { maxCapacity: totalMax, baseCapacity: totalBase };
   }, [form.roomId, form.unitId, form.groupRooms, capacitySettings]);
 
-  const distributeGuestsInRooms = (rooms: any[], numAdults: number, numChildren: number) => {
-    let adultsLeft = Math.max(0, numAdults);
-    let childrenLeft = Math.max(0, numChildren);
-    
-    const roomsWithCap = rooms.map(rm => {
-      const cap = getCapacityRules(rm.roomId || rm.room, capacitySettings || undefined);
-      return {
-        roomId: rm.roomId || rm.room,
-        unitId: rm.unitId || rm.unit_id || '',
-        name: rm.name || 'Habitación',
-        max: cap.max,
-        base: cap.base,
-        adults: 0,
-        children: 0
-      };
-    });
-    
-    // Paso 1: Cada habitación seleccionada requiere al menos 1 adulto si hay adultos disponibles
-    roomsWithCap.forEach(r => {
-      if (adultsLeft > 0) {
-        r.adults = 1;
-        adultsLeft--;
-      }
-    });
-    
-    // Paso 2: Distribuir adultos hasta el límite BASE de cada habitación
-    for (let r of roomsWithCap) {
-      const currentTotal = r.adults + r.children;
-      const spaceToBase = r.base - currentTotal;
-      if (spaceToBase > 0 && adultsLeft > 0) {
-        const toAdd = Math.min(spaceToBase, adultsLeft);
-        r.adults += toAdd;
-        adultsLeft -= toAdd;
-      }
-    }
-    
-    // Paso 3: Distribuir niños hasta el límite BASE de cada habitación
-    for (let r of roomsWithCap) {
-      const currentTotal = r.adults + r.children;
-      const spaceToBase = r.base - currentTotal;
-      if (spaceToBase > 0 && childrenLeft > 0) {
-        const toAdd = Math.min(spaceToBase, childrenLeft);
-        r.children += toAdd;
-        childrenLeft -= toAdd;
-      }
-    }
-    
-    // Paso 4: Si todavía quedan adultos, distribuirlos hasta el límite MAX de cada habitación
-    for (let r of roomsWithCap) {
-      const currentTotal = r.adults + r.children;
-      const spaceToMax = r.max - currentTotal;
-      if (spaceToMax > 0 && adultsLeft > 0) {
-        const toAdd = Math.min(spaceToMax, adultsLeft);
-        r.adults += toAdd;
-        adultsLeft -= toAdd;
-      }
-    }
-    
-    // Paso 5: Si todavía quedan niños, distribuirlos hasta el límite MAX de cada habitación
-    for (let r of roomsWithCap) {
-      const currentTotal = r.adults + r.children;
-      const spaceToMax = r.max - currentTotal;
-      if (spaceToMax > 0 && childrenLeft > 0) {
-        const toAdd = Math.min(spaceToMax, childrenLeft);
-        r.children += toAdd;
-        childrenLeft -= toAdd;
-      }
-    }
-    
-    // Paso 6: Si quedan excedentes por sobrecupo, sumarlos a la última habitación
-    if (adultsLeft > 0 && roomsWithCap.length > 0) {
-      roomsWithCap[roomsWithCap.length - 1].adults += adultsLeft;
-    }
-    if (childrenLeft > 0 && roomsWithCap.length > 0) {
-      roomsWithCap[roomsWithCap.length - 1].children += childrenLeft;
-    }
-    
-    return roomsWithCap;
-  };
-
   const calculateReservationPrices = () => {
     if (!form.checkIn || !form.checkOut) {
       return { totalStay: 0, roomDetails: [], suggestedDailyRate: 0 };
@@ -317,7 +135,7 @@ export default function VercelActionForm() {
     let totalStay = 0;
     let sumSuggestedRates = 0;
 
-    const distributedGuests = distributeGuestsInRooms(group, Number(form.numAdult || 1), Number(form.numChild || 0));
+    const distributedGuests = distributeGuestsInRooms(group, Number(form.numAdult || 1), Number(form.numChild || 0), capacitySettings);
 
     // Sum total extra guests across all selected rooms to determine default surcharge total
     let totalExtraGuests = 0;
@@ -347,7 +165,7 @@ export default function VercelActionForm() {
       // 2. Fallback or seasonal pricing
       const season = getSeason(form.checkIn, seasonRanges);
       const parentRoom = getParentMapping(rm.roomId, rm.unitId);
-      const fallbackPrice = PRICES[parentRoom.roomId]?.[season] || 2000;
+      const fallbackPrice = FALLBACK_PRICES[parentRoom.roomId]?.[season] || 2000;
       
       const activeDiscount = tempDiscounts.find((d: any) => 
         Array.isArray(d.rooms) && 
@@ -479,7 +297,7 @@ export default function VercelActionForm() {
       ? form.groupRooms
       : (form.roomId && form.unitId ? [{ roomId: form.roomId, unitId: form.unitId, name: getUnitName(form.roomId, form.unitId) || form.unitId }] : []);
     
-    const distributedGuests = distributeGuestsInRooms(group, Number(form.numAdult || 1), Number(form.numChild || 0));
+    const distributedGuests = distributeGuestsInRooms(group, Number(form.numAdult || 1), Number(form.numChild || 0), capacitySettings);
     let totalExtra = 0;
     group.forEach((rm) => {
       const dist = distributedGuests.find(d => d.roomId === rm.roomId && d.unitId === rm.unitId) || { adults: 1, children: 0 };
@@ -497,7 +315,6 @@ export default function VercelActionForm() {
   // Resetear ediciones manuales cuando cambien las habitaciones seleccionadas
   useEffect(() => {
     setIsDailyRateEdited(false);
-    setIsDepositEdited(false);
     setIsPriceUnlocked(false);
     setGroupRoomRates({});
   }, [form.roomId, form.unitId, form.groupRooms]);
@@ -506,7 +323,7 @@ export default function VercelActionForm() {
   useEffect(() => {
     const fetchAccounts = async () => {
       try {
-        const { data, error } = await supabase
+        const { data } = await supabase
           .from('accounts')
           .select('*')
           .order('sort_index', { ascending: true })
@@ -520,7 +337,7 @@ export default function VercelActionForm() {
     };
     const fetchCapacitySettings = async () => {
       try {
-        const { data, error } = await supabase
+        const { data } = await supabase
           .from('settings')
           .select('value')
           .eq('key', 'capacity_settings')
@@ -535,7 +352,7 @@ export default function VercelActionForm() {
     };
     const fetchSeasonRanges = async () => {
       try {
-        const { data, error } = await supabase
+        const { data } = await supabase
           .from('settings')
           .select('value')
           .eq('key', 'season_ranges')
@@ -550,7 +367,7 @@ export default function VercelActionForm() {
     };
     const fetchTempDiscounts = async () => {
       try {
-        const { data, error } = await supabase
+        const { data } = await supabase
           .from('settings')
           .select('value')
           .eq('key', 'temp_discounts')
@@ -586,31 +403,7 @@ export default function VercelActionForm() {
       return;
     }
 
-    const compatible = accounts.filter(acc => {
-      const isUSD = form.guestName?.toUpperCase().includes('(US DOLLARS)');
-      if (isUSD) {
-        const isUSDAcc = acc.currency?.toUpperCase() === 'USD';
-        if (!isUSDAcc) return false;
-        
-        const name = acc.name.trim().toUpperCase();
-        return !name.includes('EFE') && !name.includes('CASH');
-      } else {
-        const name = acc.name.trim().toUpperCase();
-        if (formPaymentMethod === 'tarjeta') {
-          return name === 'HSBC FISCAL' || name === 'MERCADO PAGO';
-        }
-        if (formPaymentMethod === 'transferencia') {
-          return acc.group_type === 'BANCOS' || acc.group_type === 'EXTRANJERO';
-        }
-        return false;
-      }
-    });
-
-    if (compatible.length > 0) {
-      setFormAccountId(compatible[0].id);
-    } else {
-      setFormAccountId('');
-    }
+    setFormAccountId(accountsForMethod(accounts, formPaymentMethod, isUsdGuest(form.guestName))[0]?.id || '');
   }, [formPaymentMethod, accounts, form.guestName]);
 
   const handleUnlockPrice = async () => {
@@ -784,13 +577,7 @@ export default function VercelActionForm() {
           }
         };
 
-        const bgRes = await fetch('/api/reservas', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(payload)
-        });
+        const bgRes = await sendJson('/api/reservas', payload);
         
         const responseData = await bgRes.json();
 
@@ -809,37 +596,31 @@ export default function VercelActionForm() {
           const roomMeta = getRoomMetadata(room.roomId, null);
           const roomDisplayName = roomMeta ? `${roomMeta.nombre} (${room.name})` : `Habitación ${room.name}`;
           
-          await fetch('/api/employee-logs', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              employee_num: employeeNum,
-              employee_name: employeeName,
-              department: employeeDept,
-              module: 'recepcion',
-              action: isBlock ? 'bloqueo_habitacion' : 'reserva_creada',
-              room: room.name,
-              details: JSON.stringify({
-                text: isBlock 
-                  ? `${form.guestName || 'Mantenimiento'} - Aplicó bloqueo físico en ${roomDisplayName} para fechas ${form.checkIn} a ${form.checkOut}.`
-                  : `${form.guestName || 'Huésped'} ${form.numAdult || 1}/${form.numChild || 0} (ID: ${b24Id}) de la Habitación ${roomDisplayName} - Registró reserva manual desde ${form.checkIn} a ${form.checkOut} por $${roomTotal} (Anticipo: $${depositPerRoom}, vía ${form.channel}${totalRooms > 1 ? `, Grupo: Habs ${roomNamesList}` : ''}).`,
-                reserva: {
-                  guestName: form.guestName || (isBlock ? 'Bloqueo' : 'Reserva Directa'),
-                  roomId: room.roomId,
-                  unitId: room.unitId,
-                  roomName: roomDisplayName,
-                  checkIn: form.checkIn,
-                  checkOut: form.checkOut,
-                  price: roomTotal,
-                  deposit: depositPerRoom,
-                  channel: form.channel,
-                  isBlock,
-                  bookingId: b24Id,
-                  voucherUrl
-                }
-              })
+          await sendJson('/api/employee-logs', {
+            employee_num: employeeNum,
+            employee_name: employeeName,
+            department: employeeDept,
+            module: 'recepcion',
+            action: isBlock ? 'bloqueo_habitacion' : 'reserva_creada',
+            room: room.name,
+            details: JSON.stringify({
+              text: isBlock 
+                ? `${form.guestName || 'Mantenimiento'} - Aplicó bloqueo físico en ${roomDisplayName} para fechas ${form.checkIn} a ${form.checkOut}.`
+                : `${form.guestName || 'Huésped'} ${form.numAdult || 1}/${form.numChild || 0} (ID: ${b24Id}) de la Habitación ${roomDisplayName} - Registró reserva manual desde ${form.checkIn} a ${form.checkOut} por $${roomTotal} (Anticipo: $${depositPerRoom}, vía ${form.channel}${totalRooms > 1 ? `, Grupo: Habs ${roomNamesList}` : ''}).`,
+              reserva: {
+                guestName: form.guestName || (isBlock ? 'Bloqueo' : 'Reserva Directa'),
+                roomId: room.roomId,
+                unitId: room.unitId,
+                roomName: roomDisplayName,
+                checkIn: form.checkIn,
+                checkOut: form.checkOut,
+                price: roomTotal,
+                deposit: depositPerRoom,
+                channel: form.channel,
+                isBlock,
+                bookingId: b24Id,
+                voucherUrl
+              }
             })
           });
         } catch (logErr) {
@@ -902,34 +683,11 @@ export default function VercelActionForm() {
   };
 
   return (
-    <div className="space-y-6 pb-24 bg-[#fafafa] min-h-screen">
+    <div className="space-y-6 pb-24 bg-app min-h-screen">
       
-      <div className="mb-6 border-b border-zinc-200/80 pb-4">
-        <h2 className="text-[22px] font-semibold text-zinc-900 tracking-tight leading-tight">Gestión Inmediata</h2>
-        <p className="text-[13px] font-medium text-zinc-500 mt-1">Registra o bloquea disponibilidad en unidades específicas.</p>
-      </div>
+      <SectionHeader title={mode === 'bloqueo' ? 'Bloquear habitación' : 'Nueva reserva'} subtitle="Elige las fechas para ver qué habitaciones están libres" />
 
-      {/* Segmented Control */}
-      <div className="flex p-0.5 bg-zinc-200/50 rounded-xl mb-6 shadow-inner">
-        <button 
-          type="button"
-          onClick={() => setMode('reserva')}
-          className={`flex-1 py-2.5 text-[13px] font-semibold rounded-[10px] transition-all duration-200 ${
-            mode === 'reserva' ? 'bg-white text-zinc-900 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-zinc-200/50' : 'text-zinc-500 hover:text-zinc-700'
-          }`}
-        >
-          Reserva Directa
-        </button>
-        <button 
-          type="button"
-          onClick={() => setMode('bloqueo')}
-          className={`flex-1 py-2.5 text-[13px] font-semibold rounded-[10px] transition-all duration-200 ${
-            mode === 'bloqueo' ? 'bg-white text-rose-600 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-zinc-200/50' : 'text-zinc-500 hover:text-zinc-700'
-          }`}
-        >
-          Forzar Bloqueo
-        </button>
-      </div>
+      <Tabs value={mode} onChange={setMode} options={[{ id: 'reserva', label: 'Reserva directa' }, { id: 'bloqueo', label: 'Bloquear' }]} />
 
       {mode === 'bloqueo' && (
         <div className="bg-rose-50/50 border border-rose-200/60 p-4 rounded-2xl flex items-start gap-3 mb-6 shadow-[0_2px_8px_rgba(225,29,72,0.02)]">
@@ -951,14 +709,14 @@ export default function VercelActionForm() {
       <form onSubmit={handleSubmit} className="bg-white border border-zinc-200/80 p-5 rounded-2xl shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-5">
         
         {/* Fechas (Primero, para poder cargar disponibilidad) */}
-        <div className="grid grid-cols-2 gap-3.5 w-full">
+        <div className="grid max-[350px]:grid-cols-1 grid-cols-[1.35fr_1fr] gap-3 w-full">
           <div className="space-y-1.5 min-w-0">
             <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-widest pl-0.5 block">Check-In</label>
             <input 
               key={todayStr ? `checkin-${todayStr}` : 'checkin-loading'}
               type="date" 
               required
-              className="w-full min-w-0 h-14 px-3.5 py-0 bg-[#fafafa] border border-zinc-200/80 rounded-xl text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none block appearance-none"
+              className="w-full min-w-0 h-14 px-3.5 py-0 bg-app border border-zinc-200/80 rounded-xl text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none block appearance-none"
               value={form.checkIn}
               min={todayStr || undefined}
               onChange={e => {
@@ -974,7 +732,7 @@ export default function VercelActionForm() {
           </div>
           <div className="space-y-1.5 min-w-0">
             <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-widest pl-0.5 block">Noches</label>
-            <div className="relative flex items-center w-full bg-[#fafafa] border border-zinc-200/80 rounded-xl h-14 focus-within:bg-white focus-within:border-zinc-400 focus-within:ring-4 focus-within:ring-zinc-900/5 transition-all">
+            <div className="relative flex items-center w-full bg-app border border-zinc-200/80 rounded-xl h-14 focus-within:bg-white focus-within:border-zinc-400 focus-within:ring-4 focus-within:ring-zinc-900/5 transition-all">
               <button
                 type="button"
                 onClick={() => {
@@ -1156,7 +914,7 @@ export default function VercelActionForm() {
                 type="text" 
                 required
                 placeholder={mode === 'reserva' ? "Nombre completo" : "Ej: Mantenimiento"}
-                className="w-full bg-[#fafafa] border border-zinc-200/80 rounded-xl p-3.5 text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none placeholder:font-medium placeholder:text-zinc-400"
+                className="w-full bg-app border border-zinc-200/80 rounded-xl p-3.5 text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none placeholder:font-medium placeholder:text-zinc-400"
                 value={form.guestName}
                 onChange={e => setForm({...form, guestName: e.target.value})}
               />
@@ -1171,7 +929,7 @@ export default function VercelActionForm() {
                     type="text" 
                     required
                     placeholder="Ej. +52 55 1234 5678"
-                    className="w-full bg-[#fafafa] border border-zinc-200/80 rounded-xl p-3.5 text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none placeholder:font-medium placeholder:text-zinc-400"
+                    className="w-full bg-app border border-zinc-200/80 rounded-xl p-3.5 text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none placeholder:font-medium placeholder:text-zinc-400"
                     value={form.phone}
                     onChange={e => setForm({...form, phone: e.target.value})}
                   />
@@ -1180,7 +938,7 @@ export default function VercelActionForm() {
                 <div className="grid grid-cols-2 gap-3.5">
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-widest pl-0.5 block">Adultos</label>
-                    <div className="flex items-center w-full bg-[#fafafa] border border-zinc-200/80 rounded-xl h-14 focus-within:bg-white focus-within:border-zinc-400 focus-within:ring-4 focus-within:ring-zinc-900/5 transition-all">
+                    <div className="flex items-center w-full bg-app border border-zinc-200/80 rounded-xl h-14 focus-within:bg-white focus-within:border-zinc-400 focus-within:ring-4 focus-within:ring-zinc-900/5 transition-all">
                       <button
                         type="button"
                         onClick={() => {
@@ -1226,7 +984,7 @@ export default function VercelActionForm() {
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-widest pl-0.5 block">Niños</label>
-                    <div className="flex items-center w-full bg-[#fafafa] border border-zinc-200/80 rounded-xl h-14 focus-within:bg-white focus-within:border-zinc-400 focus-within:ring-4 focus-within:ring-zinc-900/5 transition-all">
+                    <div className="flex items-center w-full bg-app border border-zinc-200/80 rounded-xl h-14 focus-within:bg-white focus-within:border-zinc-400 focus-within:ring-4 focus-within:ring-zinc-900/5 transition-all">
                       <button
                         type="button"
                         onClick={() => {
@@ -1290,7 +1048,7 @@ export default function VercelActionForm() {
                   <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-widest pl-0.5">Nota / Comentarios (Opcional)</label>
                   <textarea 
                     placeholder="Ej. Requiere factura, check-in temprano..."
-                    className="w-full bg-[#fafafa] border border-zinc-200/80 rounded-xl p-3.5 text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none placeholder:font-medium placeholder:text-zinc-400 h-20 resize-none"
+                    className="w-full bg-app border border-zinc-200/80 rounded-xl p-3.5 text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none placeholder:font-medium placeholder:text-zinc-400 h-20 resize-none"
                     value={form.notes}
                     onChange={e => setForm({...form, notes: e.target.value})}
                   />
@@ -1300,7 +1058,7 @@ export default function VercelActionForm() {
                 {mode === 'reserva' && (
                   <div className="bg-zinc-50 border border-zinc-200/80 p-4.5 rounded-2xl space-y-4 text-left animate-in fade-in duration-200 mt-1">
                     <span className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-1.5">
-                      <svg className="w-3.5 h-3.5 text-indigo-650" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <svg className="w-3.5 h-3.5 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                         <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                         <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                       </svg>
@@ -1365,7 +1123,7 @@ export default function VercelActionForm() {
                     <label className="text-[11px] font-semibold text-zinc-500 uppercase tracking-widest pl-0.5">Origen</label>
                     <div className="relative">
                       <select 
-                        className="w-full bg-[#fafafa] border border-zinc-200/80 rounded-xl p-3.5 text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none appearance-none cursor-pointer"
+                        className="w-full bg-app border border-zinc-200/80 rounded-xl p-3.5 text-zinc-900 font-semibold text-[16px] focus:bg-white focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 transition-all outline-none appearance-none cursor-pointer"
                         value={form.channel}
                         onChange={e => {
                           const channelVal = e.target.value;
@@ -1394,19 +1152,19 @@ export default function VercelActionForm() {
                             Tarifa Diaria (x Hab)
                           </label>
                           {rateSource === 'beds24' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/50 shadow-xs">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/50 shadow-xs">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                               Live Beds24
                             </span>
                           )}
                           {rateSource === 'fallback' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200/50 shadow-xs">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200/50 shadow-xs">
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                               Tarifa Backup
                             </span>
                           )}
                           {rateSource === 'edited' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200/50 shadow-xs">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200/50 shadow-xs">
                               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
                               Modificado
                             </span>
@@ -1432,7 +1190,7 @@ export default function VercelActionForm() {
                           className={`w-full border rounded-xl p-3.5 pl-8 text-[16px] font-semibold transition-all outline-none ${
                             (form.channel !== 'Walk-in' || isPriceUnlocked)
                               ? 'bg-white border-blue-400 focus:ring-4 focus:ring-blue-900/10 text-zinc-900 shadow-sm' 
-                              : 'bg-zinc-100 border-zinc-200/80 text-zinc-650 cursor-not-allowed'
+                              : 'bg-zinc-100 border-zinc-200/80 text-zinc-600 cursor-not-allowed'
                           }`}
                           value={form.dailyRate}
                           onChange={e => {
@@ -1501,7 +1259,7 @@ export default function VercelActionForm() {
                         <input 
                           type="number" 
                           readOnly
-                          className="w-full bg-zinc-100 border border-zinc-200/80 text-zinc-650 cursor-not-allowed rounded-xl p-3.5 pl-8 text-[16px] font-semibold transition-all outline-none"
+                          className="w-full bg-zinc-100 border border-zinc-200/80 text-zinc-600 cursor-not-allowed rounded-xl p-3.5 pl-8 text-[16px] font-semibold transition-all outline-none"
                           value={form.dailyRate}
                         />
                       </div>
@@ -1551,7 +1309,6 @@ export default function VercelActionForm() {
                         className="w-full bg-white border border-blue-400 focus:ring-4 focus:ring-blue-900/10 text-zinc-900 shadow-sm rounded-xl p-3.5 pl-8 text-[16px] font-semibold transition-all outline-none"
                         value={form.deposit}
                         onChange={e => {
-                          setIsDepositEdited(true);
                           setForm({...form, deposit: e.target.value});
                         }}
                       />
@@ -1567,7 +1324,7 @@ export default function VercelActionForm() {
                         type="number" 
                         placeholder="0.00"
                         readOnly
-                        className="w-full bg-zinc-100 border border-zinc-200/80 text-zinc-650 cursor-not-allowed rounded-xl p-3.5 pl-8 text-[16px] font-semibold transition-all outline-none"
+                        className="w-full bg-zinc-100 border border-zinc-200/80 text-zinc-600 cursor-not-allowed rounded-xl p-3.5 pl-8 text-[16px] font-semibold transition-all outline-none"
                         value={form.price}
                       />
                     </div>
@@ -1580,27 +1337,7 @@ export default function VercelActionForm() {
                       <label className="text-[11px] font-bold text-zinc-500 uppercase tracking-widest pl-0.5 block">
                         {form.channel === 'Walk-in' ? 'Método de Pago (Total)' : 'Método de Pago del Anticipo'}
                       </label>
-                      <div className="flex gap-2 h-14 items-center">
-                        {[
-                          { id: 'efectivo', label: 'Efectivo', icon: Wallet },
-                          { id: 'tarjeta', label: 'Tarjeta', icon: BedDouble },
-                          { id: 'transferencia', label: 'Transf.', icon: Send }
-                        ].map(m => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => setFormPaymentMethod(m.id as any)}
-                            className={`flex-1 h-full border rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                              formPaymentMethod === m.id
-                                ? 'border-zinc-900 bg-zinc-900 text-white shadow-sm'
-                                : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
-                            }`}
-                          >
-                            <m.icon size={16} />
-                            <span className="text-[13px] font-bold">{m.label}</span>
-                          </button>
-                        ))}
-                      </div>
+                      <MethodButtons value={formPaymentMethod} onChange={setFormPaymentMethod} size="lg" />
                     </div>
 
                     <div className="space-y-1.5 col-span-2 md:col-span-1">
@@ -1632,25 +1369,7 @@ export default function VercelActionForm() {
                           className="w-full h-14 bg-white border border-zinc-200 rounded-xl px-3.5 text-[16px] font-semibold text-zinc-900 focus:border-zinc-400 transition-all outline-none cursor-pointer"
                         >
                           <option value="" disabled>Selecciona una cuenta...</option>
-                          {accounts
-                            .filter(acc => {
-                              const isUSD = form.guestName?.toUpperCase().includes('(US DOLLARS)');
-                              if (isUSD) {
-                                const isUSDAcc = acc.currency?.toUpperCase() === 'USD';
-                                if (!isUSDAcc) return false;
-                                const name = acc.name.trim().toUpperCase();
-                                return !name.includes('EFE') && !name.includes('CASH');
-                              } else {
-                                const name = acc.name.trim().toUpperCase();
-                                if (formPaymentMethod === 'tarjeta') {
-                                  return name === 'HSBC FISCAL' || name === 'MERCADO PAGO';
-                                }
-                                if (formPaymentMethod === 'transferencia') {
-                                  return acc.group_type === 'BANCOS' || acc.group_type === 'EXTRANJERO';
-                                }
-                                return false;
-                              }
-                            })
+                          {accountsForMethod(accounts, formPaymentMethod, isUsdGuest(form.guestName))
                             .map(acc => (
                               <option key={acc.id} value={acc.id}>
                                 {acc.name} (${acc.balance})
@@ -1672,7 +1391,7 @@ export default function VercelActionForm() {
 
             {/* Modal PIN */}
             {showPinModal && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+              <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
                 <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl animate-in zoom-in-95 duration-200">
                   <div className="flex justify-between items-center mb-4">
                     <h3 className="font-bold text-zinc-900 flex items-center gap-2"><Lock size={18} className="text-blue-600" /> Desbloquear Tarifa</h3>

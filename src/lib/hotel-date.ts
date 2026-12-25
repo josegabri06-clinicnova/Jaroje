@@ -40,3 +40,22 @@ export function hotelToday(offsetDays = 0): string {
 /** Un día aaaa-mm-dd más o menos los días indicados (aritmética de calendario, sin horas). */
 const shiftDay = (day: string, offsetDays: number): string =>
   new Date(Date.parse(`${day}T00:00:00Z`) + offsetDays * 86_400_000).toISOString().slice(0, 10);
+
+/** Día del hotel como texto. Igual que hotelDate, pero con una fecha inválida devuelve un texto en vez de lanzar un error. */
+export function getLocalDateStr(date: Date = new Date()): string {
+  return Number.isNaN(date.getTime()) ? 'NaN-NaN-NaN' : hotelDate(date);
+}
+
+/** Un día aaaa-mm-dd más o menos los días indicados ('' si no hay fecha o no es válida) */
+export function addDaysToDateStr(dateStr: string, days: number): string {
+  const day = (dateStr || '').slice(0, 10);
+  return Number.isNaN(Date.parse(`${day}T00:00:00Z`)) ? '' : shiftDay(day, days);
+}
+
+export const getNextDayStr = (dateStr: string): string => addDaysToDateStr(dateStr, 1);
+
+/** Noches entre dos días aaaa-mm-dd (mínimo 1; sin fechas, 1) */
+export function getNightsBetweenDates(checkIn: string, checkOut: string): number {
+  if (!checkIn || !checkOut) return 1;
+  return Math.max(1, Math.round((Date.parse(`${checkOut}T12:00:00Z`) - Date.parse(`${checkIn}T12:00:00Z`)) / 86_400_000)) || 1;
+}

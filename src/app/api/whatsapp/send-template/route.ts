@@ -16,9 +16,7 @@ import {
   sendTemplate_AlojamientoListo,
   sendTemplate_WiFiInformacion,
   sendTemplate_ComprobanteRechazado,
-  sendTemplate_BienvenidoConmutador,
-  sendTemplate_BienvenidoWhatsApp,
-  sendTemplate_PortalHuespedLink,
+  sendTemplate_BienvenidoConmutador, sendTemplate_PortalHuespedLink,
   sendTemplate_AnticipoAprobado,
   sendTemplate_PagoTotalAprobado,
   sendTemplate_ComprobantePagoRecibido,
@@ -156,7 +154,7 @@ export async function POST(req: Request) {
       }
       case 'bienvenido_cliente_final_v2': {
         const ph = activeBooking.phone || activeBooking.mobile || activeBooking.guest_phone || '';
-        res = await sendTemplate_BienvenidoConmutador(ph, activeBooking.guest_name);
+        res = await sendTemplate_BienvenidoConmutador(ph);
         break;
       }
       case 'bienvenido_cliente_whatsaap': {
@@ -253,28 +251,6 @@ export async function POST(req: Request) {
     // Persistir banderas de estado en Supabase al enviar plantillas clave
     try {
       const bookingIdStr = String(booking.id || '');
-      
-      // Heurística inicial de si es local
-      let isLocal = Boolean(booking.isLocal) || 
-                    bookingIdStr.startsWith('loc_') || 
-                    bookingIdStr.startsWith('walkin_') || 
-                    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookingIdStr) || 
-                    bookingIdStr.length < 7;
-
-      // Verificación directa en BD para mayor robustez (cubre reservas auto-sincronizadas en local_reservas con IDs numéricos)
-      try {
-        const { data: dbLocalRow } = await supabase
-          .from('local_reservas')
-          .select('id')
-          .eq('id', bookingIdStr)
-          .maybeSingle();
-        if (dbLocalRow) {
-          isLocal = true;
-        }
-      } catch (dbCheckErr) {
-        console.error("[send-template] Error verificando existencia local en Supabase:", dbCheckErr);
-      }
-
       const memberIds: string[] = (Array.isArray(booking.group_members) && booking.group_members.length > 0)
         ? booking.group_members.map((m: any) => String(m.id))
         : [bookingIdStr];

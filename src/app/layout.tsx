@@ -1,53 +1,52 @@
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { Inter } from 'next/font/google';
+import localFont from 'next/font/local';
 import { BottomNav } from '@/components/BottomNav';
 import { AuthGuard } from '@/components/AuthGuard';
-import { LazyCopilot } from '@/components/LazyCopilot';
-
 import { LayoutWrapper } from '@/components/LayoutWrapper';
-
 import { Beds24RateLimitBanner } from '@/components/Beds24RateLimitBanner';
 import { Avisos } from '@/components/Avisos';
 
-const inter = Inter({ 
-  subsets: ['latin'],
+const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-inter' });
+
+// Letra de los títulos: la misma de la tarjeta de visita del hotel (22 KB, servida por la propia web)
+const cormorant = localFont({
+  src: './fonts/cormorant-garamond-latin-700-normal.woff2',
+  weight: '700',
   display: 'swap',
+  variable: '--font-cormorant',
 });
 
-export const viewport = {
+export const metadata: Metadata = {
+  title: 'Jaroje OS',
+  description: 'Gestión de Condominios Jaroje',
+  manifest: '/manifest.json',
+  appleWebApp: { title: 'Jaroje OS', statusBarStyle: 'default' },
+  other: { 'apple-mobile-web-app-capable': 'yes' },
+};
+
+export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
   viewportFit: 'cover',
-  // KEY: Prevents the keyboard from resizing the viewport on Android Chrome
-  // This stops fixed elements (nav, panels) from jumping when keyboard opens
+  themeColor: '#faf7f1',
+  // El teclado no cambia el tamaño de la página en Android: así no saltan la barra de abajo ni las ventanas
   interactiveWidget: 'resizes-visual',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className="antialiased">
-      <head>
-        <title>Jaroje OS</title>
-        <meta name="description" content="Sistema Operativo B2B para Hoteles" />
-        <link rel="manifest" href="/manifest.json" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="Jaroje OS" />
-        <meta name="theme-color" content="#fafafa" />
-        <meta httpEquiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-        <meta httpEquiv="Pragma" content="no-cache" />
-        <meta httpEquiv="Expires" content="0" />
-      </head>
-      <body className={`${inter.className} bg-[#fafafa] text-zinc-900 min-h-screen flex flex-col selection:bg-zinc-200 overscroll-none`}>
+    <html lang="es" className={`antialiased ${inter.variable} ${cormorant.variable}`}>
+      <body className="bg-app text-zinc-900 min-h-screen flex flex-col selection:bg-amber-200 overscroll-none">
         <AuthGuard>
           <Beds24RateLimitBanner />
           <LayoutWrapper>
             {children}
           </LayoutWrapper>
           <BottomNav />
-          <LazyCopilot />
         </AuthGuard>
         <Avisos />
       </body>

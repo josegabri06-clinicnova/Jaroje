@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getBeds24Token, getBeds24Bookings, clearBeds24Cache, APP_PAYMENT_MARK } from '@/lib/beds24';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { sendTemplate3_ReservacionConfirmada, sendTemplate11_PagoAnticipoRecibido, sendTemplate6_BienvenidaCheckin } from '@/lib/whatsapp';
+import { sendTemplate3_ReservacionConfirmada, sendTemplate11_PagoAnticipoRecibido } from '@/lib/whatsapp';
 
 // POST: Registrar un cobro/pago en Beds24 asociado a una reserva o localmente en Supabase
 export async function POST(req: Request) {
@@ -234,7 +234,6 @@ export async function POST(req: Request) {
           const allBookings = await getBeds24Bookings(true);
           const booking = allBookings.find(r => r.id === Number(bookId));
           if (booking && (booking.phone || booking.mobile || booking.guest_phone)) {
-            const guestPhone = booking.phone || booking.mobile || booking.guest_phone;
             const bPrice = Number(booking.price || bookingPrice || 0);
             const is50Covered = bPrice > 0 ? (newDeposit >= (bPrice * 0.5 - 0.01)) : true;
             const wasAlready50 = bPrice > 0 ? (currentDeposit >= (bPrice * 0.5 - 0.01)) : false;

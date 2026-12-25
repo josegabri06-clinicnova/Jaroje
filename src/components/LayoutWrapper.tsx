@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 import { usePathname } from 'next/navigation';
 
 // Pantallas de gestión que en tablet/escritorio aprovechan el ancho extra (en móvil no cambia nada)
@@ -12,7 +11,7 @@ export function LayoutWrapper({ children }: { children: React.ReactNode }) {
 
   if (isPublic) {
     return (
-      <main className="flex-1 w-full min-h-screen bg-[#F6F5F2]">
+      <main className="flex-1 w-full min-h-screen bg-app">
         {children}
       </main>
     );

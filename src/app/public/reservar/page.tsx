@@ -1,77 +1,44 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
+import { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import {
-  Calendar,
-  Users,
-  Check,
-  Plus,
-  Minus,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Sparkles,
-  ShieldCheck,
-  ArrowRight,
-  X,
-  Loader2,
-  Phone,
-  Mail,
-  User,
-  BedDouble,
-  Compass,
-  AlertCircle,
-  MessageCircle,
-  ArrowLeft,
-  Building,
-  ExternalLink
-} from 'lucide-react';
-import { format, addDays } from 'date-fns';
-import { hotelToday, portalDates } from '@/lib/hotel-date';
-import { es } from 'date-fns/locale';
-import { DEFAULT_FALLBACK_PHOTO } from '@/lib/room-photos';
+import { ArrowLeft, ArrowRight, Building, Calendar, Check, Clock, Loader2, MessageCircle, ShieldCheck, X } from 'lucide-react';
+import { getNextDayStr, getNightsBetweenDates, hotelToday, portalDates } from '@/lib/hotel-date';
+import { ROOM_CATALOG } from '@/lib/room-catalog';
 import { MyStayCard, type MyStay } from '@/components/MyStayCard';
+import { BottomSheet } from '@/components/ui/BottomSheet';
+import { PortalHero } from '@/components/PortalHero';
+import { EXTRA_GUEST_FEE, RoomCard, type QuoteItem } from './RoomCard';
+import { TEXTS } from './texts';
+import { BUTTON, BUTTON_BASE, CARD, GuestCounter, INPUT, LABEL, Notice, Row } from './ui';
+import { sendJson } from '@/lib/send-json';
 
-interface QuoteItem {
-  key: string;
-  roomId: string;
-  name: string;
-  name_en: string;
-  capacity: number;
-  maxCapacity: number;
-  capacityText?: string;
-  capacityText_en?: string;
-  description: string;
-  description_en: string;
-  features: string[];
-  features_en: string[];
-  photos: string[];
-  totalUnits: number;
-  availableUnitsCount: number;
-  isAvailable: boolean;
-  nights: number;
-  basePricePerNight?: number;
-  taxMultiplier?: number;
-  pricePerNight: number;
-  totalPrice: number;
-  depositRequired: number;
-  currency: string;
+type Quantities = Record<string, number>;
+
+/** "12 ene 2027" / "Jan 12, 2027" */
+function formatDay(day: string, lang: 'es' | 'en'): string {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(at)) return day || '';
+  return new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(at);
 }
 
-function formatMexicanDate(dateStr: string): string {
-  if (!dateStr) return '';
-  try {
-    const parts = dateStr.split('-');
-    if (parts.length === 3) {
-      const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-      const m = parseInt(parts[1], 10) - 1;
-      return `${parseInt(parts[2], 10)} ${months[m] || parts[1]} ${parts[0]}`;
-    }
-    return dateStr;
-  } catch {
-    return dateStr;
-  }
+const ROOM_ALIASES: Record<string, string> = {
+  '2dorm': '2rec', '2hab': '2rec', '3dorm': '3rec', '3hab': '3rec', '1dorm': '1rec', '1hab': '1rec', std: 'doble', estandar: 'doble', villa: 'casa'
+};
+/** Clave del tipo de habitación, aceptando los nombres antiguos que aún llevan algunos enlaces */
+const normalizeRoomKey = (key: string): string => {
+  const clean = key.toLowerCase().trim();
+  return ROOM_ALIASES[clean] || clean;
+};
+const catalogRoom = (key: string) => ROOM_CATALOG.find(room => room.key === key);
+
+/** Habitaciones del enlace: "2rec:1,doble:2" */
+function parseRooms(param: string): [string, number][] {
+  return param.split(',').flatMap(item => {
+    const [key, quantity] = item.split(':');
+    const qty = parseInt(quantity, 10);
+    return key && qty > 0 ? [[normalizeRoomKey(key), qty] as [string, number]] : [];
+  });
 }
 
 function ReservarContent() {
@@ -98,75 +65,25 @@ function ReservarContent() {
 
   const [lang, setLang] = useState<'es' | 'en'>(langParam === 'en' ? 'en' : 'es');
 
-  // Fechas por defecto: mañana a 1 día después (1 noche por defecto).
-  // "Hoy" es el de México, no el del teléfono: un huésped en España ya está en el día siguiente cuando en el hotel todavía es hoy
-  const dates = useMemo(() => portalDates(), []);
-  const { today: todayStr, checkIn: defaultCheckIn, checkOut: defaultCheckOut } = dates;
-  // Beds24 solo permite reservar noches hasta 365 días desde hoy (última noche: hoy+365, salida: hoy+366)
-  const { maxCheckIn: maxCheckInStr, maxCheckOut: maxCheckOutStr } = dates;
+  // Por defecto, una noche a partir de mañana. "Hoy" es el de México, no el del teléfono: un huésped en España ya está en el día
+  // siguiente cuando en el hotel todavía es hoy. Beds24 solo permite reservar noches hasta 365 días desde hoy.
+  const [dates] = useState(portalDates);
 
-  const [checkIn, setCheckIn] = useState(() => checkInParam || defaultCheckIn);
-  const [checkOut, setCheckOut] = useState(() => {
-    if (checkOutParam) return checkOutParam;
-    if (checkInParam) {
-      try {
-        return format(addDays(new Date(checkInParam + 'T12:00:00'), 1), 'yyyy-MM-dd');
-      } catch {
-        return defaultCheckOut;
-      }
-    }
-    return defaultCheckOut;
-  });
+  const [checkIn, setCheckIn] = useState(checkInParam || dates.checkIn);
+  const [checkOut, setCheckOut] = useState(checkOutParam || getNextDayStr(checkInParam) || dates.checkOut);
 
-  // Fecha mínima permitida de check-out (al menos 1 día después de check-in)
-  const minCheckOut = useMemo(() => {
-    if (!checkIn) return hotelToday(1);
-    try {
-      const d = new Date(checkIn + 'T12:00:00');
-      return format(addDays(d, 1), 'yyyy-MM-dd');
-    } catch {
-      return hotelToday(1);
-    }
-  }, [checkIn]);
+  // La salida, como pronto, el día siguiente a la llegada
+  const minCheckOut = getNextDayStr(checkIn) || hotelToday(1);
+  const isInvalidDateRange = !getNextDayStr(checkIn) || !getNextDayStr(checkOut) || checkIn >= checkOut;
+  const stayNights = isInvalidDateRange ? 0 : getNightsBetweenDates(checkIn, checkOut);
 
-  const isInvalidDateRange = useMemo(() => {
-    if (!checkIn || !checkOut) return true;
-    return checkIn >= checkOut;
-  }, [checkIn, checkOut]);
-
+  // Al elegir la llegada, la salida se pone un día después
   const handleCheckInChange = (newIn: string) => {
     setCheckIn(newIn);
-    if (!newIn) return;
-
-    // Rolando: Por default poner 1 día después de la fecha de check in
-    try {
-      const dIn = new Date(newIn + 'T12:00:00');
-      const nextDay = format(addDays(dIn, 1), 'yyyy-MM-dd');
-      setCheckOut(nextDay);
-    } catch {
-      // fallback
-    }
+    setCheckOut(prev => getNextDayStr(newIn) || prev);
   };
+  const handleCheckOutChange = (newOut: string) => setCheckOut(newOut && newOut <= checkIn ? minCheckOut : newOut);
 
-  const handleCheckOutChange = (newOut: string) => {
-    if (!newOut) {
-      setCheckOut('');
-      return;
-    }
-    // Si el usuario intenta seleccionar una fecha de check-out igual o anterior a check-in:
-    // forzar automáticamente a check-in + 1 día
-    if (checkIn && newOut <= checkIn) {
-      try {
-        const dIn = new Date(checkIn + 'T12:00:00');
-        const minOut = format(addDays(dIn, 1), 'yyyy-MM-dd');
-        setCheckOut(minOut);
-      } catch {
-        setCheckOut(newOut);
-      }
-    } else {
-      setCheckOut(newOut);
-    }
-  };
   const [adults, setAdults] = useState(() => {
     const p = parseInt(adultsParam, 10);
     return !isNaN(p) && p > 0 ? p : 2;
@@ -179,62 +96,29 @@ function ReservarContent() {
   const [loading, setLoading] = useState(true);
   const [quotes, setQuotes] = useState<QuoteItem[]>([]);
 
-  // Función de normalización de claves de habitaciones para compatibilidad total con parámetros de URL y Bed24
-  const normalizeRoomCategoryKey = (k: string): string => {
-    const clean = k.toLowerCase().trim();
-    if (clean === '2dorm' || clean === '2rec' || clean === '2hab') return '2rec';
-    if (clean === '3dorm' || clean === '3rec' || clean === '3hab') return '3rec';
-    if (clean === '1dorm' || clean === '1rec' || clean === '1hab') return '1rec';
-    if (clean === 'doble' || clean === 'std' || clean === 'estandar') return 'doble';
-    if (clean === 'villa' || clean === 'casa') return 'casa';
-    return clean;
-  };
-
-  // Selección de habitaciones: { [categoryKey]: quantity }
-  const [selectedRooms, setSelectedRooms] = useState<Record<string, number>>(() => {
-    const initial: Record<string, number> = {};
-    if (roomsParam) {
-      roomsParam.split(',').forEach(item => {
-        const [k, q] = item.split(':');
-        if (k && q) {
-          const qty = parseInt(q, 10);
-          const normKey = normalizeRoomCategoryKey(k);
-          if (!isNaN(qty) && qty > 0) initial[normKey] = qty;
-        }
-      });
-    }
-    return initial;
-  });
-  // Huéspedes adicionales por tipo de habitación: { [categoryKey]: cantidad } (siempre 0 por defecto)
-  const [extraByRoom, setExtraByRoom] = useState<Record<string, number>>(() => {
-    const initial: Record<string, number> = {};
-    const total = extrasParam ? parseInt(extrasParam, 10) : 0;
-    if (!roomsParam || isNaN(total) || total <= 0) return initial;
-    const fallbackExtraPerRoom: Record<string, number> = { doble: 0, '1rec': 0, '2rec': 2, '3rec': 2, casa: 4 };
-    let remaining = total;
-    roomsParam.split(',').forEach(item => {
-      const [k, q] = item.split(':');
-      const qty = parseInt(q, 10);
-      if (!k || isNaN(qty) || qty <= 0 || remaining <= 0) return;
-      const normKey = normalizeRoomCategoryKey(k);
-      const give = Math.min(remaining, (fallbackExtraPerRoom[normKey] || 0) * qty);
+  // Unidades elegidas de cada tipo de habitación
+  const [selectedRooms, setSelectedRooms] = useState<Quantities>(() => Object.fromEntries(parseRooms(roomsParam)));
+  // Huéspedes adicionales de cada tipo (0 por defecto). Los que trae el enlace se reparten según lo que admite cada habitación
+  const [extraByRoom, setExtraByRoom] = useState<Quantities>(() => {
+    const initial: Quantities = {};
+    let remaining = parseInt(extrasParam, 10) || 0;
+    parseRooms(roomsParam).forEach(([key, qty]) => {
+      const room = catalogRoom(key);
+      const give = room ? Math.min(remaining, (room.maxCapacity - room.capacity) * qty) : 0;
       if (give > 0) {
-        initial[normKey] = give;
+        initial[key] = give;
         remaining -= give;
       }
     });
     return initial;
   });
 
-  const [availabilityNotice, setAvailabilityNotice] = useState<string>('');
+  const [availabilityNotice, setAvailabilityNotice] = useState('');
   // Habitaciones de la cotización que ya no tienen disponibilidad (se nombran en el aviso para que el cliente lo entienda)
   const [lostRooms, setLostRooms] = useState<string[]>([]);
   // Copia de la selección actual para poder evaluarla fuera de las funciones de actualización de React
-  const selectedRoomsRef = useRef<Record<string, number>>(selectedRooms);
+  const selectedRoomsRef = useRef(selectedRooms);
   useEffect(() => { selectedRoomsRef.current = selectedRooms; }, [selectedRooms]);
-
-  // Fotos activas por categoría para los carruseles
-  const [activePhotoIdx, setActivePhotoIdx] = useState<Record<string, number>>({});
 
   // Modal de reserva y estado de confirmación
   const [isModalOpen, setIsModalOpen] = useState<boolean>(() => isDirectReserveFlow);
@@ -249,7 +133,6 @@ function ReservarContent() {
 
   // ── Flujo de Cotización y Confirmación de 2 Pasos con WhatsApp ──
   const [pendingQuote, setPendingQuote] = useState<any | null>(null);
-  const [hasRestoredPendingQuote, setHasRestoredPendingQuote] = useState(false);
   const [isConfirmStep, setIsConfirmStep] = useState<boolean>(() => isDirectReserveFlow);
   const [quoteSending, setQuoteSending] = useState(false);
   const [quoteSentToast, setQuoteSentToast] = useState(false);
@@ -260,140 +143,7 @@ function ReservarContent() {
   const [myStays, setMyStays] = useState<MyStay[]>([]);
   const [activeTab, setActiveTab] = useState<'booking' | 'stays'>('booking');
 
-  // Diccionario bilingüe
-  const t = useMemo(() => {
-    return lang === 'en'
-      ? {
-          portalTitle: 'Official Booking Portal',
-          hotelName: 'Condominios Jaroje',
-          hotelSubtitle: 'Santa Cruz Huatulco, Oaxaca',
-          datesTitle: 'Choose Dates & Guests',
-          invalidDatesError: 'Check-out date must be after check-in date (minimum 1 night).',
-          checkInLabel: 'Check in',
-          checkOutLabel: 'Check out',
-          adultsLabel: 'Adults',
-          childrenLabel: 'Children',
-          searchButton: 'Search Availability',
-          searching: 'Searching available rooms...',
-          availableRooms: 'Available Accommodations',
-          night: 'night',
-          nights: 'nights',
-          perNight: 'per night',
-          totalForStay: 'Total for stay:',
-          depositRequired: 'Required deposit (50%):',
-          availableUnits: 'available',
-          soldOut: 'Sold out for selected dates',
-          maxGuests: 'Up to',
-          guests: 'guests',
-          selectRoom: 'Select',
-          selectedRoomsCount: 'accommodations selected',
-          continueBtn: 'Continue to Book',
-          requestQuoteBtn: 'Quote (No hold)',
-          directLockBtn: '¡¡¡ BOOK NOW !!! (Hold 24h in our system) →',
-          quoteSending: 'Sending to your WhatsApp...',
-          completeNameBtn: 'Enter Full Name & Confirm',
-          summaryTitle: 'Booking Summary',
-          confirmPendingQuoteTitle: 'Official Booking Confirmation',
-          confirmPendingQuoteBadge: 'Step 2: Official Confirmation',
-          confirmPendingQuoteDesc: 'You will receive your Guest Portal via WhatsApp to review your reservation. You will have 24 hours to complete your deposit and upload your receipt to your Guest Portal. (After that time, you will have to check availability again).',
-          guestDetailsTitle: 'Guest Details',
-          fullName: 'Full Name',
-          phone: 'WhatsApp Phone',
-          email: 'Email (Optional)',
-          notesPlaceholder: 'Any special arrival requests or comments...',
-          guaranteeTitle: '24-Hour Hold Guarantee',
-          guaranteeDesc: 'Your accommodations will be locked immediately for 24 hours. You will receive WhatsApp instructions with banking details to complete your 50% deposit.',
-          confirmLockBtn: '¡¡¡ BOOK NOW !!! (Lock 24h)',
-          lockSuccessTitle: 'Reservation Request Locked!',
-          lockSuccessDesc: 'Your accommodations have been temporarily reserved for 24 hours in our system.',
-          bookingIdLabel: 'Reservation #',
-          goToPortal: 'Open My Guest Portal',
-          myStayTab: 'My Stay',
-          bookNewTab: 'Book Accommodation',
-          myStayBanner: 'Your confirmed stays on this device:',
-          viewPortalLink: 'Open Guest Portal',
-          stayInHouse: 'In progress',
-          stayUpcoming: 'Upcoming',
-          bankTransferTitle: 'Deposit Instructions (50%)',
-          bankName: 'Bank: BBVA / STP',
-          bankClabe: 'CLABE: 012610015523498762',
-          bankAccountHolder: 'Beneficiary: Condominios Jaroje',
-          timeRemainingBanner: '⏳ You have 24 hours to upload your payment receipt to avoid cancellation.',
-          phoneModalTitle: 'Where should we send your quote?',
-          phoneModalDesc: 'Enter your WhatsApp number so we can send you the official breakdown and confirmation button:',
-          sendQuoteBtn: 'Send Quote to WhatsApp',
-          availabilityModalTitle: '⚠️ Selected accommodation is no longer available',
-          availabilityModalDesc: 'The accommodation previously selected for these dates was recently booked or blocked in the system. Please click "Modify booking" to choose from our other available rooms.',
-          chooseAvailableBtn: 'Choose Available Accommodation',
-          noRoomsSelectedTitle: 'No accommodations selected',
-          selectRoomAction: 'Select room'
-        }
-      : {
-          portalTitle: 'Portal Oficial de Reservas',
-          hotelName: 'Condominios Jaroje',
-          hotelSubtitle: 'Santa Cruz Huatulco, Oaxaca',
-          datesTitle: 'Fechas y Huéspedes',
-          invalidDatesError: 'La fecha de check-out debe ser posterior a la fecha de check-in (mínimo 1 noche).',
-          checkInLabel: 'Check in',
-          checkOutLabel: 'Check out',
-          adultsLabel: 'Adultos',
-          childrenLabel: 'Niños',
-          searchButton: 'Consultar Disponibilidad',
-          searching: 'Consultando disponibilidad en vivo...',
-          availableRooms: 'Alojamientos Disponibles',
-          night: 'noche',
-          nights: 'noches',
-          perNight: 'por noche',
-          totalForStay: 'Total de la estancia:',
-          depositRequired: 'Anticipo requerido (50%):',
-          availableUnits: 'disponibles',
-          soldOut: 'Agotado para estas fechas',
-          maxGuests: 'Hasta',
-          guests: 'huéspedes',
-          selectRoom: 'Seleccionar',
-          selectedRoomsCount: 'alojamientos seleccionados',
-          continueBtn: 'Continuar a Reservar',
-          requestQuoteBtn: 'Cotizar (Sin bloqueo)',
-          directLockBtn: '¡¡¡ RESERVA YA !!! (Bloqueo 24 horas en nuestro sistema) →',
-          quoteSending: 'Enviando a tu WhatsApp...',
-          completeNameBtn: 'Ingresar Nombre y Confirmar',
-          summaryTitle: 'Resumen de tu Solicitud',
-          confirmPendingQuoteTitle: 'Confirmar Reserva Oficial',
-          confirmPendingQuoteBadge: 'Paso 2: Confirmación Oficial',
-          confirmPendingQuoteDesc: 'Recibirás por WhatsApp tu Portal del Huésped donde podrás revisar tu reservación. Tendrás 24 hrs para completar el depósito de tu anticipo y subir tu comprobante a tu Portal del Huésped. (Después de ese tiempo tendrás que verificar nuevamente disponibilidad).',
-          guestDetailsTitle: 'Datos del Titular',
-          fullName: 'Nombre y Apellidos completos',
-          phone: 'Teléfono WhatsApp',
-          email: 'Correo electrónico (Opcional)',
-          notesPlaceholder: 'Petición especial o comentarios para tu llegada...',
-          guaranteeTitle: 'Garantía de Bloqueo por 24 Horas',
-          guaranteeDesc: 'Tus alojamientos quedarán bloqueados de inmediato en nuestro calendario por 24 horas. Recibirás por WhatsApp los datos bancarios para transferir el 50% de anticipo.',
-          confirmLockBtn: '¡¡¡ RESERVA YA !!! (Confirmar y Bloquear 24h)',
-          lockSuccessTitle: '¡Solicitud Bloqueada con Éxito!',
-          lockSuccessDesc: 'Tus habitaciones quedaron aseguradas por 24 horas en nuestro sistema.',
-          bookingIdLabel: 'Reservación #',
-          goToPortal: 'Ir a mi Portal del Huésped',
-          myStayTab: 'Mi Estancia',
-          bookNewTab: 'Cotizar y Reservar',
-          myStayBanner: 'Tus estancias confirmadas en este dispositivo:',
-          viewPortalLink: 'Ver Portal del Huésped',
-          stayInHouse: 'En curso',
-          stayUpcoming: 'Próxima',
-          bankTransferTitle: 'Datos para realizar tu Anticipo (50%)',
-          bankName: 'Banco: BBVA / STP',
-          bankClabe: 'CLABE: 012610015523498762',
-          bankAccountHolder: 'Beneficiario: Condominios Jaroje',
-          timeRemainingBanner: '⏳ Cuentas con 24 horas para enviar tu comprobante y confirmar tu estancia.',
-          phoneModalTitle: '¿A qué WhatsApp enviamos tu cotización?',
-          phoneModalDesc: 'Ingresa tu número de WhatsApp para enviarte el desglose oficial y el botón de confirmación directa:',
-          sendQuoteBtn: 'Enviar Cotización a mi WhatsApp',
-          availabilityModalTitle: '⚠️ El alojamiento seleccionado ya no tiene disponibilidad',
-          availabilityModalDesc: 'El alojamiento seleccionado previamente para estas fechas acaba de ser apartado o bloqueado en el sistema. Por favor pulsa "Modificar Reserva" para elegir otra de las opciones disponibles.',
-          chooseAvailableBtn: 'Elegir Alojamiento Disponible',
-          noRoomsSelectedTitle: 'Ningún alojamiento seleccionado',
-          selectRoomAction: 'Seleccionar habitación'
-        };
-  }, [lang]);
+  const t = TEXTS[lang];
 
   // Caché en memoria para cotizaciones y cancelador de peticiones en vuelo (stale requests)
   // La caché caduca a los 60 s: precios y disponibilidad no deben mostrarse viejos si el cliente deja la pestaña abierta
@@ -408,21 +158,13 @@ function ReservarContent() {
     // Validar la disponibilidad en vivo de las habitaciones preseleccionadas (se evalúa aquí, no dentro de un
     // setState, para saber con certeza qué habitaciones se perdieron y poder avisar al cliente)
     if (data.quotes && Array.isArray(data.quotes)) {
-      const fallbackNames: Record<string, [string, string]> = {
-        doble: ['Habitación Doble', 'Standard Room'],
-        '1rec': ['Condominio de 1 dormitorio', '1-Bedroom Condo'],
-        '2rec': ['Condominio de 2 dormitorios', '2-Bedroom Condo'],
-        '3rec': ['Condominio de 3 dormitorios', '3-Bedroom Condo'],
-        casa: ['Casa de Lujo', 'Luxury House']
-      };
       const roomLabel = (key: string): string => {
-        const q = data.quotes.find((x: any) => x.key === key);
-        const fb = fallbackNames[key];
-        return (lang === 'en' ? (q?.name_en || fb?.[1]) : (q?.name || fb?.[0])) || key;
+        const room = catalogRoom(key);
+        return (lang === 'en' ? room?.name_en : room?.name) || key;
       };
       const lost: string[] = [];
-      const keepAvailable = (wanted: Record<string, number>): Record<string, number> => {
-        const kept: Record<string, number> = {};
+      const keepAvailable = (wanted: Quantities): Quantities => {
+        const kept: Quantities = {};
         Object.entries(wanted).forEach(([key, qty]) => {
           const available = data.quotes.find((x: any) => x.key === key)?.availableUnitsCount || 0;
           if (available >= qty) {
@@ -452,9 +194,9 @@ function ReservarContent() {
         }
         // Sincronizar selectedRooms con los alojamientos del pendingQuote respetando la disponibilidad real
         if (Object.keys(currentSelection).length === 0 && Array.isArray(data.pendingQuote.rooms) && data.pendingQuote.rooms.length > 0) {
-          const wanted: Record<string, number> = {};
+          const wanted: Quantities = {};
           data.pendingQuote.rooms.forEach((r: any) => {
-            const k = normalizeRoomCategoryKey(r.key || '');
+            const k = normalizeRoomKey(r.key || '');
             wanted[k] = (wanted[k] || 0) + Number(r.quantity || 1);
           });
           const kept = keepAvailable(wanted);
@@ -467,29 +209,25 @@ function ReservarContent() {
       }
 
       setLostRooms(lost);
-      if (lost.length > 0) {
-        setAvailabilityNotice(
-          lang === 'en'
-            ? '⚠️ One or more previously selected accommodations are no longer fully available for these dates.'
-            : '⚠️ Uno o más alojamientos seleccionados previamente ya no tienen disponibilidad completa para estas fechas. Por favor verifique las opciones disponibles.'
-        );
-      }
+      setAvailabilityNotice(lost.length === 0 ? '' : lang === 'en'
+        ? 'One or more previously selected accommodations are no longer fully available for these dates.'
+        : 'Uno o más alojamientos seleccionados previamente ya no tienen disponibilidad completa para estas fechas. Por favor verifique las opciones disponibles.');
     }
   };
 
   // Consultar cotización y reservas existentes con caché en memoria y cancelación de carreras
   const fetchQuotes = async () => {
-    if (!checkIn || !checkOut || checkIn >= checkOut) {
-      setQuotes([]);
-      setLoading(false);
-      return;
-    }
-
     // Cancelar siempre la petición en curso (también si ahora se sirve desde caché), para que una respuesta
     // vieja de otras fechas no pise los resultados actuales
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
+    }
+
+    if (isInvalidDateRange) {
+      setQuotes([]);
+      setLoading(false);
+      return;
     }
 
     const cacheKey = `${checkIn}_${checkOut}_${phoneParam}`;
@@ -515,13 +253,7 @@ function ReservarContent() {
         applyQuoteData(data);
       } else {
         setQuotes([]);
-        setAvailabilityNotice(
-          data.code === 'RATES_UNAVAILABLE'
-            ? (lang === 'en'
-                ? '⚠️ We could not load up-to-date rates. Please try again in a few minutes.'
-                : '⚠️ No pudimos cargar las tarifas actualizadas. Por favor intenta de nuevo en unos minutos.')
-            : (data.error || (lang === 'en' ? '⚠️ Could not load rates.' : '⚠️ No se pudieron cargar las tarifas.'))
-        );
+        setAvailabilityNotice(data.code !== 'RATES_UNAVAILABLE' && data.error || t.ratesError);
       }
     } catch (err: any) {
       if (err.name === 'AbortError') {
@@ -529,6 +261,7 @@ function ReservarContent() {
       }
       console.error("Error fetching quotes:", err);
       setQuotes([]);
+      setAvailabilityNotice(t.ratesError);
     } finally {
       if (abortControllerRef.current === controller) {
         setLoading(false);
@@ -552,10 +285,6 @@ function ReservarContent() {
 
   useEffect(() => {
     fetchQuotes();
-    if (isDirectReserveFlow) {
-      setIsConfirmStep(true);
-      setIsModalOpen(true);
-    }
   }, [checkIn, checkOut, phoneParam, isDirectReserveFlow]);
 
   // Manejo de contadores + / - para habitaciones
@@ -589,33 +318,18 @@ function ReservarContent() {
     setIsConfirmStep(false);
   };
 
-  // Carrusel de fotos
-  const handleNextPhoto = (key: string, totalPhotos: number) => {
-    setActivePhotoIdx(prev => ({
-      ...prev,
-      [key]: ((prev[key] || 0) + 1) % totalPhotos
-    }));
+  // Cerrar el resumen; `goToRooms` además lleva a la lista de habitaciones
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setIsConfirmStep(false);
+    setShowContactFields(false);
+  };
+  const goToRooms = () => {
+    closeModal();
+    setTimeout(() => document.getElementById('accommodations-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
   };
 
-  const handlePrevPhoto = (key: string, totalPhotos: number) => {
-    setActivePhotoIdx(prev => ({
-      ...prev,
-      [key]: ((prev[key] || 0) - 1 + totalPhotos) % totalPhotos
-    }));
-  };
-
-  const totalGuests = useMemo(() => {
-    return Number(adults || 0) + Number(children || 0);
-  }, [adults, children]);
-
-  // Cálculo directo de noches de estancia basado en checkIn y checkOut (independiente de habitaciones seleccionadas)
-  const stayNights = useMemo(() => {
-    if (!checkIn || !checkOut || checkIn >= checkOut) return 0;
-    const dIn = new Date(checkIn + 'T12:00:00');
-    const dOut = new Date(checkOut + 'T12:00:00');
-    const diff = Math.round((dOut.getTime() - dIn.getTime()) / (1000 * 60 * 60 * 24));
-    return diff > 0 ? diff : 0;
-  }, [checkIn, checkOut]);
+  const totalGuests = adults + children;
 
   // Cálculo del total seleccionado con desglose transparente y personas extras
   const selectionSummary = useMemo(() => {
@@ -651,7 +365,7 @@ function ReservarContent() {
     const nights = quotes[0]?.nights || selectedList[0]?.quote?.nights || stayNights;
     const maxAvailableExtras = Math.max(0, totalMaxCapacity - totalBaseCapacity);
 
-    const extraGuestsFee = extraGuests * 500 * nights;
+    const extraGuestsFee = extraGuests * EXTRA_GUEST_FEE * nights;
     const grandTotal = baseLodgingTotal + extraGuestsFee;
     const deposit = Math.round(grandTotal * 0.5);
     const balanceRemaining = grandTotal - deposit;
@@ -681,7 +395,7 @@ function ReservarContent() {
     if (assigned <= selectionSummary.neededExtras) return;
     let remaining = selectionSummary.neededExtras;
     setExtraByRoom(prev => {
-      const next: Record<string, number> = {};
+      const next: Quantities = {};
       Object.entries(prev).forEach(([k, v]) => {
         const keep = Math.min(v || 0, remaining);
         remaining -= keep;
@@ -717,8 +431,9 @@ function ReservarContent() {
           : requestedQty;
 
         totalRooms += qty;
-        const baseCap = matchingCat?.capacity || (r.key === 'doble' ? 4 : r.key === '1rec' ? 4 : r.key === '2rec' ? 6 : r.key === '3rec' ? 10 : 12);
-        const maxCap = matchingCat?.maxCapacity || (r.key === 'doble' ? 4 : r.key === '1rec' ? 4 : r.key === '2rec' ? 8 : r.key === '3rec' ? 12 : 16);
+        const room = catalogRoom(r.key) || ROOM_CATALOG[ROOM_CATALOG.length - 1];
+        const baseCap = matchingCat?.capacity || room.capacity;
+        const maxCap = matchingCat?.maxCapacity || room.maxCapacity;
         totalBaseCapacity += baseCap * qty;
         totalMaxCapacity += maxCap * qty;
 
@@ -730,23 +445,14 @@ function ReservarContent() {
           quote: matchingCat || {
             key: r.key,
             roomId: r.roomId || '',
-            name: r.name || (r.key === 'doble' ? 'Habitación Doble' : r.key === '1rec' ? 'Condominio de 1 dormitorio' : r.key === '2rec' ? 'Condominio de 2 dormitorios' : r.key === '3rec' ? 'Condominio de 3 dormitorios' : 'Casa de Lujo'),
-            name_en: r.name_en || 'Accommodation',
+            name: r.name || room.name,
+            name_en: r.name_en || room.name_en,
             capacity: baseCap,
             maxCapacity: maxCap,
-            description: '',
-            description_en: '',
-            features: [],
-            features_en: [],
-            photos: [],
-            totalUnits: 1,
             availableUnitsCount: 1,
-            isAvailable: true,
-            nights: nights,
-            pricePerNight: pricePerNight,
-            totalPrice: itemTotalPrice,
-            depositRequired: Math.round(itemTotalPrice * 0.5),
-            currency: 'MXN'
+            nights,
+            pricePerNight,
+            totalPrice: itemTotalPrice
           },
           quantity: qty
         });
@@ -757,7 +463,7 @@ function ReservarContent() {
         ? Math.min(Math.max(0, Number(pendingQuote.extraGuests) || 0), maxAvailableExtras)
         : 0;
 
-      const extraGuestsFee = extraGuests * 500 * nights;
+      const extraGuestsFee = extraGuests * EXTRA_GUEST_FEE * nights;
       const grandTotal = pendingQuote.totalAmount ? Number(pendingQuote.totalAmount) : (baseLodgingTotal + extraGuestsFee);
       const deposit = pendingQuote.depositRequired ? Number(pendingQuote.depositRequired) : Math.round(grandTotal * 0.5);
       const balanceRemaining = grandTotal - deposit;
@@ -779,11 +485,19 @@ function ReservarContent() {
       };
     }
     return selectionSummary;
-  }, [selectionSummary, pendingQuote, quotes, stayNights, isDirectReserveFlow, isConfirmStep]);
+  }, [selectionSummary, pendingQuote, quotes, stayNights, totalGuests, isDirectReserveFlow, isConfirmStep]);
 
   const coveredCapacity = activeSummary.totalRooms > 0 ? (activeSummary.totalBaseCapacity + (activeSummary.extraGuests || 0)) : 0;
   const pendingGuests = activeSummary.totalRooms > 0 ? Math.max(0, totalGuests - coveredCapacity) : 0;
   const isOverCapacity = pendingGuests > 0;
+  const overMax = totalGuests > activeSummary.totalMaxCapacity;
+  const overCapacityMessage = lang === 'en'
+    ? `You have selected ${totalGuests} guests, but ${overMax
+        ? `the maximum occupancy of your selected accommodations is ${activeSummary.totalMaxCapacity}.`
+        : `your selected accommodations and extras only cover ${coveredCapacity} guests.`}`
+    : `Ha seleccionado ${totalGuests} huéspedes pero ${overMax
+        ? `la ocupación máxima de las habitaciones que ha seleccionado es ${activeSummary.totalMaxCapacity}.`
+        : `su selección de habitaciones y adicionales solo cubre ${coveredCapacity} personas.`}`;
 
   // Limpiar automáticamente la alerta de indisponibilidad cuando el cliente seleccione otra opción viable
   useEffect(() => {
@@ -802,8 +516,8 @@ function ReservarContent() {
 
   // Enviar cotización por WhatsApp (Paso 1 del flujo)
   const handleRequestQuote = async () => {
-    if (isInvalidDateRange || stayNights <= 0) {
-      alert(t.invalidDatesError);
+    if (isInvalidDateRange) {
+      setSubmitError(t.invalidDatesError);
       return;
     }
 
@@ -814,18 +528,11 @@ function ReservarContent() {
     }
 
     if (activeSummary.totalRooms === 0) {
-      alert(lang === 'en' ? 'Please select at least one room.' : 'Por favor selecciona al menos una habitación.');
+      setSubmitError(t.pickRoomError);
       return;
     }
-
     if (isOverCapacity) {
-      alert(lang === 'en'
-        ? (totalGuests > activeSummary.totalMaxCapacity
-            ? `You have selected ${totalGuests} guests, but the maximum occupancy of your selected accommodations is ${activeSummary.totalMaxCapacity}.`
-            : `You have selected ${totalGuests} guests, but your selected accommodations and extras only cover ${coveredCapacity} guests.`)
-        : (totalGuests > activeSummary.totalMaxCapacity
-            ? `Ha seleccionado ${totalGuests} huéspedes pero la ocupación máxima de las habitaciones que ha seleccionado es ${activeSummary.totalMaxCapacity}.`
-            : `Ha seleccionado ${totalGuests} huéspedes pero su selección de habitaciones y adicionales solo cubre ${coveredCapacity} personas.`));
+      setSubmitError(overCapacityMessage);
       return;
     }
 
@@ -841,26 +548,22 @@ function ReservarContent() {
         totalPrice: item.quote.totalPrice
       }));
 
-      const res = await fetch('/api/public/cotizacion', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone: phoneToUse,
-          lang,
-          checkIn,
-          checkOut,
-          nights: activeSummary.nights,
-          adults,
-          children,
-          totalGuests,
-          rooms: payloadRooms,
-          baseLodgingTotal: activeSummary.baseLodgingTotal,
-          extraGuests: activeSummary.extraGuests,
-          extraGuestsFee: activeSummary.extraGuestsFee,
-          totalAmount: activeSummary.grandTotal,
-          depositRequired: activeSummary.deposit,
-          balanceRemaining: activeSummary.balanceRemaining
-        })
+      const res = await sendJson('/api/public/cotizacion', {
+        phone: phoneToUse,
+        lang,
+        checkIn,
+        checkOut,
+        nights: activeSummary.nights,
+        adults,
+        children,
+        totalGuests,
+        rooms: payloadRooms,
+        baseLodgingTotal: activeSummary.baseLodgingTotal,
+        extraGuests: activeSummary.extraGuests,
+        extraGuestsFee: activeSummary.extraGuestsFee,
+        totalAmount: activeSummary.grandTotal,
+        depositRequired: activeSummary.deposit,
+        balanceRemaining: activeSummary.balanceRemaining
       });
 
       const data = await res.json();
@@ -873,7 +576,7 @@ function ReservarContent() {
       setTimeout(() => setQuoteSentToast(false), 6000);
     } catch (err: any) {
       console.error("Error requesting quote:", err);
-      alert(err.message || 'Error al enviar cotización a WhatsApp. Intenta de nuevo.');
+      setSubmitError(err.message || 'Error al enviar cotización a WhatsApp. Intenta de nuevo.');
     } finally {
       setQuoteSending(false);
     }
@@ -882,22 +585,16 @@ function ReservarContent() {
   // Enviar confirmación y bloqueo a Beds24 (Paso 2 del flujo)
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isInvalidDateRange || stayNights <= 0) {
+    if (isInvalidDateRange) {
       setSubmitError(t.invalidDatesError);
       return;
     }
     if (activeSummary.totalRooms === 0) {
-      setSubmitError(lang === 'en' ? 'Please select at least one available accommodation.' : 'Por favor selecciona al menos un alojamiento disponible.');
+      setSubmitError(t.pickRoomError);
       return;
     }
     if (isOverCapacity) {
-      setSubmitError(lang === 'en'
-        ? (totalGuests > activeSummary.totalMaxCapacity
-            ? `You have selected ${totalGuests} guests, but the maximum occupancy of your selected accommodations is ${activeSummary.totalMaxCapacity}.`
-            : `You have selected ${totalGuests} guests, but your selected accommodations and extras only cover ${coveredCapacity} guests.`)
-        : (totalGuests > activeSummary.totalMaxCapacity
-            ? `Ha seleccionado ${totalGuests} huéspedes pero la ocupación máxima de las habitaciones que ha seleccionado es ${activeSummary.totalMaxCapacity}.`
-            : `Ha seleccionado ${totalGuests} huéspedes pero su selección de habitaciones y adicionales solo cubre ${coveredCapacity} personas.`));
+      setSubmitError(overCapacityMessage);
       return;
     }
     if (!guestName.trim() || !guestLastName.trim()) {
@@ -920,25 +617,21 @@ function ReservarContent() {
         totalPrice: item.quote.totalPrice
       }));
 
-      const res = await fetch('/api/public/reservar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          guestName: `${guestName.trim()} ${guestLastName.trim()}`,
-          guestPhone: guestPhone.trim(),
-          guestEmail: guestEmail.trim(),
-          checkIn,
-          checkOut,
-          adults,
-          children,
-          rooms: payloadRooms,
-          notes: notes.trim(),
-          totalAmount: activeSummary.grandTotal,
-          depositRequired: activeSummary.deposit,
-          extraGuests: activeSummary.extraGuests,
-          extraGuestsFee: activeSummary.extraGuestsFee,
-          lang
-        })
+      const res = await sendJson('/api/public/reservar', {
+        guestName: `${guestName.trim()} ${guestLastName.trim()}`,
+        guestPhone: guestPhone.trim(),
+        guestEmail: guestEmail.trim(),
+        checkIn,
+        checkOut,
+        adults,
+        children,
+        rooms: payloadRooms,
+        notes: notes.trim(),
+        totalAmount: activeSummary.grandTotal,
+        depositRequired: activeSummary.deposit,
+        extraGuests: activeSummary.extraGuests,
+        extraGuestsFee: activeSummary.extraGuestsFee,
+        lang
       });
 
       const data = await res.json();
@@ -964,1189 +657,409 @@ function ReservarContent() {
     }
   };
 
+  const en = lang === 'en';
+  const noun = (n: number) => (n === 1 ? t.night : t.nights);
+  const cannotBook = isOverCapacity || isInvalidDateRange;
+  const showStays = activeTab === 'stays' && myStays.length > 0;
+  // Las habitaciones se ven desde el primer momento; con la respuesta del servidor se quedan las que ha cotizado
+  const waiting = loading && quotes.length === 0;
+  const visibleRooms = waiting ? ROOM_CATALOG : ROOM_CATALOG.filter(room => quotes.some(q => q.key === room.key));
+  const lostRoomsText = lostRooms.length > 0 && `${en ? 'No longer available: ' : 'Ya no hay disponibilidad de: '}${lostRooms.join(', ')}.`;
+
   return (
-    <div className={`min-h-screen bg-zinc-50 text-zinc-900 font-sans antialiased transition-all duration-200 ${
-      activeSummary.totalRooms > 0 ? 'pb-32' : 'pb-24'
-    }`}>
-      {/* ── HEADER SUPERIOR ELEGANTE ── */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-zinc-200/80 shadow-xs">
-        <div className="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <img 
-              src="/logo-jaroje.png" 
-              alt="Condominios Jaroje" 
-              className="h-10 w-auto object-contain shrink-0" 
-            />
-            <div>
-              <h1 className="text-[15px] font-black tracking-tight text-zinc-900 leading-none">
-                {t.hotelName}
-              </h1>
-              <p className="text-[11px] font-medium text-zinc-500 mt-0.5">
-                {t.portalTitle}
-              </p>
-            </div>
-          </div>
-
-          {/* Selector de idioma */}
-          <button
-            onClick={() => setLang(l => (l === 'es' ? 'en' : 'es'))}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 border border-zinc-200/60 text-xs font-bold text-zinc-700 transition-all cursor-pointer"
-          >
-            <span>{lang === 'es' ? '🇲🇽 ES' : '🇺🇸 EN'}</span>
+    <div className={`min-h-screen bg-app text-zinc-900 antialiased ${activeSummary.totalRooms > 0 ? 'pb-32' : 'pb-16'}`}>
+      {!bookingSuccess && (
+        <PortalHero title={t.hotelName} subtitle={t.portalTitle} right={
+          <button type="button" onClick={() => setLang(en ? 'es' : 'en')} aria-label={en ? 'Cambiar a español' : 'Switch to English'}
+            className="rounded-full border border-zinc-200 bg-white px-4 py-2.5 text-[13px] font-bold text-zinc-800 cursor-pointer active:scale-95 transition-transform">
+            {en ? 'Español' : 'English'}
           </button>
-        </div>
+        } />
+      )}
 
-        {/* ── TABS: "MI ESTANCIA" SOLO SI ESTE DISPOSITIVO TIENE ESTANCIAS CONFIRMADAS ── */}
+      <main className="max-w-xl mx-auto px-4 pt-5 space-y-5">
+        {/* "Mi estancia" solo aparece si este dispositivo tiene estancias confirmadas */}
         {myStays.length > 0 && !bookingSuccess && (
-          <div className="max-w-xl mx-auto px-4 pt-1 pb-2 flex gap-2">
-            <button
-              onClick={() => setActiveTab('stays')}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                activeTab === 'stays' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-              }`}
-            >
-              <Building size={14} />
-              <span>{t.myStayTab} ({myStays.length})</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('booking')}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                activeTab === 'booking' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-              }`}
-            >
-              <Plus size={14} />
-              <span>{t.bookNewTab}</span>
-            </button>
+          <div className="flex gap-1 rounded-full bg-zinc-200/60 p-1">
+            {([['stays', Building, `${t.myStayTab} (${myStays.length})`], ['booking', Calendar, t.bookNewTab]] as const).map(([tab, Icon, label]) => (
+              <button key={tab} type="button" onClick={() => setActiveTab(tab)} aria-pressed={activeTab === tab}
+                className={`flex-1 rounded-full px-3 py-2.5 text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  activeTab === tab ? 'bg-white text-brand shadow-xs' : 'text-zinc-600'
+                }`}>
+                <Icon size={15} /> {label}
+              </button>
+            ))}
           </div>
         )}
-      </header>
 
-      {/* ── CONTENIDO PRINCIPAL ── */}
-      <main className="max-w-xl mx-auto px-4 pt-5 space-y-5">
-        {/* PANTALLA DE ÉXITO TRAS BLOQUEO */}
         {bookingSuccess ? (
-          <div className="space-y-5 animate-in fade-in duration-300">
-            <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-6 text-center space-y-3 shadow-xs">
-              <img 
-                src="/logo-jaroje.png" 
-                alt="Condominios Jaroje" 
-                className="h-10 w-auto mx-auto object-contain mb-1" 
-              />
-              <div className="w-14 h-14 bg-emerald-600 text-white rounded-2xl flex items-center justify-center mx-auto shadow-md">
-                <Check size={32} className="stroke-[3]" />
-              </div>
-              <h2 className="text-xl font-black text-emerald-950">
-                {t.lockSuccessTitle}
-              </h2>
-              <p className="text-xs text-emerald-800 leading-relaxed font-medium">
-                {t.lockSuccessDesc}
-              </p>
-              <div className="inline-block bg-white px-4 py-2 rounded-xl border border-emerald-200 text-xs font-bold text-emerald-900 shadow-2xs">
+          /* ── Habitaciones bloqueadas ── */
+          <div className="space-y-5 pt-2">
+            <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 text-center">
+              <img src="/logo-jaroje.png" alt="Condominios Jaroje" width={71} height={48} className="mx-auto h-12 w-auto" />
+              <div className="mx-auto mt-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-700 text-white"><Check size={30} strokeWidth={3} /></div>
+              <h2 className="mt-4 font-display text-[28px] leading-tight text-emerald-950">{t.lockSuccessTitle}</h2>
+              <p className="mt-2 text-[14px] font-medium text-emerald-800">{t.lockSuccessDesc}</p>
+              <p className="mt-4 inline-block rounded-full border border-emerald-200 bg-white px-4 py-2 text-[13px] font-bold text-emerald-900">
                 {t.bookingIdLabel} {bookingSuccess.masterBookingId}
-              </div>
+              </p>
             </div>
 
-            {/* Banner de 24 horas */}
-            <div className="bg-amber-50 border border-amber-200/80 rounded-2xl p-4 text-xs font-bold text-amber-900 flex items-start gap-2.5 shadow-2xs">
-              <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-              <p className="leading-snug">{t.timeRemainingBanner}</p>
-            </div>
+            <Notice tone="amber" icon={Clock}>{t.timeRemainingBanner}</Notice>
 
-            {/* Resumen de la reserva creada */}
-            <div className="bg-white rounded-2xl p-5 border border-zinc-200/70 shadow-xs space-y-3">
-              <div className="flex justify-between items-center text-xs border-b border-zinc-100 pb-2">
-                <span className="text-zinc-500">{t.checkInLabel}:</span>
-                <span className="font-bold text-zinc-900">{formatMexicanDate(bookingSuccess.checkIn)}</span>
+            <dl className={`${CARD} space-y-3 text-[14px]`}>
+              {([
+                [t.checkInLabel, formatDay(bookingSuccess.checkIn, lang)],
+                [t.checkOutLabel, formatDay(bookingSuccess.checkOut, lang)],
+                [en ? 'Accommodations' : 'Alojamientos', bookingSuccess.rooms.join(', ')],
+                [en ? 'Total for stay' : 'Total de la estancia', `$${bookingSuccess.totalAmount.toLocaleString('es-MX')} MXN`],
+              ]).map(([label, value]) => (
+                <div key={label} className="flex justify-between gap-4 border-b border-zinc-100 pb-3">
+                  <dt className="text-zinc-600">{label}</dt>
+                  <dd className="text-right font-bold">{value}</dd>
+                </div>
+              ))}
+              <div className="flex items-center justify-between gap-4 text-brand">
+                <dt className="font-bold">{en ? 'Required deposit (50%)' : 'Anticipo requerido (50%)'}</dt>
+                <dd className="text-[19px] font-bold whitespace-nowrap">${bookingSuccess.depositRequired.toLocaleString('es-MX')} MXN</dd>
               </div>
-              <div className="flex justify-between items-center text-xs border-b border-zinc-100 pb-2">
-                <span className="text-zinc-500">{t.checkOutLabel}:</span>
-                <span className="font-bold text-zinc-900">{formatMexicanDate(bookingSuccess.checkOut)}</span>
-              </div>
-              <div className="flex justify-between items-center text-xs border-b border-zinc-100 pb-2">
-                <span className="text-zinc-500">Alojamientos:</span>
-                <span className="font-bold text-zinc-900 text-right">{bookingSuccess.rooms.join(', ')}</span>
-              </div>
-              <div className="flex justify-between items-center text-sm border-b border-zinc-100 pb-2 pt-1">
-                <span className="font-bold text-zinc-700">Total Estancia:</span>
-                <span className="font-black text-zinc-900">${bookingSuccess.totalAmount.toLocaleString()} MXN</span>
-              </div>
-              <div className="flex justify-between items-center text-base pt-1">
-                <span className="font-black text-indigo-700">Anticipo Requerido (50%):</span>
-                <span className="font-black text-indigo-600 text-lg">${bookingSuccess.depositRequired.toLocaleString()} MXN</span>
-              </div>
-            </div>
+            </dl>
 
-            {/* Acciones Finales: Volver a WhatsApp + Ir al Portal */}
-            <div className="space-y-2.5 pt-2">
-              <a
-                href="https://wa.me/529581168698"
-                className="w-full py-4 bg-[#25D366] hover:bg-[#20ba5a] text-white font-extrabold text-sm rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
-              >
-                <MessageCircle size={18} className="fill-white/20 stroke-[2.2]" />
-                <span>{lang === 'en' ? 'Return to WhatsApp Chat' : 'Volver a la Conversación en WhatsApp'}</span>
-              </a>
-
-              <a
-                href={bookingSuccess.portalUrl}
-                className="w-full py-3.5 bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>{t.goToPortal}</span>
-                <ArrowRight size={14} />
+            <div className="space-y-3">
+              <a href={bookingSuccess.portalUrl} className={`${BUTTON} bg-brand text-white`}>{t.goToPortal} <ArrowRight size={17} /></a>
+              <a href="https://wa.me/529581168698" className={`${BUTTON} border border-emerald-700 bg-white text-emerald-800`}>
+                <MessageCircle size={18} /> {en ? 'Return to WhatsApp chat' : 'Volver a la conversación en WhatsApp'}
               </a>
             </div>
           </div>
-        ) : activeTab === 'stays' && myStays.length > 0 ? (
-          /* ── MI ESTANCIA: RESERVAS CONFIRMADAS DE ESTE DISPOSITIVO ── */
-          <div className="space-y-4 animate-in fade-in duration-200">
-            <div className="bg-indigo-50/60 border border-indigo-200/80 rounded-2xl p-4 text-xs font-medium text-indigo-900">
-              {t.myStayBanner}
-            </div>
-
-            {myStays.map((stay) => (
+        ) : showStays ? (
+          <div className="space-y-4">
+            <p className="px-1 text-[14px] font-medium text-zinc-600">{t.myStayBanner}</p>
+            {myStays.map(stay => (
               <MyStayCard
                 key={stay.id}
                 stay={stay}
-                dates={`${formatMexicanDate(stay.check_in)} → ${formatMexicanDate(stay.check_out)}`}
-                href={`/public/reserva/${stay.id}${lang === 'en' ? '?lang=en' : ''}`}
+                dates={`${formatDay(stay.check_in, lang)} → ${formatDay(stay.check_out, lang)}`}
+                href={`/public/reserva/${stay.id}${en ? '?lang=en' : ''}`}
                 labels={{ inHouse: t.stayInHouse, upcoming: t.stayUpcoming, viewPortal: t.viewPortalLink }}
               />
             ))}
           </div>
         ) : (
-          /* ── MOTOR DE RESERVAS (ESTILO BOOKING) ── */
-          <div className="space-y-5 animate-in fade-in duration-200">
-            {/* BUSCADOR DE FECHAS Y PERSONAS */}
-            <div className="bg-white rounded-3xl p-5 border border-zinc-200/80 shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-indigo-600" />
-                  <h2 className="text-xs font-black uppercase tracking-widest text-zinc-900">
-                    {t.datesTitle}
-                  </h2>
-                </div>
+          <>
+            {/* ── Fechas y huéspedes ── */}
+            <section className={`${CARD} space-y-4`}>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-display text-[23px] leading-none">{t.datesTitle}</h2>
                 {stayNights > 0 && (
-                  <span className="text-[11px] font-black text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200 shadow-2xs">
-                    {stayNights} {stayNights === 1 ? t.night : t.nights}
-                  </span>
+                  <span className="shrink-0 rounded-full bg-indigo-50 px-3 py-1 text-[13px] font-bold text-brand">{stayNights} {noun(stayNights)}</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className={LABEL}>
+                  {t.checkInLabel}
+                  <input type="date" min={dates.today} max={dates.maxCheckIn} value={checkIn} onChange={e => handleCheckInChange(e.target.value)} className={`${INPUT} mt-1.5`} />
+                </label>
+                <label className={LABEL}>
+                  {t.checkOutLabel}
+                  <input type="date" min={minCheckOut} max={dates.maxCheckOut} value={checkOut} onChange={e => handleCheckOutChange(e.target.value)} className={`${INPUT} mt-1.5`} />
+                </label>
+              </div>
+              {isInvalidDateRange && <Notice tone="rose">{t.invalidDatesError}</Notice>}
+              <div className="grid grid-cols-2 gap-3">
+                <GuestCounter label={t.adultsLabel} value={adults} min={1} max={200} onChange={setAdults} />
+                <GuestCounter label={t.childrenLabel} value={children} min={0} max={100} onChange={setChildren} />
+              </div>
+            </section>
+
+            {/* ── Alojamientos ── */}
+            <section id="accommodations-section" className="space-y-4 scroll-mt-20">
+              <div className="flex items-center justify-between gap-3 px-1 pt-1">
+                <h2 className="font-display text-[25px] leading-none">{t.availableRooms}</h2>
+                {loading && quotes.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-brand"><Loader2 size={14} className="animate-spin" /> {t.updating}</span>
                 )}
               </div>
 
-              {/* Rango de fechas */}
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[11px] font-bold text-zinc-500 block mb-1">
-                      {t.checkInLabel}
-                    </label>
-                    <input
-                      type="date"
-                      min={todayStr}
-                      max={maxCheckInStr}
-                      value={checkIn}
-                      onChange={e => handleCheckInChange(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-900 bg-zinc-50 focus:bg-white focus:border-indigo-600 outline-none transition-all cursor-pointer"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-zinc-500 block mb-1">
-                      {t.checkOutLabel}
-                    </label>
-                    <input
-                      type="date"
-                      min={minCheckOut}
-                      max={maxCheckOutStr}
-                      value={checkOut}
-                      onChange={e => handleCheckOutChange(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-900 bg-zinc-50 focus:bg-white focus:border-indigo-600 outline-none transition-all cursor-pointer"
-                    />
-                  </div>
-                </div>
-
-                {/* Banner de error si el rango es inválido */}
-                {isInvalidDateRange && (
-                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs font-bold flex items-center justify-center gap-1.5 animate-in fade-in">
-                    <AlertCircle size={13} className="shrink-0 text-rose-600" />
-                    <span>{t.invalidDatesError}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Huéspedes */}
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label className="text-[11px] font-bold text-zinc-500 block mb-1">
-                    {t.adultsLabel}
-                  </label>
-                  <div className="flex items-center justify-between p-2 rounded-xl border border-zinc-200 bg-zinc-50">
-                    <button
-                      type="button"
-                      onClick={() => setAdults(a => Math.max(1, a - 1))}
-                      className="w-7 h-7 rounded-lg bg-white border border-zinc-200 flex items-center justify-center font-black text-xs hover:bg-zinc-100 cursor-pointer shrink-0"
-                    >
-                      <Minus size={12} />
-                    </button>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      min={1}
-                      max={200}
-                      value={adults}
-                      onChange={e => {
-                        const raw = e.target.value;
-                        if (raw === '') {
-                          setAdults(1);
-                          return;
-                        }
-                        const val = parseInt(raw, 10);
-                        if (!isNaN(val)) {
-                          setAdults(Math.max(1, Math.min(200, val)));
-                        }
-                      }}
-                      onFocus={e => e.target.select()}
-                      className="w-14 text-center text-xs font-black text-zinc-900 bg-transparent border-0 outline-none p-0 focus:ring-0 appearance-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setAdults(a => Math.min(200, a + 1))}
-                      className="w-7 h-7 rounded-lg bg-white border border-zinc-200 flex items-center justify-center font-black text-xs hover:bg-zinc-100 cursor-pointer shrink-0"
-                    >
-                      <Plus size={12} />
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold text-zinc-500 block mb-1">
-                    {t.childrenLabel}
-                  </label>
-                  <div className="flex items-center justify-between p-2 rounded-xl border border-zinc-200 bg-zinc-50">
-                    <button
-                      type="button"
-                      onClick={() => setChildren(c => Math.max(0, c - 1))}
-                      className="w-7 h-7 rounded-lg bg-white border border-zinc-200 flex items-center justify-center font-black text-xs hover:bg-zinc-100 cursor-pointer shrink-0"
-                    >
-                      <Minus size={12} />
-                    </button>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      min={0}
-                      max={100}
-                      value={children}
-                      onChange={e => {
-                        const raw = e.target.value;
-                        if (raw === '') {
-                          setChildren(0);
-                          return;
-                        }
-                        const val = parseInt(raw, 10);
-                        if (!isNaN(val)) {
-                          setChildren(Math.max(0, Math.min(100, val)));
-                        }
-                      }}
-                      onFocus={e => e.target.select()}
-                      className="w-14 text-center text-xs font-black text-zinc-900 bg-transparent border-0 outline-none p-0 focus:ring-0 appearance-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setChildren(c => Math.min(100, c + 1))}
-                      className="w-7 h-7 rounded-lg bg-white border border-zinc-200 flex items-center justify-center font-black text-xs hover:bg-zinc-100 cursor-pointer shrink-0"
-                    >
-                      <Plus size={12} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* LISTADO DE HABITACIONES */}
-            <div id="accommodations-section" className="space-y-4">
-              {/* Aviso de cambio en disponibilidad si alguna unidad preseleccionada ya no está libre */}
+              {/* Alguna habitación de las que ya tenía elegidas ha dejado de estar libre, o no se pudieron cargar las tarifas */}
               {availabilityNotice && (
-                <div className="bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-between gap-3 shadow-xs animate-in fade-in">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
-                    <span className="leading-snug">
-                      {availabilityNotice}
-                      {lostRooms.length > 0 && (
-                        <span className="block mt-1 font-extrabold">
-                          {lang === 'en' ? 'No longer available: ' : 'Ya no hay disponibilidad de: '}{lostRooms.join(', ')}.
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => { setAvailabilityNotice(''); setLostRooms([]); }}
-                    className="text-amber-700 hover:text-amber-950 font-black p-1 text-xs shrink-0 cursor-pointer"
-                  >
-                    ✕
-                  </button>
-                </div>
+                <Notice tone="amber" onClose={() => { setAvailabilityNotice(''); setLostRooms([]); }}>
+                  {availabilityNotice}
+                  {lostRoomsText && <strong className="mt-1 block">{lostRoomsText}</strong>}
+                </Notice>
               )}
 
-              <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-zinc-400">
-                    {t.availableRooms}
-                  </h3>
-                  {loading && quotes.length > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full animate-pulse">
-                      <Loader2 size={11} className="animate-spin" />
-                      <span>{lang === 'en' ? 'Updating...' : 'Actualizando...'}</span>
-                    </span>
-                  )}
-                </div>
-                {stayNights > 0 && (
-                  <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full">
-                    {stayNights} {stayNights === 1 ? t.night : t.nights}
-                  </span>
-                )}
+              {visibleRooms.length === 0 && !availabilityNotice && !isInvalidDateRange && (
+                <p className={`${CARD} text-center text-[14px] font-medium text-zinc-600`}>{t.soldOut}</p>
+              )}
+              <div className={`space-y-5 transition-opacity ${loading && !waiting ? 'opacity-50 pointer-events-none' : ''}`}>
+                {visibleRooms.map((room, i) => (
+                  <RoomCard
+                    key={room.key}
+                    room={room}
+                    quote={quotes.find(q => q.key === room.key)}
+                    lang={lang}
+                    t={t}
+                    first={i === 0}
+                    qty={selectedRooms[room.key] || 0}
+                    extraSelected={extraByRoom[room.key] || 0}
+                    neededExtras={selectionSummary.neededExtras}
+                    totalExtras={selectionSummary.extraGuests}
+                    onQuantity={(delta, max) => handleUpdateQuantity(room.key, delta, max)}
+                    onExtra={(delta, max) => handleUpdateExtra(room.key, delta, max)}
+                  />
+                ))}
               </div>
-
-              {loading && quotes.length === 0 ? (
-                <div className="space-y-4">
-                  {[1, 2, 3].map(i => (
-                    <div key={i} className="bg-white rounded-3xl overflow-hidden border border-zinc-200/80 animate-pulse">
-                      <div className="h-52 bg-zinc-100" />
-                      <div className="p-5 space-y-3">
-                        <div className="h-5 bg-zinc-200 rounded-md w-2/3" />
-                        <div className="h-4 bg-zinc-100 rounded-md w-1/3" />
-                        <div className="h-10 bg-zinc-100 rounded-2xl w-full mt-4" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : quotes.length === 0 ? (
-                <div className="bg-white rounded-3xl p-8 border border-zinc-200/80 text-center text-xs text-zinc-500">
-                  {t.soldOut}
-                </div>
-              ) : (
-                <div className={`space-y-4 transition-opacity duration-200 ${loading ? 'opacity-50 pointer-events-none' : 'opacity-100'}`}>
-                {quotes.map(q => {
-                  const qtySelected = selectedRooms[q.key] || 0;
-                  const cardExtraGuests = selectionSummary.neededExtras > 0 ? Math.min(extraByRoom[q.key] || 0, Math.max(0, q.maxCapacity - q.capacity) * qtySelected, selectionSummary.extraGuests) : 0;
-                  const cardTotal = q.totalPrice * Math.max(1, qtySelected) + cardExtraGuests * 500 * q.nights;
-                  const activeImgIdx = activePhotoIdx[q.key] || 0;
-                  const currentPhoto = q.photos[activeImgIdx] || q.photos[0] || DEFAULT_FALLBACK_PHOTO;
-
-                  return (
-                    <div
-                      key={q.key}
-                      className={`bg-white rounded-3xl overflow-hidden border transition-all duration-200 shadow-xs ${
-                        qtySelected > 0
-                          ? 'border-indigo-600 ring-2 ring-indigo-600/10'
-                          : 'border-zinc-200/80'
-                      }`}
-                    >
-                      {/* Carrusel de fotos */}
-                      <div className="relative h-52 bg-zinc-900 overflow-hidden">
-                        <img
-                          src={currentPhoto}
-                          alt={q.name}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20" />
-
-                        {/* Botones de navegación de foto */}
-                        {q.photos.length > 1 && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handlePrevPhoto(q.key, q.photos.length)}
-                              className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/40 hover:bg-black/60 text-white flex items-center justify-center backdrop-blur-sm cursor-pointer"
-                            >
-                              <ChevronLeft size={16} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleNextPhoto(q.key, q.photos.length)}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/40 hover:bg-black/60 text-white flex items-center justify-center backdrop-blur-sm cursor-pointer"
-                            >
-                              <ChevronRight size={16} />
-                            </button>
-
-                            {/* Indicador de fotos */}
-                            <div className="absolute bottom-3 left-3 bg-black/50 backdrop-blur-md px-2 py-0.5 rounded-md text-[10px] font-bold text-white">
-                              {activeImgIdx + 1} / {q.photos.length}
-                            </div>
-                          </>
-                        )}
-
-                        {/* Badges de cabecera de foto en Flex Row (NUNCA se tapan entre sí) */}
-                        <div className="absolute top-3 inset-x-3 flex items-start justify-between gap-2 z-10 pointer-events-none">
-                          <div className="bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-lg text-[10px] font-black text-zinc-900 flex items-center gap-1 shadow-sm shrink min-w-0 max-w-[calc(100%-85px)]">
-                            <Users size={12} className="text-indigo-600 shrink-0" />
-                            <span className="truncate">
-                              {lang === 'en'
-                                ? (q.maxCapacity > q.capacity
-                                    ? `Base ${q.capacity} (+${q.maxCapacity - q.capacity} extra · max ${q.maxCapacity})`
-                                    : `Max ${q.capacity} guests`)
-                                : (q.maxCapacity > q.capacity
-                                    ? `Base ${q.capacity} (+${q.maxCapacity - q.capacity} extras · máx. ${q.maxCapacity})`
-                                    : `Máx. ${q.capacity} personas`)}
-                            </span>
-                          </div>
-
-                          <div className="shrink-0">
-                            {q.availableUnitsCount > 0 ? (
-                              <span className="bg-emerald-500/90 backdrop-blur-md text-white text-[10px] font-bold px-2 py-1 rounded-lg shadow-xs block">
-                                {q.availableUnitsCount} {t.availableUnits}
-                              </span>
-                            ) : (
-                              <span className="bg-rose-500/90 backdrop-blur-md text-white text-[10px] font-bold px-2 py-1 rounded-lg shadow-xs block">
-                                Agotado
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Detalles y características */}
-                      <div className="p-5 space-y-3">
-                        <div>
-                          <h4 className="text-base font-black text-zinc-900 leading-tight">
-                            {lang === 'en' ? q.name_en : q.name}
-                          </h4>
-                          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50/70 border border-indigo-100/80 px-2.5 py-1 rounded-xl w-fit">
-                            <Users size={13} className="shrink-0 text-indigo-600" />
-                            <span>
-                              {lang === 'en'
-                                ? (q.capacityText_en || `Base ${q.capacity} guests (+ up to ${q.maxCapacity - q.capacity} extra)`)
-                                : (q.capacityText || `Base ${q.capacity} huéspedes (+ hasta ${q.maxCapacity - q.capacity} adicionales · máx. ${q.maxCapacity})`)}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Lista de características completas (sin prosa y sin truncar) */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-zinc-700 border-t border-zinc-100 pt-3">
-                          {(lang === 'en' ? q.features_en : q.features).map((f, i) => (
-                            <div key={i} className="flex items-start gap-1.5 leading-snug">
-                              <Check size={13} className="text-emerald-600 shrink-0 mt-0.5" />
-                              <span className="font-medium">{f}</span>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Huéspedes adicionales de este tipo de habitación (por defecto 0, nunca forzado) */}
-                        {q.maxCapacity > q.capacity && q.availableUnitsCount > 0 && qtySelected > 0 && selectionSummary.neededExtras > 0 && (() => {
-                          const roomMaxExtra = (q.maxCapacity - q.capacity) * qtySelected;
-                          const otherExtras = Math.max(0, selectionSummary.extraGuests - Math.min(extraByRoom[q.key] || 0, roomMaxExtra));
-                          // Tope: lo que cabe en este tipo de habitación y lo que realmente falta alojar (sin sumar personas nuevas)
-                          const maxExtraForKey = Math.min(roomMaxExtra, Math.max(0, selectionSummary.neededExtras - otherExtras));
-                          const extraSelected = Math.min(extraByRoom[q.key] || 0, maxExtraForKey);
-                          return (
-                            <div className="bg-amber-50/95 border border-amber-200/90 rounded-2xl p-2.5 space-y-1.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <div>
-                                  <div className="text-xs font-black text-amber-950 flex items-center gap-1">
-                                    <Users size={13} className="text-amber-700 shrink-0" />
-                                    <span>
-                                      {lang === 'en'
-                                        ? `Extra guests (max. ${q.maxCapacity - q.capacity} per room)`
-                                        : `Huéspedes adicionales (máx. ${q.maxCapacity - q.capacity} por habitación)`}
-                                    </span>
-                                  </div>
-                                  <div className="text-[11px] font-bold text-amber-800">
-                                    +$500 MXN / {lang === 'en' ? 'night each' : 'noche c/u'}
-                                    {extraSelected > 0 && (
-                                      <span className="text-amber-950 font-black ml-1">
-                                        (+${(extraSelected * 500 * q.nights).toLocaleString()} MXN)
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center gap-2 bg-white px-2 py-1 rounded-xl border border-amber-300 shadow-xs">
-                                  <button
-                                    type="button"
-                                    disabled={extraSelected <= 0}
-                                    onClick={() => handleUpdateExtra(q.key, -1, maxExtraForKey)}
-                                    className={`w-7 h-7 rounded-lg flex items-center justify-center font-black transition-all ${
-                                      extraSelected > 0
-                                        ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer active:scale-95'
-                                        : 'text-zinc-300 cursor-not-allowed'
-                                    }`}
-                                  >
-                                    <Minus size={13} />
-                                  </button>
-                                  <span className="w-5 text-center text-sm font-black text-zinc-900">
-                                    {extraSelected}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    disabled={extraSelected >= maxExtraForKey}
-                                    onClick={() => handleUpdateExtra(q.key, 1, maxExtraForKey)}
-                                    className={`w-7 h-7 rounded-lg flex items-center justify-center font-black transition-all ${
-                                      extraSelected < maxExtraForKey
-                                        ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer active:scale-95'
-                                        : 'text-zinc-300 bg-zinc-200 cursor-not-allowed'
-                                    }`}
-                                  >
-                                    <Plus size={13} />
-                                  </button>
-                                </div>
-                              </div>
-                              <p className="text-[10px] text-amber-900 font-semibold leading-tight flex items-start gap-1">
-                                <AlertCircle size={12} className="text-amber-600 shrink-0 mt-0.5" />
-                                <span>
-                                  {lang === 'en'
-                                    ? 'Note: We do not have extra beds. The living room sofa does NOT have air conditioning.'
-                                    : 'Nota: No contamos con camas adicionales, sillón de la sala NO cuenta con aire acondicionado.'}
-                                </span>
-                              </p>
-                            </div>
-                          );
-                        })()}
-
-                        {/* Fila de Precio y Contador Multi-Habitación */}
-                        <div className="flex items-center justify-between pt-2 border-t border-zinc-100">
-                          <div>
-                            <div className="flex items-baseline gap-1">
-                              <span className="text-lg font-black text-zinc-900">
-                                ${q.pricePerNight.toLocaleString()}
-                              </span>
-                              <span className="text-[10px] font-bold text-zinc-400">MXN / {t.night}</span>
-                            </div>
-                            <span className="text-[11px] font-bold text-indigo-600 block">
-                              Total: ${cardTotal.toLocaleString()} MXN ({q.nights} {q.nights === 1 ? t.night : t.nights}{qtySelected > 1 ? ` · ${qtySelected} ${lang === 'en' ? 'rooms' : 'habitaciones'}` : ''}{cardExtraGuests > 0 ? ` · +${cardExtraGuests} ${lang === 'en' ? 'extra' : 'adic.'}` : ''})
-                            </span>
-                            <span className="text-[10px] font-semibold text-emerald-700 block mt-0.5">
-                              ✓ {lang === 'en' ? 'Taxes included (16% VAT + 3% ISH)' : 'Impuestos incluidos (16% IVA + 3% ISH)'}
-                            </span>
-                            <div className="mt-1 flex items-center gap-1 text-[10px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md w-fit">
-                              <span>✅ {lang === 'en' ? 'Jaroje Member Rate applied' : 'Tarifa de Miembro Jaroje aplicada'}</span>
-                            </div>
-                          </div>
-
-                          {/* Contador + / - */}
-                          {q.availableUnitsCount > 0 ? (
-                            <div className="flex items-center gap-2 bg-zinc-100 p-1.5 rounded-2xl border border-zinc-200/60">
-                              <button
-                                type="button"
-                                disabled={qtySelected === 0}
-                                onClick={() => handleUpdateQuantity(q.key, -1, q.availableUnitsCount)}
-                                className={`w-8 h-8 rounded-xl flex items-center justify-center font-black transition-all ${
-                                  qtySelected > 0
-                                    ? 'bg-white text-zinc-900 shadow-xs hover:bg-zinc-200 cursor-pointer'
-                                    : 'text-zinc-300 cursor-not-allowed'
-                                }`}
-                              >
-                                <Minus size={14} />
-                              </button>
-                              <span className="w-5 text-center text-sm font-black text-zinc-900">
-                                {qtySelected}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={qtySelected >= q.availableUnitsCount}
-                                onClick={() => handleUpdateQuantity(q.key, 1, q.availableUnitsCount)}
-                                className={`w-8 h-8 rounded-xl flex items-center justify-center font-black transition-all ${
-                                  qtySelected < q.availableUnitsCount
-                                    ? 'bg-indigo-600 text-white shadow-xs hover:bg-indigo-700 cursor-pointer'
-                                    : 'text-zinc-300 bg-zinc-200 cursor-not-allowed'
-                                }`}
-                              >
-                                <Plus size={14} />
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-xs font-bold text-zinc-400">
-                              {t.soldOut}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-                </div>
-              )}
-            </div>
-
-          </div>
+            </section>
+          </>
         )}
       </main>
 
-      {/* ── BARRA INFERIOR: SIGUIENTE + HUÉSPEDES POR ACOMODAR + LIMPIAR ── */}
-      {activeSummary.totalRooms > 0 && !bookingSuccess && (
-        <div className="fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-t border-zinc-200/80 p-3 shadow-xl">
-          <div className="max-w-xl mx-auto flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleClearSelection}
-              className="shrink-0 py-3.5 px-3 rounded-2xl border border-zinc-300 bg-white text-zinc-600 hover:bg-zinc-100 font-bold text-xs transition-all cursor-pointer active:scale-95"
-              title={lang === 'en' ? 'Remove all selected rooms' : 'Vaciar selección de habitaciones'}
-            >
-              {lang === 'en' ? 'Clear' : 'Limpiar'}
-            </button>
-
-            <button
-              type="button"
-              disabled={isOverCapacity || isInvalidDateRange || stayNights <= 0}
-              onClick={() => {
-                if (isOverCapacity || isInvalidDateRange || stayNights <= 0) return;
-                setIsConfirmStep(true);
-                setIsModalOpen(true);
-              }}
-              className={`flex-1 py-3.5 px-4 rounded-2xl font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 ${
-                isOverCapacity || isInvalidDateRange || stayNights <= 0
-                  ? 'bg-zinc-300 text-zinc-500 cursor-not-allowed'
-                  : 'bg-linear-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg shadow-emerald-600/20 cursor-pointer active:scale-98'
-              }`}
-            >
-              <span>{lang === 'en' ? 'NEXT' : 'SIGUIENTE'}</span>
-              <ArrowRight size={16} />
-            </button>
-
+      {/* ── Barra inferior con lo elegido ── */}
+      {activeSummary.totalRooms > 0 && !bookingSuccess && !showStays && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="max-w-xl mx-auto">
             {isOverCapacity && (
-              <span className="shrink-0 max-w-[110px] text-xs font-extrabold text-amber-700 leading-tight text-right">
-                {lang === 'en' ? 'Guests to accommodate' : 'Huéspedes por acomodar'} {pendingGuests}
-              </span>
+              <p className="pb-2 text-center text-[13px] font-bold text-amber-800">{en ? 'Guests to accommodate:' : 'Huéspedes por acomodar:'} {pendingGuests}</p>
             )}
+            <div className="flex items-center gap-3">
+              <button type="button" onClick={handleClearSelection} className="shrink-0 px-2 py-3 text-[14px] font-semibold text-zinc-600 underline underline-offset-4 cursor-pointer">
+                {en ? 'Clear' : 'Limpiar'}
+              </button>
+              <p className="flex-1 text-right leading-tight">
+                <span className="block text-[17px] font-bold tabular-nums">${activeSummary.grandTotal.toLocaleString('es-MX')}</span>
+                <span className="block text-[12px] font-medium text-zinc-500">MXN · {activeSummary.nights} {noun(activeSummary.nights)}</span>
+              </p>
+              <button type="button" disabled={cannotBook} onClick={() => { setIsConfirmStep(true); setIsModalOpen(true); }}
+                className={`${BUTTON_BASE} px-6 bg-brand text-white`}>
+                {en ? 'Next' : 'Siguiente'} <ArrowRight size={17} />
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* ── MODAL / BOTTOM SHEET DE CONFIRMACIÓN Y CONTACTO (DEMANDA NOMBRE COMPLETO) ── */}
+      {/* ── Resumen, datos de contacto y confirmación ── */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-white overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-lg mx-auto p-6 space-y-5">
-            <div className="flex justify-between items-center border-b border-zinc-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src="/logo-jaroje.png"
-                  alt="Condominios Jaroje"
-                  className="h-6 w-auto object-contain"
-                />
-                <div>
-                  <h3 className="text-base font-black text-zinc-900 leading-tight">
-                    {isConfirmStep ? t.confirmPendingQuoteTitle : t.summaryTitle}
-                  </h3>
-                  {isConfirmStep && (
-                    <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider">
-                      {t.confirmPendingQuoteBadge}
-                    </span>
-                  )}
-                </div>
+        <div className="fixed inset-0 z-50 bg-app overflow-y-auto overscroll-contain" role="dialog" aria-modal="true">
+          <div className="w-full max-w-lg mx-auto px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="font-display text-[26px] leading-none">{isConfirmStep ? t.confirmPendingQuoteTitle : t.summaryTitle}</h2>
+                {isConfirmStep && <p className="mt-1.5 text-[13px] font-semibold text-emerald-700">{t.confirmPendingQuoteBadge}</p>}
               </div>
-              <button
-                onClick={() => {
-                  setIsModalOpen(false);
-                  setIsConfirmStep(false);
-                  setShowContactFields(false);
-                }}
-                className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-500 flex items-center justify-center cursor-pointer"
-              >
-                <X size={16} />
+              <button type="button" onClick={closeModal} aria-label={en ? 'Close' : 'Cerrar'}
+                className="shrink-0 w-11 h-11 rounded-full bg-zinc-100 text-zinc-700 flex items-center justify-center cursor-pointer active:scale-95 transition-transform">
+                <X size={19} />
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsModalOpen(false);
-                setIsConfirmStep(false);
-                setShowContactFields(false);
-              }}
-              className="w-full py-3 rounded-2xl border-2 border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-800 font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
-            >
-              <ArrowLeft size={16} />
-              <span>{lang === 'en' ? 'Modify booking' : 'Modificar Reserva'}</span>
+            <button type="button" onClick={closeModal} className={`${BUTTON} border border-zinc-300 bg-white text-zinc-800`}>
+              <ArrowLeft size={17} /> {en ? 'Modify booking' : 'Modificar reserva'}
             </button>
 
-            {/* Aviso destacado de indisponibilidad dentro del Modal de Confirmación */}
             {(availabilityNotice || (!loading && activeSummary.totalRooms === 0)) && (
-              <div className="bg-amber-50 border-2 border-amber-300 text-amber-950 p-4 rounded-2xl text-xs font-semibold flex items-start gap-3 shadow-xs animate-in fade-in">
-                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                <div className="space-y-1.5 flex-1">
-                  <p className="font-extrabold text-amber-900 text-sm leading-tight">
-                    {t.availabilityModalTitle}
-                  </p>
-                  <p className="leading-relaxed text-amber-800 text-[11.5px]">
-                    {t.availabilityModalDesc}
-                  </p>
-                  {lostRooms.length > 0 && (
-                    <p className="leading-relaxed text-amber-950 text-[12px] font-extrabold">
-                      {lang === 'en' ? 'No longer available: ' : 'Ya no hay disponibilidad de: '}{lostRooms.join(', ')}.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsModalOpen(false);
-                      setIsConfirmStep(false);
-                      setShowContactFields(false);
-                      setTimeout(() => {
-                        document.getElementById('accommodations-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }, 100);
-                    }}
-                    className="inline-flex items-center gap-1.5 mt-1 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shadow-xs active:scale-95"
-                  >
-                    <span>{t.chooseAvailableBtn}</span>
-                    <ArrowRight size={13} />
-                  </button>
-                </div>
-              </div>
+              <Notice tone="amber">
+                <strong className="block text-[14px]">{t.availabilityModalTitle}</strong>
+                <span className="mt-1 block">{t.availabilityModalDesc}</span>
+                {lostRoomsText && <strong className="mt-1 block">{lostRoomsText}</strong>}
+                <button type="button" onClick={goToRooms} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-amber-700 px-4 py-2.5 text-[13px] font-bold text-white cursor-pointer">
+                  {t.chooseAvailableBtn} <ArrowRight size={14} />
+                </button>
+              </Notice>
             )}
 
-            {/* Resumen detallado de la cotización con desglose completo */}
             {loading ? (
-              <div className="py-10 px-4 flex flex-col items-center justify-center gap-3 text-zinc-600 bg-zinc-50 rounded-2xl border border-zinc-200/80">
-                <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
-                <span className="text-xs font-black text-zinc-800">
-                  {lang === 'en' ? 'Verifying quote & real-time rates...' : 'Verificando cotización y tarifas en tiempo real...'}
-                </span>
-                <span className="text-[11px] text-zinc-500 font-medium">
-                  {lang === 'en' ? 'Checking real-time availability in Beds24' : 'Comprobando disponibilidad en tiempo real en Beds24'}
-                </span>
+              <div className={`${CARD} flex flex-col items-center gap-3 py-10 text-center`}>
+                <Loader2 className="h-8 w-8 animate-spin text-brand" />
+                <p className="text-[14px] font-bold">{en ? 'Checking your quote and live rates…' : 'Verificando tu cotización y las tarifas…'}</p>
               </div>
             ) : (
-              <div className="bg-zinc-50 rounded-2xl p-4 space-y-3 border border-zinc-200/80 text-xs shadow-xs">
-                {/* Totales principales: Total de la estancia y Anticipo */}
-                <div className="space-y-2">
-                  <div className="flex justify-between items-start font-black text-sm text-zinc-900">
+              <div className={`${CARD} space-y-4 text-[14px]`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-bold">{en ? 'Total for stay' : 'Total de la estancia'}</p>
+                    <ul className="mt-1 text-[13px] font-medium text-emerald-700">
+                      <li>✓ {en ? 'Taxes included' : 'Impuestos incluidos'}</li>
+                      <li>✓ {en ? 'Jaroje Member Rate applied' : 'Tarifa de Miembro Jaroje aplicada'}</li>
+                    </ul>
+                  </div>
+                  <p className="text-right text-[20px] font-bold whitespace-nowrap tabular-nums">
+                    ${activeSummary.grandTotal.toLocaleString('es-MX')} MXN
+                    {activeSummary.totalRooms === 0 && <span className="block text-[12px] text-amber-800">{en ? '(No rooms selected)' : '(Sin habitaciones)'}</span>}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-emerald-50 p-3.5 font-bold text-emerald-900">
+                  <span>{en ? 'Deposit required to hold your booking (50%)' : 'Anticipo requerido para bloquear (50%)'}</span>
+                  <span className="whitespace-nowrap text-[16px] tabular-nums">${activeSummary.deposit.toLocaleString('es-MX')} MXN</span>
+                </div>
+
+                <Row label={en ? 'Dates' : 'Fechas'}>
+                  {formatDay(checkIn, lang)} {en ? 'to' : 'al'} {formatDay(checkOut, lang)} ({activeSummary.nights} {noun(activeSummary.nights)})
+                </Row>
+                <Row label={en ? 'Guests' : 'Huéspedes'}>
+                  {totalGuests} ({adults} {t.adultsLabel.toLowerCase()}{children > 0 ? `, ${children} ${t.childrenLabel.toLowerCase()}` : ''})
+                </Row>
+
+                <div className="space-y-3 border-t border-zinc-100 pt-3">
+                  <p className="font-medium text-zinc-600">{en ? 'Selected accommodations' : 'Alojamientos seleccionados'}</p>
+                  {activeSummary.selectedList.length === 0 ? (
+                    <div className="flex items-center justify-between gap-3 font-semibold text-amber-900">
+                      {t.noRoomsSelectedTitle}
+                      <button type="button" onClick={goToRooms} className="font-bold text-brand underline underline-offset-4 cursor-pointer">{t.selectRoomAction}</button>
+                    </div>
+                  ) : activeSummary.selectedList.map(({ quote, quantity }) => (
+                    <div key={quote.key} className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-bold">{quantity} × {en ? quote.name_en : quote.name}</p>
+                        <p className="text-[13px] text-zinc-600">${quote.pricePerNight.toLocaleString('es-MX')} MXN / {t.night} × {quote.nights} {noun(quote.nights)}</p>
+                      </div>
+                      <p className="whitespace-nowrap font-bold tabular-nums">${(quote.totalPrice * quantity).toLocaleString('es-MX')} MXN</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-2.5 border-t border-zinc-100 pt-3">
+                  <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="text-zinc-900 font-bold">{lang === 'en' ? 'Total for Stay:' : 'Total de la estancia:'}</span>
-                      <div className="mt-1 space-y-0.5 text-[10.5px] font-bold text-emerald-700">
-                        <div>✅ {lang === 'en' ? 'Taxes included' : 'Impuestos incluidos'}</div>
-                        <div>✅ {lang === 'en' ? 'Jaroje Member Rate applied' : 'Tarifa de Miembro Jaroje aplicada'}</div>
-                      </div>
+                      <p className="font-bold">{en ? 'Extra guests' : 'Personas adicionales'}: {activeSummary.extraGuests}</p>
+                      <p className="text-[13px] text-zinc-600">
+                        {activeSummary.extraGuests > 0
+                          ? `$${EXTRA_GUEST_FEE} MXN / ${t.night} × ${activeSummary.extraGuests} × ${activeSummary.nights} ${noun(activeSummary.nights)}`
+                          : en ? 'Included in base capacity (no extra charge)' : 'Incluidas en la capacidad base (sin cargo extra)'}
+                      </p>
                     </div>
-                    <span className="text-base text-indigo-950 font-black">
-                      ${activeSummary.grandTotal.toLocaleString()} MXN
-                      {activeSummary.totalRooms === 0 && (
-                        <span className="block text-[10px] text-amber-700 font-bold">
-                          {lang === 'en' ? '(No rooms selected)' : '(Sin habitaciones)'}
-                        </span>
-                      )}
-                    </span>
+                    <p className="whitespace-nowrap font-bold tabular-nums">{activeSummary.extraGuestsFee > 0 ? '+' : ''}${activeSummary.extraGuestsFee.toLocaleString('es-MX')} MXN</p>
                   </div>
-
-                  <div className="flex justify-between font-black text-xs text-emerald-900 bg-emerald-50/90 p-3 rounded-xl border border-emerald-200/90">
-                    <span>{lang === 'en' ? '50% Required Deposit to Lock:' : 'Anticipo requerido para bloquear (50%):'}</span>
-                    <span className="text-sm font-black text-emerald-800">${activeSummary.deposit.toLocaleString()} MXN</span>
-                  </div>
+                  {activeSummary.maxAvailableExtras > 0 && <Notice tone="amber">{t.noExtraBeds}</Notice>}
                 </div>
 
-                {/* Desplegable para ver habitaciones, fechas y amenidades */}
-                <div className="pt-1 border-t border-zinc-200/70">
-                  <div className="w-full py-2 px-3 bg-white rounded-xl text-zinc-700 text-xs font-bold flex items-center gap-1.5 border border-zinc-200/80">
-                    <span>🛏️</span>
-                    <span>
-                      {lang === 'en'
-                        ? `Accommodation & dates breakdown (${activeSummary.nights} ${activeSummary.nights === 1 ? 'night' : 'nights'})`
-                        : `Desglose de habitaciones y fechas (${activeSummary.nights} ${activeSummary.nights === 1 ? 'noche' : 'noches'})`}
-                    </span>
-                  </div>
-
-                  {/* Detalle siempre visible con fechas, habitaciones y personas adicionales */}
-                  {(
-                    <div className="mt-3 pt-3 border-t border-zinc-200/60 space-y-3 animate-in fade-in duration-200">
-                      {/* Fechas y noches */}
-                      <div className="flex justify-between items-center font-bold text-zinc-700 border-b border-zinc-200/60 pb-2">
-                        <span className="text-zinc-500 font-semibold">{lang === 'en' ? 'Dates:' : 'Fechas:'}</span>
-                        <span className="text-zinc-900 font-extrabold">{formatMexicanDate(checkIn)} al {formatMexicanDate(checkOut)} ({activeSummary.nights} {activeSummary.nights === 1 ? (lang === 'en' ? 'night' : 'noche') : (lang === 'en' ? 'nights' : 'noches')})</span>
-                      </div>
-
-                      {/* Número de huéspedes */}
-                      <div className="flex justify-between items-center font-bold text-zinc-700 border-b border-zinc-200/60 pb-2">
-                        <span className="text-zinc-500 font-semibold">{lang === 'en' ? 'Guests:' : 'Huéspedes:'}</span>
-                        <span className="text-zinc-900 font-bold">
-                          {totalGuests} {lang === 'en' ? 'guests' : 'personas'} ({adults} {lang === 'en' ? 'adults' : 'adultos'}{children > 0 ? `, ${children} ${lang === 'en' ? 'children' : 'niños'}` : ''})
-                        </span>
-                      </div>
-
-                      {/* Desglose de cada alojamiento con costo por noche */}
-                      <div className="space-y-2 border-b border-zinc-200/60 pb-2.5">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400 block">
-                          {lang === 'en' ? 'Selected Accommodations:' : 'Alojamientos seleccionados:'}
-                        </span>
-                        {activeSummary.selectedList.length === 0 ? (
-                          <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-amber-900 text-xs font-bold flex items-center justify-between">
-                            <span>{t.noRoomsSelectedTitle}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsModalOpen(false);
-                                setIsConfirmStep(false);
-                                setShowContactFields(false);
-                                setTimeout(() => {
-                                  document.getElementById('accommodations-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                                }, 100);
-                              }}
-                              className="text-xs text-indigo-700 underline font-black cursor-pointer hover:text-indigo-900"
-                            >
-                              {t.selectRoomAction}
-                            </button>
-                          </div>
-                        ) : (
-                          activeSummary.selectedList.map(item => (
-                            <div key={item.quote.key} className="flex justify-between items-start text-zinc-700">
-                              <div>
-                                <div className="font-bold text-zinc-900">
-                                  {item.quantity}x {lang === 'en' ? item.quote.name_en : item.quote.name}
-                                </div>
-                                <div className="text-[10px] text-zinc-500">
-                                  ${item.quote.pricePerNight.toLocaleString()} MXN / {lang === 'en' ? 'night' : 'noche'} × {item.quote.nights} {item.quote.nights === 1 ? (lang === 'en' ? 'night' : 'noche') : (lang === 'en' ? 'nights' : 'noches')}
-                                </div>
-                              </div>
-                              <span className="font-black text-zinc-900 text-sm">
-                                ${(item.quote.totalPrice * item.quantity).toLocaleString()} MXN
-                              </span>
-                            </div>
-                          ))
-                        )}
-                      </div>
-
-                      {/* Número de personas adicionales */}
-                      <div className="border-b border-zinc-200/60 pb-2.5 space-y-2">
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <div className="font-bold text-zinc-900">
-                              {lang === 'en' ? 'Extra Guests:' : 'Personas adicionales:'} {activeSummary.extraGuests}
-                            </div>
-                            <div className="text-[10px] text-zinc-500">
-                              {activeSummary.extraGuests > 0 ? (
-                                lang === 'en'
-                                  ? `$500 MXN / night × ${activeSummary.extraGuests} extra guests × ${activeSummary.nights} ${activeSummary.nights === 1 ? 'night' : 'nights'}`
-                                  : `$500 MXN / noche × ${activeSummary.extraGuests} pers. adicionales × ${activeSummary.nights} ${activeSummary.nights === 1 ? 'noche' : 'noches'}`
-                              ) : (
-                                lang === 'en'
-                                  ? 'Included in base capacity (no extra charge)'
-                                  : 'Incluidas en capacidad base (sin cargo extra)'
-                              )}
-                            </div>
-                          </div>
-                          <span className={`font-black text-xs ${activeSummary.extraGuestsFee > 0 ? 'text-amber-800' : 'text-zinc-500'}`}>
-                            {activeSummary.extraGuestsFee > 0
-                              ? `+$${activeSummary.extraGuestsFee.toLocaleString()} MXN`
-                              : '$0 MXN'}
-                          </span>
-                        </div>
-
-                        {activeSummary.maxAvailableExtras > 0 && (
-                          <div className="bg-amber-50 border border-amber-200/70 p-2 rounded-xl text-[10.5px] font-semibold text-amber-900 flex items-start gap-1.5 leading-snug">
-                            <AlertCircle size={13} className="text-amber-600 shrink-0 mt-0.5" />
-                            <span>
-                              {lang === 'en'
-                                ? 'Note: We do not have extra beds. The living room sofa does NOT have air conditioning.'
-                                : 'Nota: No contamos con camas adicionales, sillón de la sala NO cuenta con aire acondicionado.'}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Subtotales */}
-                      <div className="space-y-1.5 pt-0.5">
-                        <div className="flex justify-between text-zinc-600 font-semibold text-xs">
-                          <div>
-                            <span>{lang === 'en' ? 'Lodging Subtotal:' : 'Subtotal habitaciones:'}</span>
-                            <span className="text-[9.5px] text-zinc-400 block font-normal">
-                              {lang === 'en' ? '(Includes 16% VAT + 3% ISH)' : '(Incluye 16% IVA + 3% ISH)'}
-                            </span>
-                          </div>
-                          <span className="font-bold text-zinc-900">${activeSummary.baseLodgingTotal.toLocaleString()} MXN</span>
-                        </div>
-                        {activeSummary.extraGuestsFee > 0 && (
-                          <div className="flex justify-between text-amber-900 font-semibold text-xs">
-                            <span>{lang === 'en' ? 'Extra Guests Surcharge:' : 'Suplemento personas adicionales:'}</span>
-                            <span className="font-bold">+${activeSummary.extraGuestsFee.toLocaleString()} MXN</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <Row label={en ? 'Lodging subtotal (incl. 16% VAT + 3% ISH)' : 'Subtotal habitaciones (incluye 16% IVA + 3% ISH)'}>
+                  ${activeSummary.baseLodgingTotal.toLocaleString('es-MX')} MXN
+                </Row>
               </div>
             )}
 
-            {/* Aviso de sobrecapacidad dentro del modal (si el motivo es que se ocuparon habitaciones, ya lo explica el aviso de disponibilidad) */}
-            {isOverCapacity && lostRooms.length === 0 && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-start gap-2.5 shadow-xs">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <p className="leading-snug">
-                  {lang === 'en'
-                    ? (totalGuests > activeSummary.totalMaxCapacity
-                        ? `You have selected ${totalGuests} guests, but the maximum occupancy of your selected accommodations is ${activeSummary.totalMaxCapacity}.`
-                        : `You have selected ${totalGuests} guests, but your selected accommodations and extras only cover ${coveredCapacity} guests.`)
-                    : (totalGuests > activeSummary.totalMaxCapacity
-                        ? `Ha seleccionado ${totalGuests} huéspedes pero la ocupación máxima de las habitaciones que ha seleccionado es ${activeSummary.totalMaxCapacity}.`
-                        : `Ha seleccionado ${totalGuests} huéspedes pero su selección de habitaciones y adicionales solo cubre ${coveredCapacity} personas.`)}
-                </p>
-              </div>
-            )}
+            {/* Si lo que falta es sitio porque se ocuparon habitaciones, ya lo explica el aviso de disponibilidad */}
+            {isOverCapacity && lostRooms.length === 0 && <Notice tone="rose">{overCapacityMessage}</Notice>}
 
-            {/* Formulario de contacto con exigencia de Nombre Completo */}
             <form onSubmit={handleConfirmBooking} noValidate className="space-y-4">
-              {/* Campos de contacto: se muestran al pulsar RESERVA YA */}
-              <div id="contact-fields" className={showContactFields ? 'space-y-4' : 'hidden'}>
-              <div className="p-3.5 bg-indigo-50/50 border-2 border-indigo-200 rounded-2xl space-y-1.5">
-                <label className="text-[12px] font-black text-zinc-900 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <User className="w-4 h-4 text-indigo-600" />
-                    {lang === 'en' ? 'First name' : 'Nombre'} *
-                  </span>
-                  <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider">{lang === 'en' ? 'Required' : 'Obligatorio'}</span>
-                </label>
-                <p className="text-[11px] text-zinc-600">
-                  {lang === 'en'
-                    ? 'Enter your name and last names as they appear on your official ID.'
-                    : 'Ingresa tu nombre y apellidos tal como aparecen en tu identificación oficial.'}
-                </p>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  value={guestName}
-                  onChange={e => setGuestName(e.target.value)}
-                  placeholder={lang === 'en' ? 'e.g. John Charles' : 'Ej. Juan Carlos'}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 text-xs font-bold text-zinc-900 bg-white outline-none transition-all shadow-xs"
-                />
-                <label className="text-[12px] font-black text-zinc-900 block pt-1">
-                  {lang === 'en' ? 'Last names' : 'Apellidos'} *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={guestLastName}
-                  onChange={e => setGuestLastName(e.target.value)}
-                  placeholder={lang === 'en' ? 'e.g. Smith Brown' : 'Ej. Pérez Morales'}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 text-xs font-bold text-zinc-900 bg-white outline-none transition-all shadow-xs"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-zinc-500 block mb-1">
-                  {t.phone} *
-                </label>
-                <div className="relative">
-                  <Phone className="absolute left-3 top-3 w-4 h-4 text-zinc-400" />
-                  <input
-                    type="tel"
-                    required
-                    value={guestPhone}
-                    onChange={e => setGuestPhone(e.target.value)}
-                    placeholder="Ej. +52 958 123 4567"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-900 bg-zinc-50 focus:bg-white focus:border-indigo-600 outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-zinc-500 block mb-1">
-                  {t.email}
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-3 w-4 h-4 text-zinc-400" />
-                  <input
-                    type="email"
-                    value={guestEmail}
-                    onChange={e => setGuestEmail(e.target.value)}
-                    placeholder="ejemplo@correo.com"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-900 bg-zinc-50 focus:bg-white focus:border-indigo-600 outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-zinc-500 block mb-1">
-                  Comentarios adicionales
-                </label>
-                <textarea
-                  rows={2}
-                  value={notes}
-                  onChange={e => setNotes(e.target.value)}
-                  placeholder={t.notesPlaceholder}
-                  className="w-full p-2.5 rounded-xl border border-zinc-200 text-xs text-zinc-900 bg-zinc-50 focus:bg-white focus:border-indigo-600 outline-none"
-                />
-              </div>
-              </div>
-
-              {submitError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-700 flex items-center gap-2">
-                  <AlertCircle size={16} className="shrink-0" />
-                  <span>{submitError}</span>
+              {showContactFields && (
+                <div id="contact-fields" className={`${CARD} space-y-4`}>
+                  <p className="text-[13px] font-medium text-zinc-600">
+                    {en ? 'Enter your name and last names as they appear on your official ID.' : 'Ingresa tu nombre y apellidos tal como aparecen en tu identificación oficial.'}
+                  </p>
+                  <label className={LABEL}>
+                    {en ? 'First name' : 'Nombre'} *
+                    <input type="text" required autoFocus autoComplete="given-name" value={guestName} onChange={e => setGuestName(e.target.value)}
+                      placeholder={en ? 'e.g. John Charles' : 'Ej. Juan Carlos'} className={`${INPUT} mt-1.5`} />
+                  </label>
+                  <label className={LABEL}>
+                    {en ? 'Last names' : 'Apellidos'} *
+                    <input type="text" required autoComplete="family-name" value={guestLastName} onChange={e => setGuestLastName(e.target.value)}
+                      placeholder={en ? 'e.g. Smith Brown' : 'Ej. Pérez Morales'} className={`${INPUT} mt-1.5`} />
+                  </label>
+                  <label className={LABEL}>
+                    {t.phone} *
+                    <input type="tel" required autoComplete="tel" value={guestPhone} onChange={e => setGuestPhone(e.target.value)} placeholder="+52 958 123 4567" className={`${INPUT} mt-1.5`} />
+                  </label>
+                  <label className={LABEL}>
+                    {t.email}
+                    <input type="email" autoComplete="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} placeholder={en ? 'name@email.com' : 'ejemplo@correo.com'} className={`${INPUT} mt-1.5`} />
+                  </label>
+                  <label className={LABEL}>
+                    {t.comments}
+                    <textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={t.notesPlaceholder} className={`${INPUT} mt-1.5`} />
+                  </label>
                 </div>
               )}
 
-              {activeSummary.totalRooms === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsModalOpen(false);
-                    setIsConfirmStep(false);
-                    setShowContactFields(false);
-                    setTimeout(() => {
-                      document.getElementById('accommodations-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }, 100);
-                  }}
-                  className="w-full py-4 rounded-2xl bg-linear-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white font-black text-sm tracking-wide shadow-lg shadow-amber-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
-                >
-                  <ArrowLeft size={16} />
-                  <span>{t.chooseAvailableBtn}</span>
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={quoteSending || isOverCapacity || isInvalidDateRange || stayNights <= 0 || activeSummary.totalRooms === 0}
-                    onClick={handleRequestQuote}
-                    className="w-full py-3.5 rounded-2xl border-2 border-indigo-600 bg-indigo-600 hover:bg-indigo-700 disabled:border-zinc-300 disabled:bg-zinc-300 disabled:text-zinc-500 text-white font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    {quoteSending ? (
-                      <>
-                        <Loader2 size={16} className="animate-spin" />
-                        <span>{t.quoteSending}</span>
-                      </>
-                    ) : (
-                      <>
-                        <MessageCircle size={16} />
-                        <span>{lang === 'en' ? 'Quote without holding' : 'Cotizar sin bloquear'}</span>
-                      </>
-                    )}
-                  </button>
+              {submitError && <Notice tone="rose">{submitError}</Notice>}
 
-                  {!showContactFields ? (
-                    <button
-                      type="button"
-                      disabled={isOverCapacity || isInvalidDateRange || stayNights <= 0 || activeSummary.totalRooms === 0}
+              {activeSummary.totalRooms === 0 ? (
+                <button type="button" onClick={goToRooms} className={`${BUTTON} bg-brand text-white`}><ArrowLeft size={17} /> {t.chooseAvailableBtn}</button>
+              ) : (
+                <div className="space-y-3">
+                  {showContactFields ? (
+                    <button type="submit" disabled={submitting || cannotBook || !guestName.trim() || !guestLastName.trim()} className={`${BUTTON} bg-emerald-700 text-white`}>
+                      {submitting ? <><Loader2 size={17} className="animate-spin" /> {t.locking}</> : <>{t.confirmLockBtn} <ArrowRight size={17} className="shrink-0" /></>}
+                    </button>
+                  ) : (
+                    <button type="button" disabled={cannotBook} className={`${BUTTON} bg-emerald-700 text-white`}
                       onClick={() => {
                         setShowContactFields(true);
                         setTimeout(() => document.getElementById('contact-fields')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
-                      }}
-                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:bg-zinc-300 text-white font-black text-sm tracking-wide shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Sparkles size={16} className="text-emerald-200" />
-                      <span>{t.directLockBtn.replace(/\s*→\s*$/, '')}</span>
-                      <ArrowRight size={16} />
-                    </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      disabled={submitting || !guestName.trim() || !guestLastName.trim() || isOverCapacity || isInvalidDateRange || stayNights <= 0 || activeSummary.totalRooms === 0}
-                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:bg-zinc-300 text-white font-black text-sm tracking-wide shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      {submitting ? (
-                        <>
-                          <Loader2 size={16} className="animate-spin" />
-                          <span>Bloqueando en el sistema...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles size={16} className="text-emerald-200" />
-                          <span>{t.confirmLockBtn}</span>
-                          <ArrowRight size={16} />
-                        </>
-                      )}
+                      }}>
+                      {t.directLockBtn} <ArrowRight size={17} className="shrink-0" />
                     </button>
                   )}
-                </>
+                  <button type="button" disabled={quoteSending || cannotBook} onClick={handleRequestQuote} className={`${BUTTON} border border-brand bg-white text-brand`}>
+                    {quoteSending ? <><Loader2 size={17} className="animate-spin" /> {t.quoteSending}</> : <><MessageCircle size={17} /> {en ? 'Quote without holding' : 'Cotizar sin bloquear'}</>}
+                  </button>
+                </div>
               )}
 
-              {/* Aviso de confirmación o garantía colocado abajo de los botones de reserva */}
-              {isConfirmStep ? (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-emerald-950 font-medium">
-                  <Sparkles className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                  <p className="leading-snug">{t.confirmPendingQuoteDesc}</p>
-                </div>
-              ) : (
-                <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-indigo-950 font-medium">
-                  <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
-                  <p className="leading-snug">{t.guaranteeDesc}</p>
-                </div>
-              )}
+              <Notice tone="emerald" icon={ShieldCheck}>{isConfirmStep ? t.confirmPendingQuoteDesc : t.guaranteeDesc}</Notice>
             </form>
           </div>
         </div>
       )}
 
-      {/* ── TOAST NOTIFICACIÓN NO INTRUSIVA DE COTIZACIÓN ENVIADA ── */}
+      {/* ── Aviso de cotización enviada ── */}
       {quoteSentToast && (
-        <div className="fixed top-4 inset-x-4 z-50 max-w-md mx-auto bg-emerald-700 text-white p-3.5 rounded-2xl shadow-2xl border border-emerald-500/40 flex items-center justify-between gap-3 animate-in slide-in-from-top duration-300">
-          <div className="flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center font-black text-xs shrink-0">✓</span>
-            <div>
-              <p className="text-xs font-black">{lang === 'en' ? 'Quote sent to your WhatsApp!' : '¡Cotización enviada a tu WhatsApp!'}</p>
-              <p className="text-[11px] text-emerald-100 font-medium">
-                {lang === 'en' ? 'Check your chat, or enter your name below to lock for 24 hours.' : 'Revisa tu chat, o ingresa tu nombre abajo para bloquear 24 horas.'}
-              </p>
-            </div>
+        <div role="status" className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-emerald-800 p-4 text-white shadow-xl animate-in fade-in slide-in-from-top-4">
+          <Check size={20} strokeWidth={3} className="shrink-0" />
+          <div className="flex-1 text-[13px]">
+            <p className="font-bold">{en ? 'Quote sent to your WhatsApp!' : '¡Cotización enviada a tu WhatsApp!'}</p>
+            <p className="font-medium text-emerald-100">{en ? 'Check your chat, or enter your name below to lock for 24 hours.' : 'Revisa tu chat, o ingresa tu nombre abajo para bloquear 24 horas.'}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setQuoteSentToast(false)}
-            className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0 cursor-pointer"
-          >
-            <X size={14} />
-          </button>
+          <button type="button" onClick={() => setQuoteSentToast(false)} aria-label={en ? 'Close' : 'Cerrar'} className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer"><X size={17} /></button>
         </div>
       )}
 
-      {/* ── MODAL: PEDIR NÚMERO DE TELÉFONO SI NO VIENE EN LA URL ── */}
+      {/* ── Pedir el WhatsApp si no venía en el enlace ── */}
       {isPhoneModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 shadow-2xl">
-            <div className="flex justify-between items-center border-b border-zinc-100 pb-3">
-              <h3 className="text-sm font-black text-zinc-900">
-                {t.phoneModalTitle}
-              </h3>
-              <button
-                onClick={() => setIsPhoneModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-500 flex items-center justify-center cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              {t.phoneModalDesc}
-            </p>
-
-            <div>
-              <div className="relative">
-                <Phone className="absolute left-3 top-3 w-4 h-4 text-zinc-400" />
-                <input
-                  type="tel"
-                  autoFocus
-                  value={guestPhone}
-                  onChange={e => setGuestPhone(e.target.value)}
-                  placeholder="Ej. +52 958 123 4567"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-900 bg-zinc-50 focus:bg-white focus:border-indigo-600 outline-none"
-                />
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={!guestPhone.trim() || quoteSending || isInvalidDateRange || stayNights <= 0}
-              onClick={() => {
-                setIsPhoneModalOpen(false);
-                handleRequestQuote();
-              }}
-              className="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-zinc-300 text-white font-extrabold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              {quoteSending ? <Loader2 size={14} className="animate-spin" /> : <ArrowRight size={14} />}
-              <span>{t.sendQuoteBtn}</span>
-            </button>
-          </div>
-        </div>
+        <BottomSheet title={t.phoneModalTitle} onClose={() => setIsPhoneModalOpen(false)} className="space-y-4">
+          <p className="text-[14px] font-medium text-zinc-600">{t.phoneModalDesc}</p>
+          <input type="tel" autoFocus autoComplete="tel" aria-label={t.phone} value={guestPhone} onChange={e => setGuestPhone(e.target.value)} placeholder="+52 958 123 4567" className={INPUT} />
+          <button type="button" disabled={!guestPhone.trim() || quoteSending || isInvalidDateRange} className={`${BUTTON} bg-brand text-white`}
+            onClick={() => {
+              setIsPhoneModalOpen(false);
+              handleRequestQuote();
+            }}>
+            {t.sendQuoteBtn} <ArrowRight size={17} />
+          </button>
+        </BottomSheet>
       )}
+    </div>
+  );
+}
+
+/** Lo que se ve mientras llega el código de la página: va en el propio HTML, con las habitaciones y sus fotos ya a la vista */
+function PortalShell() {
+  const t = TEXTS.es;
+  return (
+    <div className="min-h-screen bg-app text-zinc-900 antialiased pb-16">
+      <PortalHero title={t.hotelName} subtitle={t.portalTitle} right={<div className="h-[42px] w-[83px] rounded-full border border-zinc-200 bg-white" />} />
+      <main className="max-w-xl mx-auto px-4 pt-5 space-y-5">
+        <section className={`${CARD} h-[252px]`}>
+          <h2 className="font-display text-[23px] leading-none">{t.datesTitle}</h2>
+          <div className="mt-6 h-[165px] rounded-2xl bg-zinc-100 animate-pulse" />
+        </section>
+        <section className="space-y-4">
+          <h2 className="px-1 pt-1 font-display text-[25px] leading-none">{t.availableRooms}</h2>
+          <div className="space-y-5">
+            {ROOM_CATALOG.map((room, i) => <RoomCard key={room.key} room={room} lang="es" t={t} first={i === 0} />)}
+          </div>
+        </section>
+      </main>
     </div>
   );
 }
 
 export default function ReservarPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-zinc-50 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
-      </div>
-    }>
+    <Suspense fallback={<PortalShell />}>
       <ReservarContent />
     </Suspense>
   );

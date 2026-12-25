@@ -1,6 +1,6 @@
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { isTestGuest, refundsOnCancel } from '@/lib/cancellation-policy';
-import { extractBookingIdsFromDescription, stripNonBookingNumbers } from '@/lib/finance-ids';
+import { extractBookingIdsFromDescription, replaceBookingId, stripNonBookingNumbers } from '@/lib/finance-ids';
 import { addToAccountBalance, balanceEffect } from '@/lib/ota-accounts';
 
 export { extractBookingIdsFromDescription };
@@ -69,6 +69,34 @@ export function matchesBookingFinance(description: string, bookingId: string | n
   }
 
   return false;
+}
+
+const MOVED_NOTE = '[Traspasado de una habitación cancelada]';
+
+/**
+ * Cuando se cancela una habitación de un grupo y su anticipo pasa a otra, ese dinero no se devuelve: sus movimientos pasan a nombre
+ * de la habitación que sigue, con el mismo importe y la misma cuenta. Así ni la cancelación ni las sincronizaciones con Beds24
+ * los encuentran bajo la reserva cancelada y los borran.
+ */
+export async function moveBookingFinances(fromId: string | number, toId: string | number): Promise<void> {
+  const from = String(fromId).trim();
+  const to = String(toId).trim();
+  const { data, error } = await supabase.from('finances').select('id, description').ilike('description', `%${from}%`);
+  if (error) {
+    console.error(`[moveBookingFinances] No se pudieron leer los movimientos de ${from}:`, error.message);
+    return;
+  }
+
+  for (const record of data || []) {
+    const description = String(record.description || '');
+    if (!matchesBookingFinance(description, from)) continue;
+    const moved = replaceBookingId(description, from, to);
+    const { error: updErr } = await supabase
+      .from('finances')
+      .update({ description: moved.includes(MOVED_NOTE) ? moved : `${moved} ${MOVED_NOTE}` })
+      .eq('id', record.id);
+    if (updErr) console.error(`[moveBookingFinances] No se pudo pasar el movimiento ${record.id} de ${from} a ${to}:`, updErr.message);
+  }
 }
 
 export interface RevertedFinanceResult {
@@ -340,59 +368,4 @@ export async function deleteCancelledReservationFinances(
       error: err.message || 'Error desconocido'
     };
   }
-}
-
-/**
- * Escanea y limpia transacciones de finanzas huérfanas que pertenezcan a
- * reservas actualmente canceladas en la base de datos (beds24_reservations y local_reservas).
- */
-export async function cleanupAllCancelledReservationsFinances(): Promise<{
-  processedCount: number;
-  totalDeleted: number;
-  totalIngresosRevertidos: number;
-  totalGastosRevertidos: number;
-  details: RevertedFinanceResult[];
-}> {
-  console.log("[cleanupAllCancelledReservationsFinances] Iniciando escaneo global de finanzas en reservas canceladas...");
-
-  // 1. Obtener todas las reservas canceladas de Beds24
-  const { data: b24Cancelled } = await supabase
-    .from('beds24_reservations')
-    .select('id')
-    .or('status.eq.cancelled,status.eq.0');
-
-  // 2. Obtener todas las reservas canceladas locales
-  const { data: localCancelled } = await supabase
-    .from('local_reservas')
-    .select('id')
-    .eq('status', 'cancelled');
-
-  const cancelledIds = new Set<string>();
-  (b24Cancelled || []).forEach((b: any) => cancelledIds.add(String(b.id)));
-  (localCancelled || []).forEach((l: any) => cancelledIds.add(String(l.id)));
-
-  let totalDeleted = 0;
-  let totalIngresos = 0;
-  let totalGastos = 0;
-  const results: RevertedFinanceResult[] = [];
-
-  for (const cId of Array.from(cancelledIds)) {
-    const res = await deleteCancelledReservationFinances(cId, 'Limpieza preventiva de finanzas en reservas canceladas');
-    if (res.deletedCount > 0) {
-      totalDeleted += res.deletedCount;
-      totalIngresos += res.totalIngresosRevertidos;
-      totalGastos += res.totalGastosRevertidos;
-      results.push(res);
-    }
-  }
-
-  console.log(`[cleanupAllCancelledReservationsFinances] Finalizado. Procesadas ${cancelledIds.size} reservas canceladas. Eliminadas ${totalDeleted} transacciones de finanzas.`);
-
-  return {
-    processedCount: cancelledIds.size,
-    totalDeleted,
-    totalIngresosRevertidos: totalIngresos,
-    totalGastosRevertidos: totalGastos,
-    details: results
-  };
 }

@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Employee, getOfficialEmployees, syncEmployeesFromServer, validateEmployeeNum, setActiveEmployee, getActiveEmployee, logout } from '@/lib/auth';
+import { logEmployee } from '@/lib/send-json';
 
 interface EmployeeModalProps {
   isOpen: boolean;
@@ -122,17 +123,10 @@ export default function EmployeeModal({
 
       // Registrar en la base de datos de manera asíncrona (trazabilidad en backend)
       try {
-        await fetch('/api/employee-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employee_num: employee.employee_num,
-            employee_name: employee.full_name,
-            department: employee.department,
-            module: module,
-            action: 'inicio_sesion_turno',
-            details: `Inicio de turno/sesión para el módulo ${moduleLabel}`
-          })
+        await logEmployee(employee, {
+          module: module,
+          action: 'inicio_sesion_turno',
+          details: `Inicio de turno/sesión para el módulo ${moduleLabel}`
         });
       } catch (e) {
         console.error('Error registrando log de sesión:', e);
@@ -175,8 +169,8 @@ export default function EmployeeModal({
   };
 
   const employeeRow = (emp: Employee, name = emp.full_name.split(' ').slice(0, 2).join(' ')) => (
-    <div key={`${emp.employee_num}-${emp.full_name}-${emp.department}`} className="flex items-center justify-between gap-2 py-1.5 border-b border-gray-100">
-      <span className="truncate text-[13px] font-semibold text-gray-700">
+    <div key={`${emp.employee_num}-${emp.full_name}-${emp.department}`} className="flex items-center justify-between gap-2 py-1.5 border-b border-zinc-100">
+      <span className="truncate text-[13px] font-semibold text-zinc-700">
         {name}
       </span>
       <span className="shrink-0 font-mono text-[15px] font-extrabold text-indigo-700 bg-indigo-50 rounded-lg px-2 py-0.5">
@@ -186,7 +180,7 @@ export default function EmployeeModal({
   );
 
   return (
-    <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/60 backdrop-blur-md transition-all duration-300">
+    <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/60 transition-all duration-300">
       <style>{`
         .animate-wiggle {
           animation: shake 0.4s ease-in-out;
@@ -201,7 +195,7 @@ export default function EmployeeModal({
         }
       `}</style>
 
-      <div className={`w-full max-w-md bg-white border border-gray-100 shadow-2xl relative overflow-y-auto overscroll-contain ${
+      <div className={`w-full max-w-md bg-white border border-zinc-100 shadow-2xl relative overflow-y-auto overscroll-contain ${
         showAll ? 'h-[100dvh] sm:h-auto sm:max-h-[90dvh] sm:rounded-3xl p-5' : 'max-h-[calc(100dvh-16px)] rounded-3xl mx-3 p-5'
       }`}>
         {showAll ? (
@@ -214,7 +208,7 @@ export default function EmployeeModal({
             </button>
             {groups.map(({ dept, list }) => (
               <div key={dept} className="mb-4">
-                <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 mb-1">
+                <p className="text-[11px] font-black uppercase tracking-wider text-zinc-400 mb-1">
                   {{ recepcion: 'Recepción', limpieza: 'Limpieza', mantenimiento: 'Mantenimiento' }[dept]}
                 </p>
                 {list.map((emp) => employeeRow(emp))}
@@ -226,11 +220,11 @@ export default function EmployeeModal({
         {/* Botón de cerrar */}
         <button
           onClick={handleClose}
-          className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 transition-colors p-2 rounded-full hover:bg-gray-50 flex items-center gap-1"
+          className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-600 transition-colors p-2 rounded-full hover:bg-zinc-50 flex items-center gap-1"
           title={hasActiveSession ? "Cerrar" : (userRole === 'admin' ? "Volver al Inicio" : "Salir / Cambiar Rol")}
         >
           {!hasActiveSession && (
-            <span className="text-[11px] font-bold text-gray-400 mr-1">
+            <span className="text-[11px] font-bold text-zinc-400 mr-1">
               {userRole === 'admin' ? 'Volver al Inicio' : 'Salir / Cambiar Rol'}
             </span>
           )}
@@ -246,10 +240,10 @@ export default function EmployeeModal({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 009 11.5v-2m10.802 8.854a13.93 13.93 0 00-2.083-6.765M15 11.5v-2a3 3 0 116 0v1c0 .5-.2 1-.6 1.4l-1.6 1.6m-12.2.2a13.93 13.93 0 002.083 6.765M11 1.5v2m3.802 8.854a13.93 13.93 0 00-2.083-6.765M8 11.5v-2a3 3 0 116 0v1c0 .5-.2 1-.6 1.4L11.8 13" />
             </svg>
           </div>
-          <h2 className="text-xl font-bold text-gray-900 tracking-tight">
+          <h2 className="text-xl font-bold text-zinc-900 tracking-tight">
             {title || `Firma de ${moduleLabel}`}
           </h2>
-          <p className="[@media(max-height:760px)]:hidden text-[13px] text-gray-500 mt-1 max-w-xs mx-auto">
+          <p className="[@media(max-height:760px)]:hidden text-[13px] text-zinc-500 mt-1 max-w-xs mx-auto">
             {description || `Introduce tus 3 dígitos de empleado para firmar y registrar este movimiento.`}
           </p>
         </div>
@@ -257,10 +251,10 @@ export default function EmployeeModal({
         {/* Display del PIN */}
         <div className="flex flex-col items-center justify-center mb-2">
           <div
-            className={`flex items-center justify-center gap-4 px-6 py-4 bg-gray-50 border rounded-2xl w-full max-w-[240px] transition-all duration-200 h-[52px] ${
+            className={`flex items-center justify-center gap-4 px-6 py-4 bg-zinc-50 border rounded-2xl w-full max-w-[240px] transition-all duration-200 h-[52px] ${
               isWiggling ? 'border-red-400 bg-red-50/50 text-red-500 animate-wiggle' : 
               successEmployee ? 'border-emerald-400 bg-emerald-50/50 text-emerald-600' : 
-              'border-gray-200 text-gray-900'
+              'border-zinc-200 text-zinc-900'
             }`}
           >
             {successEmployee ? (
@@ -278,7 +272,7 @@ export default function EmployeeModal({
                     <span
                       key={idx}
                       className={`w-4 h-4 rounded-full transition-all duration-150 ${
-                        digit ? 'bg-indigo-600 scale-110 shadow-sm shadow-indigo-200' : 'bg-gray-300'
+                        digit ? 'bg-indigo-600 scale-110 shadow-sm shadow-indigo-200' : 'bg-zinc-300'
                       }`}
                     />
                   );
@@ -303,26 +297,26 @@ export default function EmployeeModal({
             <button
               key={num}
               onClick={() => handleKeyPress(num)}
-              className="w-14 h-14 [@media(max-height:700px)]:w-12 [@media(max-height:700px)]:h-12 mx-auto rounded-full border border-gray-100 bg-gray-50 flex items-center justify-center text-xl font-semibold text-gray-800 active:bg-indigo-600 active:text-white active:scale-95 hover:bg-gray-100 hover:border-gray-200 transition-all shadow-sm"
+              className="w-14 h-14 [@media(max-height:700px)]:w-12 [@media(max-height:700px)]:h-12 mx-auto rounded-full border border-zinc-100 bg-zinc-50 flex items-center justify-center text-xl font-semibold text-zinc-800 active:bg-indigo-600 active:text-white active:scale-95 hover:bg-zinc-100 hover:border-zinc-200 transition-all shadow-sm"
             >
               {num}
             </button>
           ))}
           <button
             onClick={handleClear}
-            className="w-14 h-14 [@media(max-height:700px)]:w-12 [@media(max-height:700px)]:h-12 mx-auto rounded-full flex items-center justify-center text-sm font-semibold text-gray-500 hover:bg-red-50 hover:text-red-600 active:scale-95 transition-all"
+            className="w-14 h-14 [@media(max-height:700px)]:w-12 [@media(max-height:700px)]:h-12 mx-auto rounded-full flex items-center justify-center text-sm font-semibold text-zinc-500 hover:bg-red-50 hover:text-red-600 active:scale-95 transition-all"
           >
             Limpiar
           </button>
           <button
             onClick={() => handleKeyPress('0')}
-            className="w-14 h-14 [@media(max-height:700px)]:w-12 [@media(max-height:700px)]:h-12 mx-auto rounded-full border border-gray-100 bg-gray-50 flex items-center justify-center text-xl font-semibold text-gray-800 active:bg-indigo-600 active:text-white active:scale-95 hover:bg-gray-100 hover:border-gray-200 transition-all shadow-sm"
+            className="w-14 h-14 [@media(max-height:700px)]:w-12 [@media(max-height:700px)]:h-12 mx-auto rounded-full border border-zinc-100 bg-zinc-50 flex items-center justify-center text-xl font-semibold text-zinc-800 active:bg-indigo-600 active:text-white active:scale-95 hover:bg-zinc-100 hover:border-zinc-200 transition-all shadow-sm"
           >
             0
           </button>
           <button
             onClick={handleBackspace}
-            className="w-14 h-14 [@media(max-height:700px)]:w-12 [@media(max-height:700px)]:h-12 mx-auto rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 active:scale-95 transition-all"
+            className="w-14 h-14 [@media(max-height:700px)]:w-12 [@media(max-height:700px)]:h-12 mx-auto rounded-full flex items-center justify-center text-zinc-500 hover:bg-zinc-100 active:scale-95 transition-all"
             aria-label="Borrar"
           >
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -332,11 +326,11 @@ export default function EmployeeModal({
         </div>
 
         {/* Códigos del propio departamento, en grande; el resto en "Ver todos" */}
-        <div className="border-t border-gray-100 pt-3">
+        <div className="border-t border-zinc-100 pt-3">
           <div className="grid grid-cols-2 gap-x-3">{quickList.map((emp) => employeeRow(emp, shortName(emp)))}</div>
           <button
             onClick={() => setShowAll(true)}
-            className="w-full mt-3 py-2.5 rounded-xl border border-gray-200 text-[13px] font-bold text-gray-600 active:scale-[0.98] hover:bg-gray-50 transition-all"
+            className="w-full mt-3 py-2.5 rounded-xl border border-zinc-200 text-[13px] font-bold text-zinc-600 active:scale-[0.98] hover:bg-zinc-50 transition-all"
           >
             Ver todos los códigos
           </button>

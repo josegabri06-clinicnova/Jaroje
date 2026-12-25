@@ -2,17 +2,33 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { checkPinAsync, setRole, clearAllActiveEmployees } from '@/lib/auth';
+import { checkPinAsync, setRole, clearAllActiveEmployees, type Role } from '@/lib/auth';
 import { safeFilesNext } from '@/lib/safe-next';
-import { Shield, Wrench, Sparkles, KeyRound, Fingerprint, Package } from 'lucide-react';
-// @ts-ignore
+import { ChevronRight, Delete, Fingerprint, KeyRound, Package, Shield, Sparkles, Wrench, type LucideIcon } from 'lucide-react';
 import { startAuthentication } from '@simplewebauthn/browser';
+import { sendJson } from '@/lib/send-json';
 
-type Mode = 'select' | 'admin' | 'staff_limpieza' | 'staff_mantenimiento' | 'staff_inventario' | 'recepcion';
+type Access = Exclude<Role, null>;
+type Mode = 'select' | Access;
+
+const ACCESSES: { id: Access; label: string; sub: string; color: string; Icon: LucideIcon; home: string }[] = [
+  { id: 'admin', label: 'Administrador', sub: 'Acceso completo', color: 'bg-zinc-900', Icon: Shield, home: '/calendario' },
+  { id: 'recepcion', label: 'Recepción', sub: 'Llegadas, salidas y pagos', color: 'bg-blue-600', Icon: KeyRound, home: '/calendario' },
+  { id: 'staff_limpieza', label: 'Limpieza', sub: 'Habitaciones por limpiar', color: 'bg-amber-600', Icon: Sparkles, home: '/staff' },
+  { id: 'staff_mantenimiento', label: 'Mantenimiento', sub: 'Reparaciones y desperfectos', color: 'bg-rose-600', Icon: Wrench, home: '/staff' },
+  { id: 'staff_inventario', label: 'Inventario', sub: 'Almacén y existencias', color: 'bg-emerald-600', Icon: Package, home: '/inventario' },
+];
+
+const BUTTON = 'rounded-full px-5 py-4 text-[15px] font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-45';
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'borrar'];
+
+/** Miniatura borrosa de la fachada, para que no haya un hueco mientras llega la foto */
+const FACADE_BLUR = 'data:image/webp;base64,UklGRmIAAABXRUJQVlA4IFYAAABQAgCdASoQAAwABABoJbACdAEWZha+WVWxXXAA/u8oY+reh5sFDMgW8GeU97XKzU4zom/lSCS8ImLjlcqDP53A/62mtkSV1yhaMBIBL+TSAtKkwmgAAA==';
 
 export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('select');
+  const access = ACCESSES.find(a => a.id === mode);
   const [pin, setPin] = useState('');
   const [error, setError] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -36,20 +52,14 @@ export default function LoginPage() {
 
       const assertion = await startAuthentication(options);
 
-      const resVerify = await fetch('/api/auth/webauthn/login/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ authenticationResponse: assertion })
-      });
+      const resVerify = await sendJson('/api/auth/webauthn/login/verify', { authenticationResponse: assertion });
       const verifyResult = await resVerify.json();
       if (!resVerify.ok) {
         throw new Error(verifyResult.error || 'Verificación fallida');
       }
 
       setRole('admin');
-      if (typeof window !== 'undefined') {
-        sessionStorage.removeItem('jaroje_session_pin');
-      }
+      sessionStorage.removeItem('jaroje_session_pin');
       router.replace('/');
     } catch (err: any) {
       console.error(err);
@@ -67,20 +77,14 @@ export default function LoginPage() {
     setLoading(true);
     setRecoveryError('');
     try {
-      const res = await fetch('/api/auth/verify-recovery-key', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ recoveryKey: recoveryKeyInput.trim() })
-      });
+      const res = await sendJson('/api/auth/verify-recovery-key', { recoveryKey: recoveryKeyInput.trim() });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Llave incorrecta');
       }
 
       setRole('admin');
-      if (typeof window !== 'undefined') {
-        sessionStorage.removeItem('jaroje_session_pin');
-      }
+      sessionStorage.removeItem('jaroje_session_pin');
       router.replace('/ajustes?section=seguridad');
     } catch (err: any) {
       console.error(err);
@@ -101,8 +105,14 @@ export default function LoginPage() {
   // El reset de emergencia de PINs (5 toques en el logo) se eliminó: escribía en `settings` desde el navegador
   // sin autenticación. La recuperación del administrador se hace con la llave de recuperación.
 
-  const handleDigit = async (d: string) => {
-    if (pin.length >= 4 || loading) return;
+  const rejectPin = () => {
+    setShake(true);
+    setError(true);
+    setTimeout(() => { setPin(''); setShake(false); setLoading(false); }, 600);
+  };
+
+  const handleDigit = (d: string) => {
+    if (!access || pin.length >= 4 || loading) return;
     const next = pin + d;
     setPin(next);
     setError(false);
@@ -112,33 +122,24 @@ export default function LoginPage() {
       setLoading(true);
       setTimeout(async () => {
         try {
-          const check = await checkPinAsync(next, mode as any);
+          const check = await checkPinAsync(next, access.id);
           if (check !== 'ok') {
-            setShake(true);
-            setError(true);
+            rejectPin();
             setLocked(check === 'locked');
-            setTimeout(() => { setPin(''); setShake(false); setLoading(false); }, 600);
           } else {
             // Quien entra firma de nuevo: no hereda la firma de la persona anterior
             clearAllActiveEmployees();
-            setRole(mode as any);
-            if (typeof window !== 'undefined') {
-              sessionStorage.setItem('jaroje_session_pin', next);
-            }
+            setRole(access.id);
+            sessionStorage.setItem('jaroje_session_pin', next);
             // Si se llegó desde un enlace a un archivo (DNI, comprobante), se vuelve a él; solo para administrador y recepción
-            const fileNext = (mode === 'admin' || mode === 'recepcion') && typeof window !== 'undefined'
+            const fileNext = access.id === 'admin' || access.id === 'recepcion'
               ? safeFilesNext(new URLSearchParams(window.location.search).get('next'))
               : null;
-            if (fileNext) { window.location.assign(fileNext); return; }
-            if (mode === 'admin') router.replace('/calendario');
-            else if (mode === 'recepcion') router.replace('/calendario');
-            else if (mode === 'staff_inventario') router.replace('/inventario');
-            else router.replace('/staff');
+            if (fileNext) window.location.assign(fileNext);
+            else router.replace(access.home);
           }
         } catch {
-          setShake(true);
-          setError(true);
-          setTimeout(() => { setPin(''); setShake(false); setLoading(false); }, 600);
+          rejectPin();
         }
       }, 100);
     }
@@ -149,122 +150,64 @@ export default function LoginPage() {
     setError(false);
   };
 
-  const digits = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
-
-  const modeColor = {
-    admin:               '#18181b',
-    recepcion:           '#2563eb',
-    staff_limpieza:      '#f59e0b',
-    staff_mantenimiento: '#dc2626',
-    staff_inventario:    '#059669',
-    select:              '#18181b',
-  }[mode];
+  const hint = mode === 'admin'
+    ? showRecoveryInput ? 'Ingresa tu llave de recuperación' : loading ? 'Comprobando tu identidad…' : 'Entra con tu huella o tu cara'
+    : loading ? 'Comprobando PIN…' : 'Introduce tu PIN de acceso';
 
   return (
-    <div className="fixed inset-0 bg-[#fafafa] flex flex-col items-center justify-center z-[100] select-none">
-
-      {/* Logo */}
-      <div className="mb-8 flex flex-col items-center gap-3">
-        <img src="/logo-jaroje.png" alt="Jaroje OS" className="h-10 w-auto object-contain opacity-90" />
+    <div className="fixed inset-0 z-[100] flex flex-col overflow-y-auto overscroll-none bg-app select-none">
+      {/* La entrada del hotel */}
+      <div className={`relative shrink-0 bg-cover bg-center ${access ? 'h-[17dvh] min-h-24' : 'h-[31dvh] min-h-40'}`} style={{ backgroundImage: `url(${FACADE_BLUR})` }}>
+        <img src="/fotos/fachada.webp" alt="" fetchPriority="high" className="h-full w-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/75 via-zinc-950/10 to-zinc-950/20" />
+        {!access && (
+          <div className="absolute inset-x-0 bottom-9 text-center text-white">
+            <p className="font-display text-[33px] leading-none">Condominios Jaroje</p>
+            <p className="mt-1.5 text-[13px] font-medium">Santa Cruz Huatulco</p>
+          </div>
+        )}
       </div>
 
-      {/* Selector de rol */}
-      {mode === 'select' && (
-        <div className="flex flex-col items-center gap-4 w-full max-w-xs px-6">
-          <p className="text-zinc-500 text-sm font-medium text-center">¿Cómo quieres acceder?</p>
-
-          {[
-            { id: 'admin',               label: 'Administrador',          sub: 'Acceso completo al sistema',          color: '#18181b', Icon: Shield   },
-            { id: 'recepcion',            label: 'Recepción',              sub: 'Check-in, Check-out y pagos',         color: '#2563eb', Icon: KeyRound },
-            { id: 'staff_limpieza',       label: 'Equipo de Limpieza',     sub: 'Gestión de limpieza y cuartos',       color: '#f59e0b', Icon: Sparkles },
-            { id: 'staff_mantenimiento',  label: 'Equipo de Mantenimiento',sub: 'Reparaciones y desperfectos',         color: '#dc2626', Icon: Wrench   },
-            { id: 'staff_inventario',     label: 'Inventario',             sub: 'Control de almacén y existencias',    color: '#059669', Icon: Package  },
-          ].map(({ id, label, sub, color, Icon }) => (
-            <button
-              key={id}
-              onClick={() => setMode(id as Mode)}
-              className="w-full flex items-center gap-4 p-4 bg-white rounded-2xl border border-zinc-200 shadow-sm hover:shadow-md hover:border-zinc-300 transition-all active:scale-[0.98]"
-            >
-              <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: color }}>
-                <Icon size={20} className="text-white" />
-              </div>
-              <div className="text-left">
-                <p className="font-semibold text-zinc-900 text-sm">{label}</p>
-                <p className="text-zinc-400 text-xs mt-0.5">{sub}</p>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Teclado PIN */}
-      {mode !== 'select' && (
-        <div className="flex flex-col items-center gap-8 w-full max-w-xs px-6">
-
-          {/* Título */}
-          <div className="flex flex-col items-center gap-1.5">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: modeColor }}>
-              {mode === 'admin' ? <Shield size={18} className="text-white" /> :
-               mode === 'recepcion' ? <KeyRound size={18} className="text-white" /> :
-               mode === 'staff_limpieza' ? <Sparkles size={18} className="text-white" /> :
-               mode === 'staff_inventario' ? <Package size={18} className="text-white" /> :
-               <Wrench size={18} className="text-white" />}
+      <div className="relative -mt-6 flex w-full flex-1 flex-col items-center rounded-t-[28px] bg-app px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        {!access ? (
+          <div className="w-full max-w-sm">
+            <p className="py-5 text-center text-[14px] font-medium text-zinc-600">¿Cómo quieres entrar?</p>
+            <div className="space-y-2.5">
+              {ACCESSES.map(({ id, label, sub, color, Icon }) => (
+                <button key={id} type="button" onClick={() => setMode(id)}
+                  className="flex w-full items-center gap-4 rounded-2xl border border-zinc-200 bg-white p-3.5 text-left cursor-pointer active:scale-[0.98] transition-transform">
+                  <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white ${color}`}><Icon size={20} /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-bold text-zinc-900">{label}</span>
+                    <span className="block text-[13px] text-zinc-600">{sub}</span>
+                  </span>
+                  <ChevronRight size={18} className="shrink-0 text-zinc-400" />
+                </button>
+              ))}
             </div>
-            <p className="text-zinc-800 font-semibold text-base mt-1">
-              {mode === 'admin' ? 'Administrador' : mode === 'recepcion' ? 'Recepción' : mode === 'staff_limpieza' ? 'Limpieza' : mode === 'staff_inventario' ? 'Inventario' : 'Mantenimiento'}
-            </p>
-            <p className="text-zinc-400 text-xs">
-              {mode === 'admin' 
-                ? showRecoveryInput 
-                  ? 'Ingresa tu Llave de Recuperación' 
-                  : loading 
-                    ? 'Autenticando biometría...' 
-                    : 'Acceso biométrico requerido'
-                : loading 
-                  ? 'Verificando PIN...' 
-                  : 'Introduce tu PIN de acceso'}
-            </p>
           </div>
+        ) : (
+          <div className="flex w-full max-w-xs flex-1 flex-col items-center">
+            <span className={`-mt-7 flex h-14 w-14 items-center justify-center rounded-full border-4 border-app text-white ${access.color}`}><access.Icon size={22} /></span>
+            <h1 className="mt-2 font-display text-[28px] leading-none text-zinc-900">{access.label}</h1>
+            <p className="mt-2 text-[14px] font-medium text-zinc-600">{hint}</p>
 
-          {mode === 'admin' ? (
-            // UI Exclusiva del Admin
-            <div className="w-full flex flex-col gap-6">
-              {!showRecoveryInput ? (
-                <>
-                  <div className="bg-white border border-zinc-200 rounded-3xl p-5 shadow-sm text-center flex flex-col items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-zinc-50 border border-zinc-150 flex items-center justify-center text-zinc-800">
-                      <Fingerprint size={32} strokeWidth={1.5} className="text-zinc-700 animate-pulse" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-zinc-500 leading-relaxed">
-                        Usa la biometría (Face ID / Touch ID) para iniciar sesión en tu dispositivo.
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={handleBiometricLogin}
-                    disabled={loading}
-                    className="w-full flex items-center justify-center gap-2.5 p-4 bg-zinc-900 hover:bg-zinc-800 text-white rounded-2xl font-bold text-sm transition-all active:scale-[0.98] shadow-md cursor-pointer disabled:opacity-40"
-                  >
-                    <Fingerprint size={18} strokeWidth={2.5} />
-                    <span>Iniciar Autenticación</span>
+            {mode === 'admin' ? (
+              !showRecoveryInput ? (
+                <div className="my-auto flex w-full flex-col items-center gap-5 py-6">
+                  <Fingerprint size={76} strokeWidth={1.1} className={`text-brand ${loading ? 'animate-pulse' : ''}`} />
+                  <button type="button" onClick={handleBiometricLogin} disabled={loading} className={`${BUTTON} w-full bg-zinc-900 text-white`}>
+                    <Fingerprint size={18} /> Entrar
                   </button>
-
-                  <button
-                    onClick={() => { setShowRecoveryInput(true); setRecoveryError(''); }}
-                    disabled={loading}
-                    className="text-zinc-500 hover:text-zinc-800 text-xs font-bold text-center underline cursor-pointer"
-                  >
-                    ¿Dispositivo nuevo? Registrar con Llave Maestra
+                  <button type="button" onClick={() => { setShowRecoveryInput(true); setRecoveryError(''); }} disabled={loading}
+                    className="p-2 text-[13px] font-semibold text-zinc-600 underline underline-offset-4 cursor-pointer">
+                    ¿Dispositivo nuevo? Registrar con la llave maestra
                   </button>
-                </>
+                </div>
               ) : (
-                <form onSubmit={handleRecoverySubmit} className="space-y-4">
-                  <div className="bg-white border border-zinc-200 rounded-3xl p-4.5 shadow-sm space-y-3">
-                    <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest block">
-                      Llave de Recuperación Maestra
-                    </label>
+                <form onSubmit={handleRecoverySubmit} className="my-auto w-full space-y-4 py-6">
+                  <label className="block text-[13px] font-semibold text-zinc-600">
+                    Llave de recuperación maestra
                     <input
                       type="text"
                       value={recoveryKeyInput}
@@ -273,109 +216,53 @@ export default function LoginPage() {
                         setRecoveryError('');
                       }}
                       placeholder="JRJ-SEC-XXXX-XXXX-XXXX"
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-3 text-xs font-mono font-bold text-center text-zinc-850 focus:outline-none focus:ring-2 focus:ring-zinc-950 placeholder:text-zinc-350"
+                      className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-3.5 text-center font-mono text-[15px] font-bold text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-brand focus:ring-2 focus:ring-brand/15"
                       disabled={loading}
                       autoFocus
                     />
-                    {recoveryError && (
-                      <p className="text-red-500 text-[11px] font-semibold text-center mt-1">
-                        ❌ {recoveryError}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => { setShowRecoveryInput(false); setRecoveryError(''); }}
-                      disabled={loading}
-                      className="flex-1 py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold rounded-xl text-xs active:scale-[0.98] transition-all cursor-pointer border border-zinc-250/60"
-                    >
+                  </label>
+                  {recoveryError && <p role="alert" className="text-center text-[13px] font-semibold text-rose-600">{recoveryError}</p>}
+                  <div className="flex gap-3">
+                    <button type="button" onClick={() => { setShowRecoveryInput(false); setRecoveryError(''); }} disabled={loading} className={`${BUTTON} flex-1 border border-zinc-300 bg-white text-zinc-800`}>
                       Volver
                     </button>
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl text-xs active:scale-[0.98] transition-all cursor-pointer shadow-sm"
-                    >
-                      {loading ? 'Verificando...' : 'Verificar Key'}
+                    <button type="submit" disabled={loading} className={`${BUTTON} flex-1 bg-zinc-900 text-white`}>
+                      {loading ? 'Verificando…' : 'Verificar'}
                     </button>
                   </div>
                 </form>
-              )}
-            </div>
-          ) : (
-            // UI de los Roles Operativos (PIN Clásico)
-            <>
-              {/* Indicadores PIN */}
-              <div
-                className={`flex gap-4 transition-all`}
-                style={shake ? { animation: 'wiggle 0.4s ease-in-out' } : {}}
-              >
-                {[0,1,2,3].map(i => (
-                  <div
-                    key={i}
-                    className={`w-3.5 h-3.5 rounded-full border-2 transition-all duration-150 ${
-                      i < pin.length
-                        ? error
-                          ? 'bg-red-500 border-red-500'
-                          : 'border-transparent'
-                        : 'border-zinc-300 bg-transparent'
-                    }`}
-                    style={i < pin.length && !error ? { background: modeColor, borderColor: modeColor } : {}}
-                  />
-                ))}
-              </div>
-
-              {error && (
-                <p className="text-red-500 text-xs font-medium -mt-4 text-center">
-                  {locked ? 'Demasiados intentos. Acceso bloqueado temporalmente.' : 'PIN incorrecto'}
+              )
+            ) : (
+              <div className="my-auto flex w-full flex-col items-center py-5">
+                <div className={`flex gap-4 ${shake ? 'animate-[shake_400ms_ease-in-out]' : ''}`}>
+                  {[0, 1, 2, 3].map(i => (
+                    <span key={i} className={`h-4 w-4 rounded-full ${i >= pin.length ? 'border-2 border-zinc-300' : error ? 'bg-rose-600' : access.color}`} />
+                  ))}
+                </div>
+                <p role="alert" className="flex h-9 items-center text-[13px] font-semibold text-rose-600">
+                  {error && (locked ? 'Demasiados intentos. Acceso bloqueado temporalmente.' : 'PIN incorrecto')}
                 </p>
-              )}
-
-              {/* Teclado numérico */}
-              <div className="grid grid-cols-3 gap-3 w-full animate-in fade-in duration-200">
-                {digits.map((d, i) => (
-                  <button
-                    key={i}
-                    onClick={() => {
-                      if (d === '⌫') handleDelete();
-                      else if (d !== '') handleDigit(d);
-                    }}
-                    disabled={loading}
-                    className={`h-[62px] rounded-2xl font-semibold text-xl transition-all active:scale-95 ${
-                      d === ''
-                        ? 'pointer-events-none'
-                        : d === '⌫'
-                        ? 'bg-transparent text-zinc-400 hover:text-zinc-700'
-                        : 'bg-white border border-zinc-200 text-zinc-900 hover:bg-zinc-50 shadow-sm disabled:opacity-40'
-                    }`}
-                  >
-                    {d}
-                  </button>
-                ))}
+                <div className="grid w-full grid-cols-3 gap-3">
+                  {KEYS.map(key => key === '' ? <span key="hueco" /> : (
+                    <button key={key} type="button" disabled={loading} onClick={() => key === 'borrar' ? handleDelete() : handleDigit(key)}
+                      aria-label={key === 'borrar' ? 'Borrar' : undefined}
+                      className={`flex h-[clamp(48px,8.5dvh,64px)] items-center justify-center rounded-2xl text-[23px] font-semibold text-zinc-900 cursor-pointer active:scale-95 transition-transform disabled:opacity-50 ${
+                        key === 'borrar' ? '' : 'border border-zinc-200 bg-white'
+                      }`}>
+                      {key === 'borrar' ? <Delete size={24} className="text-zinc-600" /> : key}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </>
-          )}
+            )}
 
-          <button
-            onClick={() => { setMode('select'); setPin(''); setError(false); setLoading(false); setShowRecoveryInput(false); }}
-            className="text-zinc-400 text-sm hover:text-zinc-650 transition-colors"
-          >
-            ← Cambiar tipo de acceso
-          </button>
-        </div>
-      )}
-
-      <style jsx global>{`
-        @keyframes wiggle {
-          0%, 100% { transform: translateX(0); }
-          20% { transform: translateX(-8px); }
-          40% { transform: translateX(8px); }
-          60% { transform: translateX(-5px); }
-          80% { transform: translateX(5px); }
-        }
-      `}</style>
+            <button type="button" onClick={() => { setMode('select'); setPin(''); setError(false); setLoading(false); setShowRecoveryInput(false); }}
+              className="p-2 text-[14px] font-semibold text-zinc-600 cursor-pointer">
+              ← Cambiar de acceso
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

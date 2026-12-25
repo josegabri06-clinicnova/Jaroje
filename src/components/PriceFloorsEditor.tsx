@@ -2,9 +2,10 @@
 
 // Tabla de precios mínimos de seguridad (pantalla de Precios). Solo el administrador puede guardar (la ruta lo exige).
 import { useEffect, useState } from 'react';
-import { RefreshCw, Save, ShieldCheck } from 'lucide-react';
+import { RefreshCw, Save, ShieldCheck, ChevronDown } from 'lucide-react';
 import { createDbClient } from '@/lib/db-client';
 import { FLOOR_ROOM_TYPES, PRICE_FLOORS_KEY, SEASONS, SEASON_LABELS, parsePriceFloors, type PriceFloors } from '@/lib/price-floors';
+import { sendJson } from '@/lib/send-json';
 
 type Draft = Record<string, Record<string, string>>;
 
@@ -46,11 +47,7 @@ export default function PriceFloorsEditor() {
     try {
       const body = Object.fromEntries(Object.entries(draft).map(([id, row]) =>
         [id, Object.fromEntries(Object.entries(row).filter(([, v]) => v !== '').map(([s, v]) => [s, Number(v)]))]));
-      const res = await fetch('/api/beds24-prices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ price_floors: body }),
-      });
+      const res = await sendJson('/api/beds24-prices', { price_floors: body });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) throw new Error(json.error || 'No se pudieron guardar los mínimos.');
       setMessage({ ok: true, text: '✅ Precios mínimos guardados.' });
@@ -65,20 +62,20 @@ export default function PriceFloorsEditor() {
     <div className="bg-white border border-zinc-200 rounded-3xl shadow-sm overflow-hidden">
       <button
         onClick={() => setOpen(!open)}
-        className="w-full px-5 py-4 bg-gradient-to-r from-emerald-50 to-zinc-50 border-b border-zinc-150 flex items-center justify-between gap-3 text-left focus:outline-none cursor-pointer"
+        className="w-full px-5 py-4 bg-gradient-to-r from-emerald-50 to-zinc-50 border-b border-zinc-200 flex items-center justify-between gap-3 text-left focus:outline-none cursor-pointer"
       >
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-emerald-100 flex items-center justify-center shrink-0">
             <ShieldCheck size={18} className="text-emerald-700" />
           </div>
           <div>
-            <h3 className="text-[14px] font-black text-zinc-900 tracking-tight">Precios Mínimos de Seguridad</h3>
+            <h3 className="text-[14px] font-black text-zinc-900 tracking-tight">Precios mínimos</h3>
             <p className="text-[11.5px] text-zinc-500 font-medium mt-0.5">
               Lo menos que puede costar una noche en venta directa, con impuestos. Por debajo solo se guarda con el PIN de administrador.
             </p>
           </div>
         </div>
-        <span className="text-zinc-400 font-black text-xs">{open ? '▲ Colapsar' : '▼ Expandir'}</span>
+        <ChevronDown size={18} aria-hidden="true" className={`shrink-0 text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (

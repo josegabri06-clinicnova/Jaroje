@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
 import { addDays, daysBetween, type EmployeeWeek, type Presence } from '@/lib/attendance';
@@ -57,7 +57,7 @@ export default function AsistenciaPage() {
     <div className="space-y-4">
       <div className="flex items-center gap-3">
         <Link href="/panel" aria-label="Volver al panel" className="p-2 rounded-xl bg-white border border-zinc-200"><ArrowLeft size={18} /></Link>
-        <h1 className="text-xl font-bold text-zinc-900">Asistencia</h1>
+        <h1 className="font-display text-[27px] leading-none text-zinc-900">Asistencia</h1>
       </div>
 
       {week && (

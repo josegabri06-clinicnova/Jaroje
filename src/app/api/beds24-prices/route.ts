@@ -112,7 +112,6 @@ function buildTiers(
   multipliers: { airbnb: number; booking: number; google?: number; expedia?: number }
 ) {
   const multGoogle = multipliers.google !== undefined ? multipliers.google : OTA_MULTIPLIERS.google;
-  const multExpedia = multipliers.expedia !== undefined ? multipliers.expedia : OTA_MULTIPLIERS.expedia;
   return fallbackTiers.map(ft => {
     const tierRaw = baseRaw > 0 ? baseRaw * (1 + ft.offsetPct / 100) : 0;
     return {

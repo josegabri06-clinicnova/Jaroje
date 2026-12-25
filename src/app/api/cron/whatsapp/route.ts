@@ -8,9 +8,7 @@ import { LOYALTY_DAYS_AFTER_CHECKOUT, LOYALTY_LOG_KEY, isLoyaltyDue, isLoyaltyHo
 import { isTestGuest } from '@/lib/cancellation-policy';
 import {
   normalizePhone,
-  sendTemplate1_SolicitudRecibida,
-  sendTemplate2_UltimoAviso,
-  sendTemplate3_ReservacionConfirmada,
+  sendTemplate1_SolicitudRecibida, sendTemplate3_ReservacionConfirmada,
   sendTemplate4_DisponibilidadLiberada,
   sendTemplate5_PreparacionLlegada,
   sendTemplate6_BienvenidaCheckin,

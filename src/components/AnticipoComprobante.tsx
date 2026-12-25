@@ -3,6 +3,8 @@
 import type { createDbClient } from '@/lib/db-client';
 import { VoucherPicker, methodRequiresVoucher } from '@/components/VoucherPicker';
 import { addToAccountBalance } from '@/lib/ota-accounts';
+import { accountsForMethod } from '@/lib/accounts';
+import { isUsdGuest } from '@/lib/currency';
 
 /** Datos que hay que aportar cuando al editar una reserva sube el anticipo (es un cobro nuevo). */
 export type AnticipoProof = { method: string; accountId: string; file: File | null };
@@ -38,21 +40,6 @@ export function splitDepositIncrease(rows: DepositRow[]): Record<string, number>
 
 type Account = { id: string; name: string; currency?: string | null; group_type?: string | null };
 
-/** Mismas cuentas destino que ofrece "Registrar Anticipo" para cada método. */
-function accountsForMethod(accounts: Account[], method: string, isUsd: boolean) {
-  return accounts.filter(acc => {
-    const name = acc.name.trim().toUpperCase();
-    if (isUsd) {
-      if (acc.currency?.toUpperCase() !== 'USD') return false;
-      const isCash = name.includes('EFE') || name.includes('CASH');
-      return method === 'efectivo' ? isCash || name.includes('DLL') : !isCash;
-    }
-    if (method === 'efectivo') return name === 'EFECTIVO';
-    if (method === 'tarjeta') return name === 'HSBC FISCAL' || name === 'MERCADO PAGO';
-    return acc.group_type === 'BANCOS' || acc.group_type === 'EXTRANJERO';
-  });
-}
-
 /** Anota en Finanzas el cobro y suma el saldo de la cuenta. Devuelve el mensaje de error, o null si todo fue bien. */
 export async function registerDepositIncome(
   db: ReturnType<typeof createDbClient>,
@@ -81,7 +68,7 @@ export function AnticipoComprobante({ amount, proof, onChange, accounts, guestNa
   guestName?: string | null;
 }) {
   if (!(amount > 0)) return null;
-  const isUsd = !!guestName?.toUpperCase().includes('(US DOLLARS)');
+  const isUsd = isUsdGuest(guestName);
 
   return (
     <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl space-y-3">

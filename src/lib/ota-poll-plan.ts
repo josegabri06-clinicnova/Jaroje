@@ -66,14 +66,3 @@ export function splitOtaPolls(
   const dueStale = stale.filter((_, i) => (slot + i) % OTA_POLL_OLD_EVERY_SLOTS === 0).slice(0, OTA_POLL_MAX_PER_RUN);
   return { priority, dueStale };
 }
-
-/** Ids a consultar en esta ejecución: todas las prioritarias + las de llegada lejana que tocan ahora */
-export function planOtaPolls(
-  candidates: OtaPollCandidate[],
-  requestedAtMs: Map<string, number>,
-  nowMs: number = Date.now(),
-  today: string = hotelToday(nowMs)
-): string[] {
-  const { priority, dueStale } = splitOtaPolls(candidates, requestedAtMs, nowMs, today);
-  return [...priority, ...dueStale];
-}

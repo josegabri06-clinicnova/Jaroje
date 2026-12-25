@@ -2,8 +2,6 @@
 import 'server-only';
 import { accessInfoTemplateText } from '@/lib/access-codes';
 import { ROOM_PHOTOS_BASE } from '@/lib/room-photos';
-import { format, parseISO } from 'date-fns';
-import { es } from 'date-fns/locale';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { deleteMergedConversations, retryOnConflict, updateConversationIfUnchanged, ConversationConflictError } from '@/lib/conversation-save';
 import { isTesterPhone } from '@/lib/test-phones';
@@ -48,16 +46,6 @@ export function cleanPhoneForMeta(phone: string): string {
     cleaned = '52' + cleaned;
   }
   return cleaned;
-}
-
-// Formatea fechas al estilo: "dd MMM yyyy" (ej: "30 Jun 2026")
-export function formatDateStr(dateStr: string): string {
-  if (!dateStr) return '—';
-  try {
-    return format(parseISO(dateStr), 'dd MMM yyyy', { locale: es });
-  } catch (e) {
-    return dateStr;
-  }
 }
 
 // Formatea montos monetarios en MXN (ej: "1,600")
@@ -1403,7 +1391,6 @@ export async function sendWhatsAppTextMessage(
     }
 
     const standardPhone = cleanPhoneForMeta(cleanedPhone);
-    const toPhone = standardPhone.startsWith('+') ? standardPhone : `+${standardPhone}`;
 
     const token = getWhatsAppToken();
     const phoneId = getWhatsAppPhoneId();
@@ -2061,7 +2048,6 @@ export async function sendTemplate_AlojamientoListo(booking: any, bypassPause: b
  */
 export async function sendTemplate_BienvenidoConmutador(
   phone: string,
-  guestName?: string,
   langOverride?: string
 ): Promise<{ success: boolean; error?: string; data?: any }> {
   if (!phone) return { success: false, error: 'Sin teléfono' };

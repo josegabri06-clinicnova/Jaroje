@@ -53,10 +53,6 @@ export async function resolveBookingContact(bookingId: string): Promise<BookingC
   return { phone: virtual ? null : stored, guestName, channel: b24.data?.channel ?? null, failed, found };
 }
 
-export async function resolveBookingPhone(bookingId: string): Promise<string | null> {
-  return (await resolveBookingContact(bookingId)).phone;
-}
-
 /**
  * Número de Beds24 de una reserva local (va en sus notas como "B24:<id>"). El portal puede abrirse con cualquiera de los dos
  * números de la misma reserva: la cookie del huésped se emite para el de la dirección, y los comprobantes se guardan con el local.

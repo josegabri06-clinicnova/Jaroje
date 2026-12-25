@@ -10,11 +10,11 @@ import { getSessionFromRequest } from '@/lib/session';
 import { airbnbFigures, bookingPriceExcludesTax } from '@/lib/analytics-metrics';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { isTestGuest } from '@/lib/cancellation-policy';
-import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, fetchBeds24RatesMap, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment, cleanGuestEmail } from '@/lib/beds24';
+import { getBeds24Bookings, getBeds24Token, getOtaRoom500Bookings, clearBeds24Cache, areBookingsInSameGroup, syncBeds24BookingLocal, anticipoPaymentItem, groupPaidTotal, hasAppAnticipo, depositsInGroupTotal, depositAfterPayment, cleanGuestEmail } from '@/lib/beds24';
 import { parseGroupDeposit, registerGroupDeposit } from '@/lib/group-deposit';
 import { beds24FetchTracked } from '@/lib/beds24-credits';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
-import { deleteCancelledReservationFinances } from '@/lib/finances';
+import { deleteCancelledReservationFinances, moveBookingFinances } from '@/lib/finances';
 import { OTA_MULTIPLIERS } from '@/lib/ota-multipliers';
 import {
   MAX_REACTIVATE_BATCH,
@@ -27,8 +27,8 @@ import {
   roomOccupiedMessage,
   type ReactivationRoomSlot,
 } from '@/lib/reactivation-guard';
-import { 
-  sendTemplate1_SolicitudRecibida, 
+import {
+  sendTemplate1_SolicitudRecibida,
   sendTemplate3_ReservacionConfirmada,
   sendTemplate4_DisponibilidadLiberada,
   detectLanguageFromPhone,
@@ -241,7 +241,7 @@ export async function GET(req: Request) {
         // local_reservas no tiene columna updated_at: las canceladas se acotan por created_at
         localQuery = localQuery.or(`and(status.neq.cancelled,check_out.gte.${yesterdayStr}),and(status.eq.cancelled,created_at.gte.${oneMonthAgoIso})`);
       }
-      const { data, error } = await localQuery;
+      const { data } = await localQuery;
       
       if (data) {
         localRawData = data;
@@ -662,7 +662,6 @@ export async function POST(req: Request) {
 
             const isPrepaidOTA = ['airbnb', 'booking', 'vrbo'].some(ota => String(data.channel || '').toLowerCase().includes(ota));
             const isConfirmed = isCourtesy || isPrepaidOTA || Number(bookingForWA.deposit || 0) > 0 || Number((bookingForWA as any).actualPaid || 0) > 0;
-            const templateName = isConfirmed ? 'reservacion_confirmada' : 'solicitud_recibida';
 
             const { data: existingLog } = await supabase
               .from('whatsapp_logs')
@@ -891,7 +890,6 @@ export async function POST(req: Request) {
 
           const isPrepaidOTA = ['airbnb', 'booking', 'vrbo'].some(ota => String(body.channel || '').toLowerCase().includes(ota));
           const isConfirmed = isCourtesy || isPrepaidOTA || Number(bookingForWA.deposit || 0) > 0 || Number((bookingForWA as any).actualPaid || 0) > 0;
-          const templateName = isConfirmed ? 'reservacion_confirmada' : 'solicitud_recibida';
 
           const { data: existingLog } = await supabase
             .from('whatsapp_logs')
@@ -1018,6 +1016,13 @@ const platformCancelDenied = (channel: unknown) => NextResponse.json({
   code: 'OTA_CANCEL'
 }, { status: 403 });
 
+/** Al cancelar una habitación de un grupo, sus comprobantes y sus ingresos siguen al anticipo a la habitación que continúa */
+async function followDeposit(fromId: string | number, toId: string | number) {
+  const { error } = await supabase.from('transfer_receipts').update({ booking_id: String(toId) }).eq('booking_id', String(fromId));
+  if (error) console.error(`[Reservas DELETE] No se pudieron pasar los comprobantes de ${fromId} a ${toId}:`, error.message);
+  await moveBookingFinances(fromId, toId);
+}
+
 // DELETE: Cancelar reserva en Beds24 y liberar checkins en Supabase
 export async function DELETE(req: Request) {
   try {
@@ -1046,6 +1051,7 @@ export async function DELETE(req: Request) {
 
       // Si es parte de una reserva grupal y tiene depósito, transferir el depósito a la habitación hermana activa
       const currentLocalDeposit = Number(localRes.deposit || 0);
+      let depositMoved = false;
       if (currentLocalDeposit > 0) {
         const { data: siblings } = await supabase
           .from('local_reservas')
@@ -1063,10 +1069,8 @@ export async function DELETE(req: Request) {
             .update({ deposit: newSiblingDeposit })
             .eq('id', targetSibling.id);
 
-          await supabase
-            .from('transfer_receipts')
-            .update({ reservation_id: String(targetSibling.id) })
-            .eq('reservation_id', String(id));
+          await followDeposit(id, targetSibling.id);
+          depositMoved = true;
         }
       }
 
@@ -1081,11 +1085,13 @@ export async function DELETE(req: Request) {
         return NextResponse.json({ error: cancelErr.message }, { status: 500 });
       }
 
-      // Revertir y eliminar transacciones en Finanzas de la reserva cancelada
-      try {
-        await deleteCancelledReservationFinances(id, 'Cancelación manual de reserva local');
-      } catch (finErr) {
-        console.error("[Reservas DELETE] Error limpiando finanzas de reserva local cancelada:", finErr);
+      // Revertir y eliminar transacciones en Finanzas de la reserva cancelada (si el anticipo pasó a otra habitación, no se devuelve)
+      if (!depositMoved) {
+        try {
+          await deleteCancelledReservationFinances(id, 'Cancelación manual de reserva local');
+        } catch (finErr) {
+          console.error("[Reservas DELETE] Error limpiando finanzas de reserva local cancelada:", finErr);
+        }
       }
 
       // Liberar registro de checkin local en Supabase si existía
@@ -1248,10 +1254,19 @@ export async function DELETE(req: Request) {
       throw new Error(`Beds24 rechazó la cancelación: ${errText}`);
     }
 
+    const dataB24 = await beds24Response.json();
+    // Array directo u objeto con data (Beds24 v2)
+    const resultsArray = Array.isArray(dataB24) ? dataB24 : (dataB24 && Array.isArray(dataB24.data) ? dataB24.data : []);
+
+    // Los comprobantes e ingresos solo se mueven con todo confirmado: la cancelación es el segundo resultado de la respuesta
+    const depositMoved = Boolean(targetActiveSibling) && newSiblingDeposit > 0
+      && resultsArray.every((r: { success?: boolean }) => r?.success !== false);
+    if (depositMoved) await followDeposit(id, targetActiveSibling.id);
+
     // 2. Liberar registro de checkin local en Supabase si existía
     await supabase.from('checkins').delete().eq('reservation_id', id.toString());
 
-    // 3. Si se transfirió depósito a una habitación activa, actualizar en Supabase y reasignar transfer_receipts
+    // 3. Si se transfirió depósito a una habitación activa, actualizarlo en Supabase
     if (targetActiveSibling && newSiblingDeposit > 0) {
       const siblingPrice = Number(targetActiveSibling.price || 0);
       const siblingBalance = Math.max(0, siblingPrice - newSiblingDeposit);
@@ -1262,11 +1277,6 @@ export async function DELETE(req: Request) {
           balance: siblingBalance
         })
         .eq('id', String(targetActiveSibling.id));
-
-      await supabase
-        .from('transfer_receipts')
-        .update({ reservation_id: String(targetActiveSibling.id) })
-        .eq('reservation_id', String(id));
 
       try {
         const { syncBeds24BookingLocal } = await import('@/lib/beds24');
@@ -1280,15 +1290,12 @@ export async function DELETE(req: Request) {
       }
     }
 
-    const dataB24 = await beds24Response.json();
-
-    // Validar errores individuales en el array de respuesta de Beds24 v2 (soporta array directo u objeto con data)
-    const resultsArray = Array.isArray(dataB24) ? dataB24 : (dataB24 && Array.isArray(dataB24.data) ? dataB24.data : []);
-    const firstResult = resultsArray[0];
-    if (firstResult && firstResult.success === false) {
-      const errorMsg = firstResult.errors 
-        ? firstResult.errors.map((e: any) => `${e.field}: ${e.message}`).join(', ')
-        : firstResult.message || 'Error individual al cancelar en Beds24';
+    // Cualquier cambio rechazado cuenta: con traspaso de anticipo, la cancelación no es el primer resultado
+    const rejected = resultsArray.find((r: { success?: boolean }) => r?.success === false);
+    if (rejected) {
+      const errorMsg = rejected.errors 
+        ? rejected.errors.map((e: any) => `${e.field}: ${e.message}`).join(', ')
+        : rejected.message || 'Error individual al cancelar en Beds24';
       return NextResponse.json({ error: `Beds24 rechazó la cancelación: ${errorMsg}` }, { status: 400 });
     }
 
@@ -1322,11 +1329,13 @@ export async function DELETE(req: Request) {
       }
     }
 
-    // Revertir y eliminar transacciones en Finanzas de la reserva cancelada en Beds24
-    try {
-      await deleteCancelledReservationFinances(id, 'Cancelación manual de reserva Beds24');
-    } catch (finErr) {
-      console.error("[Reservas DELETE] Error limpiando finanzas de reserva Beds24 cancelada:", finErr);
+    // Revertir y eliminar transacciones en Finanzas de la reserva cancelada en Beds24 (si el anticipo pasó a otra, no se devuelve)
+    if (!depositMoved) {
+      try {
+        await deleteCancelledReservationFinances(id, 'Cancelación manual de reserva Beds24');
+      } catch (finErr) {
+        console.error("[Reservas DELETE] Error limpiando finanzas de reserva Beds24 cancelada:", finErr);
+      }
     }
 
     // Invalidar caché de Beds24 ya que acabamos de cancelar una reserva
@@ -2437,8 +2446,6 @@ async function updateReservation(req: Request) {
         const arrivalChanged = arrival && arrival !== currentBooking.arrival;
         const departureChanged = departure && departure !== currentBooking.departure;
         roomTypeChanged = String(currentParent.roomId || '').trim() !== String(newParent.roomId || '').trim();
-        // También detectar cambio de unitId dentro del mismo tipo (ej: 301 → 302)
-        const unitChanged = roomName && (String(currentBooking.roomId) !== String(newRoomId) || String(currentBooking.unitId || '1') !== String(newUnitId));
 
         // Recalcular si cambiaron las fechas O si cambió el tipo de habitación (upgrade/downgrade de categoría)
         if ((arrivalChanged || departureChanged || roomTypeChanged) && arrival && departure && newRoomId) {
@@ -2493,7 +2500,6 @@ async function updateReservation(req: Request) {
               console.warn("[Reservas PUT] Error cargando reglas o descuentos:", pricingLoadErr);
             }
 
-            const { getDirectTotalForStay } = await import('@/lib/beds24');
             const targetRoomString = roomName || currentBooking.room || currentBooking.roomName || '';
             const cleanRoomNum = targetRoomString.replace(/[^0-9]/g, '');
             let numAdults = Number(currentBooking.numAdult || 1);

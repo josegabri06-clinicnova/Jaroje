@@ -12,216 +12,12 @@ import { normalizePhone, findConversationsByPhone } from '@/lib/whatsapp';
 import { rateLimitResponse } from '@/lib/public-rate-limit';
 import { checkBookingWindow } from '@/lib/booking-window';
 import { RatesUnavailableError, assertRatesLoaded, getMissingRateNights } from '@/lib/rates-guard';
-import { getRoomPhotos } from '@/lib/room-photos';
+import { ROOM_CATALOG, type CatalogRoom } from '@/lib/room-catalog';
 
 export const dynamic = 'force-dynamic';
 
-const CATEGORY_DEFINITIONS = [
-  {
-    key: 'doble',
-    roomId: '679077',
-    name: 'Habitación Doble',
-    name_en: 'Standard Room (Habitación Doble)',
-    capacity: 4,
-    maxCapacity: 4,
-    capacityText: 'Capacidad máx. 4 personas',
-    capacityText_en: 'Max capacity 4 guests',
-    description: '',
-    description_en: '',
-    features: [
-      'Capacidad máxima 4 personas',
-      '1 dormitorio con aire acondicionado y Smart TV',
-      '2 camas matrimoniales',
-      'WiFi de alta velocidad',
-      '1 baño completo con agua caliente',
-      'Frigobar - Microondas - Cafetera (Sin cocina)'
-    ],
-    features_en: [
-      'Maximum capacity 4 people',
-      '1 bedroom with air conditioning and Smart TV',
-      '2 double beds',
-      'High-speed WiFi',
-      '1 full bathroom with hot water',
-      'Minibar - Microwave - Coffee maker (No kitchen)'
-    ],
-    photos: getRoomPhotos('doble', 9),
-    units: [
-      { unitId: '1', name: '301' },
-      { unitId: '2', name: '302' },
-      { unitId: '3', name: '303' },
-      { unitId: '4', name: '304' },
-      { unitId: '5', name: '305' },
-      { unitId: '6', name: '306' }
-    ]
-  },
-  {
-    key: '1rec',
-    roomId: '679087',
-    name: 'Condominio de 1 dormitorio',
-    name_en: 'Condominium 1R (1 Bedroom)',
-    capacity: 4,
-    maxCapacity: 4,
-    capacityText: 'Capacidad máx. 4 personas (1 dormitorio privado)',
-    capacityText_en: 'Max capacity 4 guests (1 private bedroom)',
-    description: '',
-    description_en: '',
-    features: [
-      'Capacidad máxima 4 personas',
-      '1 dormitorio con aire acondicionado y Smart TV',
-      '2 camas matrimoniales',
-      'WiFi de alta velocidad',
-      '1 baño completo con agua caliente',
-      'Comedor para 4 personas, cocina equipada y Terraza privada'
-    ],
-    features_en: [
-      'Maximum capacity 4 people',
-      '1 bedroom with air conditioning and Smart TV',
-      '2 double beds',
-      'High-speed WiFi',
-      '1 full bathroom with hot water',
-      'Dining room for 4 people, equipped kitchen and private terrace'
-    ],
-    photos: getRoomPhotos('1rec', 11),
-    units: [
-      { unitId: '1', name: '402' }
-    ]
-  },
-  {
-    key: '2rec',
-    roomId: '679091',
-    name: 'Condominio de 2 dormitorios',
-    name_en: 'Condominium 2R (2 Bedrooms)',
-    capacity: 6,
-    maxCapacity: 8,
-    capacityText: 'Capacidad máx. 8 personas (Base 6 · hasta 2 adicionales con costo)',
-    capacityText_en: 'Max capacity 8 guests (Base 6 · up to 2 extra with fee)',
-    description: '',
-    description_en: '',
-    features: [
-      'Capacidad máxima 6 personas (+2 con costo adicional)',
-      '2 dormitorios con aire acondicionado y Smart TV',
-      'Dormitorio principal con 2 camas matrimoniales',
-      'Dormitorio secundario con 1 cama King Size',
-      'WiFi de alta velocidad',
-      '1 baño completo con agua caliente',
-      'Sala con sofá tipo escuadra y ventilador de techo',
-      'Comedor para 6 personas',
-      'Cocina totalmente equipada con barra desayunadora',
-      'Patio de lavado (no incluye lavadora ni secadora)'
-    ],
-    features_en: [
-      'Maximum capacity 6 people (+2 with extra fee)',
-      '2 bedrooms with air conditioning and Smart TV',
-      'Master bedroom with 2 double beds',
-      'Second bedroom with 1 King Size bed',
-      'High-speed WiFi',
-      '1 full bathroom with hot water',
-      'Living room with L-shaped sofa and ceiling fan',
-      'Dining room for 6 people',
-      'Fully equipped kitchen with breakfast bar',
-      'Laundry area (without washer/dryer)'
-    ],
-    photos: getRoomPhotos('2rec', 17),
-    units: [
-      { unitId: '1', name: '201' },
-      { unitId: '2', name: '202' },
-      { unitId: '3', name: '203' },
-      { unitId: '4', name: '204' },
-      { unitId: '5', name: '205' },
-      { unitId: '6', name: '206' }
-    ]
-  },
-  {
-    key: '3rec',
-    roomId: '679092',
-    name: 'Condominio de 3 dormitorios',
-    name_en: 'Condominium 3R (3 Bedrooms)',
-    capacity: 10,
-    maxCapacity: 12,
-    capacityText: 'Capacidad máx. 12 personas (Base 10 · hasta 2 adicionales con costo)',
-    capacityText_en: 'Max capacity 12 guests (Base 10 · up to 2 extra with fee)',
-    description: '',
-    description_en: '',
-    features: [
-      'Capacidad máxima 10 personas (+2 con costo adicional)',
-      '3 dormitorios con aire acondicionado y Smart TV',
-      'Dormitorio principal con 1 cama King Size',
-      '2 dormitorios secundarios con 2 camas matrimoniales cada uno',
-      'WiFi de alta velocidad',
-      '2 baños completos con agua caliente',
-      'Sala con sofá tipo escuadra y ventilador de techo',
-      'Comedor para 10 personas',
-      'Cocina totalmente equipada con barra desayunadora',
-      'Patio de lavado (no incluye lavadora ni secadora)'
-    ],
-    features_en: [
-      'Maximum capacity 10 people (+2 with extra fee)',
-      '3 bedrooms with air conditioning and Smart TV',
-      'Master bedroom with 1 King Size bed',
-      '2 secondary bedrooms with 2 double beds each',
-      'High-speed WiFi',
-      '2 full bathrooms with hot water',
-      'Living room with L-shaped sofa and ceiling fan',
-      'Dining room for 10 people',
-      'Fully equipped kitchen with breakfast bar',
-      'Laundry area (without washer/dryer)'
-    ],
-    photos: getRoomPhotos('3rec', 21),
-    units: [
-      { unitId: '1', name: '101' },
-      { unitId: '2', name: '102' },
-      { unitId: '3', name: '103' },
-      { unitId: '4', name: '104' },
-      { unitId: '5', name: '105' },
-      { unitId: '6', name: '106' },
-      { unitId: '7', name: '107' }
-    ]
-  },
-  {
-    key: 'casa',
-    roomId: '679093',
-    name: 'Casa de Lujo',
-    name_en: 'Luxury House (Casa de Lujo)',
-    capacity: 12,
-    maxCapacity: 16,
-    capacityText: 'Capacidad máx. 16 personas (Base 12 · hasta 4 adicionales con costo)',
-    capacityText_en: 'Max capacity 16 guests (Base 12 · up to 4 extra with fee)',
-    description: '',
-    description_en: '',
-    features: [
-      'Capacidad máxima 12 personas (+4 con costo adicional)',
-      'PLANTA ALTA: 3 dormitorios con aire acondicionado, baño privado y Smart TV',
-      'Dormitorio principal con 2 camas queen, 2 individuales y tina de hidromasaje',
-      'Dormitorio 2 con 2 camas queen',
-      'Dormitorio 3 con 1 cama king',
-      'WiFi de alta velocidad y 3 baños completos en planta alta',
-      'Sala de estar en planta alta',
-      'PLANTA BAJA: Comedor para 12 personas',
-      'Cocina totalmente equipada con antecomedor para 8 personas',
-      'Sala completa y aire acondicionado en planta baja',
-      '1/2 baño en planta baja',
-      'Patio de lavado (no incluye lavadora ni secadora)'
-    ],
-    features_en: [
-      'Maximum capacity 12 people (+4 with extra fee)',
-      'UPPER FLOOR: 3 bedrooms with air conditioning, private bathroom and Smart TV',
-      'Master bedroom with 2 queen beds, 2 single beds and jacuzzi tub',
-      'Bedroom 2 with 2 queen beds',
-      'Bedroom 3 with 1 king bed',
-      'High-speed WiFi and 3 full bathrooms on upper floor',
-      'Sitting area on upper floor',
-      'GROUND FLOOR: Dining room for 12 people',
-      'Fully equipped kitchen with breakfast nook for 8 people',
-      'Complete living room with air conditioning on ground floor',
-      '1/2 bathroom on ground floor',
-      'Laundry area (without washer/dryer)'
-    ],
-    photos: getRoomPhotos('casa', 23),
-    units: [
-      { unitId: '1', name: '401' }
-    ]
-  }
-];
+/** Lo que se cuenta de cada tipo de habitación (la portada y su miniatura ya las tiene la página) */
+const publicFields = ({ cover: _cover, blur: _blur, ...room }: CatalogRoom) => room;
 
 export async function GET(req: Request) {
   try {
@@ -279,21 +75,7 @@ export async function GET(req: Request) {
       return NextResponse.json({
         success: true,
         pendingQuote,
-        categories: CATEGORY_DEFINITIONS.map(c => ({
-          key: c.key,
-          name: c.name,
-          name_en: c.name_en,
-          capacity: c.capacity,
-          maxCapacity: c.maxCapacity,
-          capacityText: c.capacityText,
-          capacityText_en: c.capacityText_en,
-          description: c.description,
-          description_en: c.description_en,
-          features: c.features,
-          features_en: c.features_en,
-          photos: c.photos,
-          totalUnits: c.units.length
-        }))
+        categories: ROOM_CATALOG.map(publicFields)
       });
     }
 
@@ -363,20 +145,10 @@ export async function GET(req: Request) {
     assertRatesLoaded(beds24RatesMap);
 
     // 4. Calcular ocupación real por categoría
-    const categoryStats: Record<string, {
-      totalUnits: number;
-      assignedUnits: Set<string>;
-      unassignedCount: number;
-      allPhysicalUnits: string[];
-    }> = {};
+    const categoryStats: Record<string, { assignedUnits: Set<string>; unassignedCount: number }> = {};
 
-    CATEGORY_DEFINITIONS.forEach(cat => {
-      categoryStats[cat.roomId] = {
-        totalUnits: cat.units.length,
-        assignedUnits: new Set<string>(),
-        unassignedCount: 0,
-        allPhysicalUnits: cat.units.map(u => u.unitId)
-      };
+    ROOM_CATALOG.forEach(cat => {
+      categoryStats[cat.roomId] = { assignedUnits: new Set<string>(), unassignedCount: 0 };
     });
 
     const bookings = Array.isArray(bookingsRaw) ? bookingsRaw : [];
@@ -421,13 +193,13 @@ export async function GET(req: Request) {
     });
 
     // 5. Construir respuesta detallada con tarifas netas directas y disponibilidad
-    const quotes = CATEGORY_DEFINITIONS.flatMap(cat => {
+    const quotes = ROOM_CATALOG.flatMap(cat => {
       const stats = categoryStats[cat.roomId];
       const occupiedCount = (stats?.assignedUnits.size || 0) + (stats?.unassignedCount || 0);
-      const availableUnitsCount = Math.max(0, cat.units.length - occupiedCount);
+      const availableUnitsCount = Math.max(0, cat.totalUnits - occupiedCount);
 
       // Calcular tarifa neta por noche (canal 'Directo') y aplicar multiplicador de impuestos (IVA 16% + ISH 3% = 1.19)
-      const firstUnitId = cat.units[0]?.unitId || '1';
+      const firstUnitId = '1'; // todas las unidades de un tipo tienen el mismo precio
       const missingNights = getMissingRateNights(beds24RatesMap, cat.roomId, firstUnitId, cleanCheckIn, cleanCheckOut);
       if (missingNights.length > 0) {
         console.error(`[Cotizar API] Sin tarifa en Beds24 para ${cat.name} en: ${missingNights.join(', ')}. Categoría omitida para no mostrar un precio incorrecto.`);
@@ -450,20 +222,7 @@ export async function GET(req: Request) {
       const depositRequired = Math.round(totalPrice * 0.5);
 
       return [{
-        key: cat.key,
-        roomId: cat.roomId,
-        name: cat.name,
-        name_en: cat.name_en,
-        capacity: cat.capacity,
-        maxCapacity: cat.maxCapacity,
-        capacityText: cat.capacityText,
-        capacityText_en: cat.capacityText_en,
-        description: cat.description,
-        description_en: cat.description_en,
-        features: cat.features,
-        features_en: cat.features_en,
-        photos: cat.photos,
-        totalUnits: cat.units.length,
+        ...publicFields(cat),
         availableUnitsCount,
         isAvailable: availableUnitsCount > 0,
         nights,

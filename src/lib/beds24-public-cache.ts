@@ -179,13 +179,3 @@ export function rememberBookingNotFound(id: string) {
   }
   notFoundUntil.set(id, now + LOOKUP_NOT_FOUND_MS);
 }
-
-/** Solo para pruebas */
-export function resetPublicBeds24Cache() {
-  bookingsStore.fresh.clear(); bookingsStore.lastGood.clear();
-  ratesStore.fresh.clear(); ratesStore.lastGood.clear();
-  missTimes.length = 0;
-  missCosts.length = 0;
-  lookupTimes.length = 0;
-  notFoundUntil.clear();
-}
