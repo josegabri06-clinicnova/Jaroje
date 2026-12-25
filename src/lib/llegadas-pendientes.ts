@@ -37,7 +37,7 @@ export function getDayMovements<T extends ArrivalStay>(reservas: T[], today: str
 }
 
 /** "5 pendientes", "1 pendiente" o "Sin pendientes" */
-export function pendingArrivalsLabel(count: number): string {
+export function pendingLabel(count: number): string {
   if (count <= 0) return 'Sin pendientes';
   return `${count} pendiente${count === 1 ? '' : 's'}`;
 }

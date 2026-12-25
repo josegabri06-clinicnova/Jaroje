@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getDayMovements, isPendingArrival, pendingArrivalsLabel } from '@/lib/llegadas-pendientes';
+import { getDayMovements, isPendingArrival, pendingLabel } from '@/lib/llegadas-pendientes';
 
 const today = '2026-12-23';
 const stay = (extra = {}) => ({ check_in: today, check_out: '2026-12-26', status: 'confirmed', guest_name: 'Ana', channel: 'Directo', ...extra });
@@ -40,8 +40,8 @@ describe('llegadas pendientes', () => {
     expect(rows[0]).toMatchObject({ id: 1 }); // no reordena la lista original
   });
   it('el texto', () => {
-    expect(pendingArrivalsLabel(5)).toBe('5 pendientes');
-    expect(pendingArrivalsLabel(1)).toBe('1 pendiente');
-    expect(pendingArrivalsLabel(0)).toBe('Sin pendientes');
+    expect(pendingLabel(5)).toBe('5 pendientes');
+    expect(pendingLabel(1)).toBe('1 pendiente');
+    expect(pendingLabel(0)).toBe('Sin pendientes');
   });
 });
