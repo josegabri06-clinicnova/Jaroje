@@ -9,7 +9,7 @@ import { createDbClient } from '@/lib/db-client';
 import { getRole } from '@/lib/auth';
 import { getBeds24RoomIdAndUnit } from '@/lib/beds24-pure';
 import { isBeforeHotelToday, PAST_DATE_MESSAGE } from '@/lib/hotel-date';
-import { getDayMovements, pendingArrivalsLabel } from '@/lib/llegadas-pendientes';
+import { getDayMovements, pendingLabel } from '@/lib/llegadas-pendientes';
 import { useRefresh } from '@/lib/use-refresh';
 import { StatTile } from '@/components/ui/StatTile';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -108,7 +108,7 @@ export default function CalendarPage() {
     router.push(`${isAdmin ? '/nueva?' : '/recepcion?walkin=true&'}room=${unit.roomId}&unit=${unit.unitId}&date=${dayKey(date)}`);
   };
 
-  const { arrivals, departures, inHouse, pendingArrivals } = useMemo(() => getDayMovements(reservas, todayStr), [reservas, todayStr]);
+  const { arrivals, departures, inHouse, pendingArrivals, pendingDepartures } = useMemo(() => getDayMovements(reservas, todayStr), [reservas, todayStr]);
 
   const navButton = 'h-9 flex items-center justify-center bg-white border border-zinc-200 rounded-lg text-zinc-600 cursor-pointer active:scale-95 transition-transform';
   /** Campo de fecha invisible encima de su etiqueta: al tocarla se abre el selector del teléfono */
@@ -127,8 +127,8 @@ export default function CalendarPage() {
 
       {/* Cifras del día */}
       <div className="grid grid-cols-3 gap-2 mb-4">
-        <StatTile label="Llegan hoy" value={arrivals.length} tone="blue" icon={<BedDouble size={13} />} hint={isLoading ? undefined : pendingArrivalsLabel(pendingArrivals.length)} onClick={() => setOpenList('llegan')} />
-        <StatTile label="Salen hoy" value={departures.length} tone="amber" icon={<Clock size={13} />} onClick={() => setOpenList('salen')} />
+        <StatTile label="Llegan hoy" value={arrivals.length} tone="blue" icon={<BedDouble size={13} />} hint={isLoading ? undefined : pendingLabel(pendingArrivals.length)} onClick={() => setOpenList('llegan')} />
+        <StatTile label="Salen hoy" value={departures.length} tone="amber" icon={<Clock size={13} />} hint={isLoading ? undefined : pendingLabel(pendingDepartures.length)} onClick={() => setOpenList('salen')} />
         <StatTile label="En casa" value={inHouse.length} tone="teal" icon={<Home size={13} />} onClick={() => setOpenList('encasa')} />
       </div>
 
