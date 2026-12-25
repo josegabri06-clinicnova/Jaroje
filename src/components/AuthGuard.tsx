@@ -168,7 +168,8 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
             {role && ROLE_BADGES[role] && (() => {
               const { label, className, Icon } = ROLE_BADGES[role];
               return (
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${className}`}>
+                // El administrador tiene cinco botones: en móviles estrechos su etiqueta no cabe junto a ellos
+                <span className={`${role === 'admin' ? 'max-[379px]:hidden ' : ''}inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${className}`}>
                   <Icon size={10} strokeWidth={2.5} />
                   {label}
                 </span>
@@ -177,9 +178,12 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-0.5">
-            {/* Campana, PIN de precios y Ajustes: solo administrador */}
+            {/* Finanzas, campana, PIN de precios y Ajustes: solo administrador */}
             {role === 'admin' && (
               <>
+                <Link href="/finanzas" className={`${ICON_BUTTON} text-[19px] font-black leading-none`} aria-label="Finanzas">
+                  $
+                </Link>
                 <NotificationBell />
                 <PricePinGate />
                 <Link href="/ajustes" className={ICON_BUTTON} aria-label="Ajustes">
