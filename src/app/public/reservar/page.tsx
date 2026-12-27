@@ -980,6 +980,9 @@ function ReservarContent() {
                 <button type="button" onClick={goToRooms} className={`${BUTTON} bg-brand text-white`}><ArrowLeft size={17} /> {t.chooseAvailableBtn}</button>
               ) : (
                 <div className="space-y-3">
+                  <button type="button" disabled={quoteSending || cannotBook} onClick={handleRequestQuote} className={`${BUTTON} border border-brand bg-white text-brand`}>
+                    {quoteSending ? <><Loader2 size={17} className="animate-spin" /> {t.quoteSending}</> : <><MessageCircle size={17} /> {en ? 'Quote without holding' : 'Cotizar sin bloquear'}</>}
+                  </button>
                   {showContactFields ? (
                     <button type="submit" disabled={submitting || cannotBook || !guestName.trim() || !guestLastName.trim()} className={`${BUTTON} bg-emerald-700 text-white`}>
                       {submitting ? <><Loader2 size={17} className="animate-spin" /> {t.locking}</> : <>{t.confirmLockBtn} <ArrowRight size={17} className="shrink-0" /></>}
@@ -993,9 +996,6 @@ function ReservarContent() {
                       {t.directLockBtn} <ArrowRight size={17} className="shrink-0" />
                     </button>
                   )}
-                  <button type="button" disabled={quoteSending || cannotBook} onClick={handleRequestQuote} className={`${BUTTON} border border-brand bg-white text-brand`}>
-                    {quoteSending ? <><Loader2 size={17} className="animate-spin" /> {t.quoteSending}</> : <><MessageCircle size={17} /> {en ? 'Quote without holding' : 'Cotizar sin bloquear'}</>}
-                  </button>
                 </div>
               )}
 
