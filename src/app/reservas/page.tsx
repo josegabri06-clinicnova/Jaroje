@@ -57,7 +57,7 @@ function getFinanceAccountFields(accountId: string, envelope: string, baseDesc: 
   };
 }
 
-const TABS = ['Todas', 'Próximas', 'Nuevas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Completadas', 'Canceladas', 'Bloqueos'];
+const TABS = ['Nuevas', 'Próximas', 'Por Aprobar', 'Sin Anticipo', 'Directas', 'Airbnb', 'Booking.com', 'Expedia', 'Google', 'Todas', 'Completadas', 'Canceladas', 'Bloqueos'];
 
 // Días hacia atrás (por fecha de salida) que muestra la pestaña "Completadas"
 const COMPLETED_HISTORY_DAYS = 30;
@@ -3382,6 +3382,7 @@ function ReservasListInner() {
       case 'Airbnb': return 'de Airbnb';
       case 'Booking.com': return 'de Booking.com';
       case 'Expedia': return 'de Expedia';
+      case 'Google': return 'de Google';
       case 'Completadas': return 'completadas';
       case 'Canceladas': return 'canceladas';
       case 'Bloqueos': return 'bloqueadas por mantenimiento';
