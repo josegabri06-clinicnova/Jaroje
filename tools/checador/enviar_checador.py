@@ -28,7 +28,7 @@ FORMATO = "%Y-%m-%d %H:%M:%S"
 def configurar():
     ini = configparser.ConfigParser(interpolation=None)
     ini["checador"] = {
-        "ip": input("IP del checador [192.168.0.151]: ").strip() or "192.168.0.151",
+        "ip": input("IP del checador [192.168.2.151]: ").strip() or "192.168.2.151",
         "puerto": "4370",
         "clave_checador": getpass.getpass("Clave del checador (Enter si no tiene): ").strip() or "0",
         "url": input("Direccion de la app [https://jaroje-app.vercel.app]: ").strip() or "https://jaroje-app.vercel.app",
