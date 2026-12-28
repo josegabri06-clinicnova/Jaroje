@@ -189,7 +189,7 @@ export async function POST(req: Request) {
           const isConfirmed = isOta || hasDeposit || isAcknowledged;
 
           if (isConfirmed && matchedRes.status !== 'request' && matchedRes.status !== '0') {
-            const phone = matchedRes.phone || matchedRes.mobile || matchedRes.guest_phone || '';
+            const phone: string = matchedRes.phone || matchedRes.mobile || matchedRes.guest_phone || '';
             if (phone) {
               console.log(`[Room Status -> Limpia] Sending 'alojamiento_listo' WhatsApp to ${maskPhone(phone)} for room ${room_number}`);
               const { sendTemplate_AlojamientoListo } = await import('@/lib/whatsapp');
@@ -204,6 +204,18 @@ export async function POST(req: Request) {
               } else {
                 console.warn(`[Room Status -> Limpia] WhatsApp notification failed:`, waRes.error);
               }
+            }
+            // Las de OTA lo reciben además en su mensajería, con o sin teléfono (el envío automático de mediodía solo cubre las
+            // habitaciones libres desde la víspera). No se repite si ya salió. Las locales no existen en Beds24.
+            if (isOta && !matchedRes.isLocal) {
+              const { sendOfficialOtaTemplate, isDummyOrInvalidPhone } = await import('@/lib/beds24-messages');
+              const { detectLanguageFromPhone } = await import('@/lib/phone');
+              const otaRes = await sendOfficialOtaTemplate(String(matchedRes.id), 'alojamiento_listo', {
+                guestName: matchedRes.guest_name,
+                channel: matchedRes.channel,
+                lang: isDummyOrInvalidPhone(phone) ? 'es' : detectLanguageFromPhone(phone)
+              });
+              if (!otaRes.success) console.warn(`[Room Status -> Limpia] No se envió por la mensajería de ${matchedRes.channel} (B24:${matchedRes.id}):`, otaRes.error);
             }
           } else {
             console.log(`[Room Status -> Limpia] Omitiendo notificación de alojamiento_listo para B24:${matchedRes.id} (Reserva directa/Google sin depósito ni confirmación del hotel, o estado request)`);
