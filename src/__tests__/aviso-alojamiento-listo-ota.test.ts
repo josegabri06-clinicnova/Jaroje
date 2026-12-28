@@ -3,7 +3,7 @@ import { hotelToday } from '@/lib/hotel-date';
 
 type Row = Record<string, unknown>;
 
-const s = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, paused: false, whatsapp: [] as string[] }));
+const s = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, paused: false, whatsapp: [] as string[], whatsappWait: null as Promise<void> | null }));
 
 vi.mock('@/lib/supabase-admin', () => ({
   supabaseAdmin: {
@@ -28,7 +28,7 @@ vi.mock('@/lib/supabase-admin', () => ({
   },
 }));
 vi.mock('@/lib/whatsapp', () => ({
-  sendTemplate_AlojamientoListo: async (b: { id: string }) => { s.whatsapp.push(b.id); return { success: true }; },
+  sendTemplate_AlojamientoListo: async (b: { id: string }) => { s.whatsapp.push(b.id); await s.whatsappWait; return { success: true }; },
   sendTemplate3_ReservacionConfirmada: async () => ({ success: true }),
   isWhatsAppAutomationsPaused: async () => s.paused,
   normalizePhone: (p: string) => p,
@@ -61,6 +61,7 @@ describe('al marcar una habitación como limpia, las reservas de OTA reciben el 
     s.tables = { beds24_reservations: [stay()] };
     s.paused = false;
     s.whatsapp = [];
+    s.whatsappWait = null;
     posted = [];
     beds24Ok = true;
     vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
@@ -139,5 +140,25 @@ describe('al marcar una habitación como limpia, las reservas de OTA reciben el 
     beds24Ok = false;
     expect((await clean()).success).toBe(true);
     expect(s.tables.ota_messages_log).toMatchObject([{ status: 'failed' }]);
+  });
+
+  it('la OTA no espera a que termine el WhatsApp, y la respuesta espera a los dos', async () => {
+    let release = () => {};
+    s.whatsappWait = new Promise<void>(resolve => { release = resolve; });
+    let done = false;
+    const request = clean().then(() => { done = true; });
+    await vi.waitFor(() => expect(s.tables.ota_messages_log).toHaveLength(1));
+    expect(done).toBe(false);
+    release();
+    await request;
+    expect(done).toBe(true);
+  });
+
+  it('si el WhatsApp falla de golpe, la OTA lo recibe igual', async () => {
+    s.whatsappWait = Promise.reject(new Error('Meta caído'));
+    s.whatsappWait.catch(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await clean()).success).toBe(true);
+    expect(posted).toHaveLength(1);
   });
 });
