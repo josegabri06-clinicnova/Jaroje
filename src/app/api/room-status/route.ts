@@ -189,21 +189,28 @@ export async function POST(req: Request) {
           const isConfirmed = isOta || hasDeposit || isAcknowledged;
 
           if (isConfirmed && matchedRes.status !== 'request' && matchedRes.status !== '0') {
-            const phone = matchedRes.phone || matchedRes.mobile || matchedRes.guest_phone || '';
-            if (phone) {
-              console.log(`[Room Status -> Limpia] Sending 'alojamiento_listo' WhatsApp to ${maskPhone(phone)} for room ${room_number}`);
-              const { sendTemplate_AlojamientoListo } = await import('@/lib/whatsapp');
-              const waRes = await sendTemplate_AlojamientoListo({
-                id: String(matchedRes.id),
-                guest_name: matchedRes.guest_name,
-                phone: phone
-              }, false);
-              if (waRes.success) {
-                // sendWhatsAppTemplate ya registra la plantilla en whatsapp_logs (sin insertar duplicado aquí)
-                console.log(`[Room Status -> Limpia] WhatsApp notification sent and logged successfully to ${maskPhone(phone)}`);
-              } else {
-                console.warn(`[Room Status -> Limpia] WhatsApp notification failed:`, waRes.error);
+            const phone: string = matchedRes.phone || matchedRes.mobile || matchedRes.guest_phone || '';
+            // Las de OTA lo reciben además en su mensajería, con o sin teléfono. Sale a la vez que el WhatsApp para no hacer
+            // esperar a quien marca la habitación. Las locales no existen en Beds24.
+            const otaSend = isOta && !matchedRes.isLocal ? notifyOtaRoomReady(matchedRes, phone) : null;
+            try {
+              if (phone) {
+                console.log(`[Room Status -> Limpia] Sending 'alojamiento_listo' WhatsApp to ${maskPhone(phone)} for room ${room_number}`);
+                const { sendTemplate_AlojamientoListo } = await import('@/lib/whatsapp');
+                const waRes = await sendTemplate_AlojamientoListo({
+                  id: String(matchedRes.id),
+                  guest_name: matchedRes.guest_name,
+                  phone: phone
+                }, false);
+                if (waRes.success) {
+                  // sendWhatsAppTemplate ya registra la plantilla en whatsapp_logs (sin insertar duplicado aquí)
+                  console.log(`[Room Status -> Limpia] WhatsApp notification sent and logged successfully to ${maskPhone(phone)}`);
+                } else {
+                  console.warn(`[Room Status -> Limpia] WhatsApp notification failed:`, waRes.error);
+                }
               }
+            } finally {
+              await otaSend;
             }
           } else {
             console.log(`[Room Status -> Limpia] Omitiendo notificación de alojamiento_listo para B24:${matchedRes.id} (Reserva directa/Google sin depósito ni confirmación del hotel, o estado request)`);
@@ -217,6 +224,25 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: true, message: `Habitación ${room_number} → ${status}` });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  }
+}
+
+/**
+ * "Alojamiento listo" en la mensajería de la OTA: el envío automático de mediodía solo cubre las habitaciones libres desde la
+ * víspera. No se repite si ya salió, respeta la pausa y nunca lanza (un fallo aquí no debe afectar al cambio de estado).
+ */
+async function notifyOtaRoomReady(booking: { id: unknown; channel: string; guest_name?: string }, phone: string) {
+  try {
+    const { sendOfficialOtaTemplate, isDummyOrInvalidPhone } = await import('@/lib/beds24-messages');
+    const { detectLanguageFromPhone } = await import('@/lib/phone');
+    const res = await sendOfficialOtaTemplate(String(booking.id), 'alojamiento_listo', {
+      guestName: booking.guest_name,
+      channel: booking.channel,
+      lang: isDummyOrInvalidPhone(phone) ? 'es' : detectLanguageFromPhone(phone)
+    });
+    if (!res.success) console.warn(`[Room Status -> Limpia] No se envió por la mensajería de ${booking.channel} (B24:${booking.id}):`, res.error);
+  } catch (e) {
+    console.error(`[Room Status -> Limpia] Error enviando por la mensajería de ${booking.channel} (B24:${booking.id}):`, e);
   }
 }
 
