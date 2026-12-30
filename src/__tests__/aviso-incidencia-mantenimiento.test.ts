@@ -40,7 +40,7 @@ vi.mock('@/lib/supabase-admin', () => {
 vi.mock('@/lib/guest-access', () => ({ requireGuestWriteAccess: async () => null }));
 vi.mock('@/lib/beds24', () => ({
   getBeds24Token: async () => 'x',
-  getBeds24Bookings: async () => [{ id: 97000001, room_name: 'Apartamento (203)', guest_name: 'Ana López' }],
+  getBeds24Bookings: async () => [{ id: 97000001, room_name: 'Apartamento (203)', guest_name: 'Ana López', phone: '525511112222' }],
 }));
 
 process.env.WHATSAPP_TOKEN = 'prueba';
@@ -89,7 +89,7 @@ describe('las incidencias del portal llegan al WhatsApp del gerente de mantenimi
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toContain('9581198448');
     expect(sent[0].template.name).toBe('incidencia_mantenimiento');
-    expect(textsOf(sent[0])).toEqual(['Ana López', '97000001', 'Mi Habitación (203)', '203', 'No hay WiFi']);
+    expect(textsOf(sent[0])).toEqual(['Ana López', '+525511112222', 'Mi Habitación (203)', '203', 'No hay WiFi']);
   });
 
   it('dos incidencias seguidas mandan dos avisos', async () => {
@@ -121,9 +121,23 @@ describe('las incidencias del portal llegan al WhatsApp del gerente de mantenimi
     const texts = sent.filter(m => m.type === 'text');
     expect(texts).toHaveLength(1);
     expect(texts[0].to).toContain('9581198448');
-    for (const part of ['Ana López', '97000001', 'Mi Habitación (203)', 'Habitación: 203', 'No hay agua\nni luz']) {
+    for (const part of ['Reserva: Ana López', 'Contacto: +525511112222', 'Lugar: Mi Habitación (203)', 'Habitación: 203', 'No hay agua\nni luz']) {
       expect(texts[0].text.body).toContain(part);
     }
+  });
+
+  it('el teléfono guardado en la app va antes que el de Beds24', async () => {
+    s.tables.beds24_reservations = [{ id: '97000001', guest_phone: '34639367930' }];
+    await report('No hay WiFi');
+    expect(textsOf(sent[0])[1]).toBe('+34639367930');
+  });
+
+  it('el teléfono de una reserva directa sale como está guardado; sin teléfono se avisa', async () => {
+    s.tables.local_reservas = [{ id: 97000001, guest_name: 'Florentino prueba', phone: '666666666' }];
+    await report('No hay WiFi');
+    s.tables.local_reservas[0].phone = '';
+    await report('No hay agua');
+    expect(sent.map(m => textsOf(m)[1])).toEqual(['666666666', 'Sin teléfono']);
   });
 
   it('con la plantilla aprobada no se manda además el texto', async () => {
