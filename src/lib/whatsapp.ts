@@ -535,7 +535,7 @@ export async function sendWhatsAppTemplate(
     // Solo un administrador puede forzar un reenvío manual explícito (forceResend: true).
     // La excepción son los avisos internos al personal: salen aunque su número esté excluido y cada uno cuenta (dos
     // incidencias seguidas no son un mensaje repetido).
-    const isStaffAlert = templateName === 'incidencia_mantenimiento';
+    const isStaffAlert = templateName === 'incidencia_mantenimiento_v2';
     if (!forceResend && !isStaffAlert) {
       try {
         const { isExcludedPersonalContact } = await import('@/lib/personal-contacts');

@@ -88,7 +88,7 @@ describe('las incidencias del portal llegan al WhatsApp del gerente de mantenimi
     expect((await report('No hay WiFi')).success).toBe(true);
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toContain('9581198448');
-    expect(sent[0].template.name).toBe('incidencia_mantenimiento');
+    expect(sent[0].template.name).toBe('incidencia_mantenimiento_v2');
     expect(textsOf(sent[0])).toEqual(['Ana López', '+525511112222', 'Mi Habitación (203)', '203', 'No hay WiFi']);
   });
 

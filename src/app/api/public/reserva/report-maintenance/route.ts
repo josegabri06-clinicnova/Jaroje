@@ -136,7 +136,7 @@ export async function POST(req: Request) {
     console.log(`[Report Maintenance] Sending WA template notification to manager: ${maskPhone(managerPhone)}`);
     let waRes = await sendWhatsAppTemplate(
       managerPhone,
-      'incidencia_mantenimiento',
+      'incidencia_mantenimiento_v2',
       parameters,
       undefined,
       undefined, // bookingId (evitar silenciar por preferencias del huésped)
