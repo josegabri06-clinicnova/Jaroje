@@ -29,6 +29,7 @@ export async function POST(req: Request) {
     const id = Number(guestId); // mismo id que valida la guardia
     let roomName = 'General';
     let guestName = 'Huésped';
+    let guestPhones: (string | null | undefined)[] = []; // en orden de preferencia
 
     // 1. Buscar en local_reservas de Supabase
     const { data: localRes } = await supabase
@@ -52,6 +53,7 @@ export async function POST(req: Request) {
         : '';
       roomName = physicalName || 'Local';
       guestName = localRes.guest_name || 'Huésped';
+      guestPhones = [localRes.phone];
     } else {
       // 2. Buscar en Beds24
       const allBeds24 = await getBeds24Bookings(true);
@@ -61,6 +63,9 @@ export async function POST(req: Request) {
         roomName = match ? match[1] : (booking.room_name || `Habitación ${booking.roomId}`);
         guestName = booking.guest_name || 'Huésped';
       }
+      // El guardado en la app puede haberlo corregido el personal (o salir del chat de la OTA): va antes que el de Beds24
+      const { data: stored } = await supabase.from('beds24_reservations').select('guest_phone').eq('id', guestId).maybeSingle();
+      guestPhones = [stored?.guest_phone, booking?.phone];
     }
 
     // 3. Insertar tarea de mantenimiento en la tabla 'tasks'
@@ -111,10 +116,14 @@ export async function POST(req: Request) {
     // si la fila no existe se usa el de siempre (+52 958 119 8448)
     const { data: managerRow } = await supabase.from('settings').select('value').eq('key', 'maintenance_manager_phone').maybeSingle();
     const managerPhone = String(managerRow?.value ?? '').replace(/\D/g, '') || '529581198448';
+    // El orden es el de las variables de la plantilla: reserva (nombre), contacto, lugar, habitación y descripción
+    // Con lada de país (11 dígitos o más) lleva "+" para que se pueda marcar tocándolo
+    const phone = guestPhones.map(p => p?.trim()).find(Boolean) || 'Sin teléfono';
+    const contact = /^\d{11,}$/.test(phone) ? `+${phone}` : phone;
     // Meta rechaza la plantilla si un dato lleva saltos de línea o el mensaje es muy largo (el texto completo queda en la app)
     const parameters = [
       guestName || 'Huésped',
-      guestId,
+      contact,
       type || 'Habitación',
       roomName || 'General',
       description
@@ -137,9 +146,9 @@ export async function POST(req: Request) {
     // Si Meta no acepta la plantilla (p. ej. mientras la aprueba), va como texto normal. WhatsApp solo lo entrega si el gerente
     // ha escrito al número del hotel en las últimas 24 horas.
     if (!waRes.success) {
-      const [name, booking, place, room] = parameters;
+      const [name, phone, place, room] = parameters;
       waRes = await sendWhatsAppTextMessage(managerPhone,
-        `🛠️ *Nueva incidencia de un huésped*\n\nHuésped: ${name}\nReserva: ${booking}\nLugar: ${place}\nHabitación: ${room}\n\n` +
+        `🛠️ *Nueva incidencia de un huésped*\n\nReserva: ${name}\nContacto: ${phone}\nLugar: ${place}\nHabitación: ${room}\n\n` +
         `Descripción: ${description}\n\nPor favor, revísala en la app, en la sección de Mantenimiento.`);
     }
     if (!waRes.success) {
