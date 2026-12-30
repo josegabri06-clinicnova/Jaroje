@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { getBeds24Bookings } from '@/lib/beds24';
-import { sendWhatsAppTemplate } from '@/lib/whatsapp';
+import { sendWhatsAppTemplate, sendWhatsAppTextMessage } from '@/lib/whatsapp';
 
 import { normalizeBookingId } from '@/lib/guest-auth';
 import { requireGuestWriteAccess } from '@/lib/guest-access';
@@ -111,16 +111,21 @@ export async function POST(req: Request) {
     // si la fila no existe se usa el de siempre (+52 958 119 8448)
     const { data: managerRow } = await supabase.from('settings').select('value').eq('key', 'maintenance_manager_phone').maybeSingle();
     const managerPhone = String(managerRow?.value ?? '').replace(/\D/g, '') || '529581198448';
+    // Meta rechaza la plantilla si un dato lleva saltos de línea o el mensaje es muy largo (el texto completo queda en la app)
     const parameters = [
       guestName || 'Huésped',
       guestId,
       type || 'Habitación',
       roomName || 'General',
       description
-    ];
+    ].map(value => {
+      // Se corta por caracteres completos: partir un emoji por la mitad también haría que Meta rechazara el mensaje
+      const chars = Array.from(String(value).replace(/\s+/g, ' ').trim());
+      return chars.length > 500 ? `${chars.slice(0, 499).join('')}…` : chars.join('');
+    });
 
     console.log(`[Report Maintenance] Sending WA template notification to manager: ${maskPhone(managerPhone)}`);
-    const waRes = await sendWhatsAppTemplate(
+    let waRes = await sendWhatsAppTemplate(
       managerPhone,
       'incidencia_mantenimiento',
       parameters,
@@ -129,6 +134,14 @@ export async function POST(req: Request) {
       undefined,
       true // bypassPause
     );
+    // Si Meta no acepta la plantilla (p. ej. mientras la aprueba), va como texto normal. WhatsApp solo lo entrega si el gerente
+    // ha escrito al número del hotel en las últimas 24 horas.
+    if (!waRes.success) {
+      const [name, booking, place, room] = parameters;
+      waRes = await sendWhatsAppTextMessage(managerPhone,
+        `🛠️ *Nueva incidencia de un huésped*\n\nHuésped: ${name}\nReserva: ${booking}\nLugar: ${place}\nHabitación: ${room}\n\n` +
+        `Descripción: ${description}\n\nPor favor, revísala en la app, en la sección de Mantenimiento.`);
+    }
     if (!waRes.success) {
       console.warn("[Report Maintenance] WhatsApp manager template notification warning:", waRes.error);
     }

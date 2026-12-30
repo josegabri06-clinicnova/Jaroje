@@ -533,7 +533,10 @@ export async function sendWhatsAppTemplate(
     // Regla de Floren: A los números registrados en esta sección (contactos personales / staff / excluded_person),
     // NUNCA les va a llegar NINGUNA plantilla automática bajo ninguna circunstancia.
     // Solo un administrador puede forzar un reenvío manual explícito (forceResend: true).
-    if (!forceResend) {
+    // La excepción son los avisos internos al personal: salen aunque su número esté excluido y cada uno cuenta (dos
+    // incidencias seguidas no son un mensaje repetido).
+    const isStaffAlert = templateName === 'incidencia_mantenimiento';
+    if (!forceResend && !isStaffAlert) {
       try {
         const { isExcludedPersonalContact } = await import('@/lib/personal-contacts');
         const excludedCheck = await isExcludedPersonalContact(cleanedPhone);
@@ -572,7 +575,7 @@ export async function sendWhatsAppTemplate(
 
     // Candado anti-duplicados en memoria para reservaciones de grupo y envíos masivos simultáneos (30 segundos)
     const lockKey = `${cleanedPhone}_${templateName}`;
-    if (isGroupMessageLocked(lockKey)) {
+    if (!isStaffAlert && isGroupMessageLocked(lockKey)) {
       console.log(`[WhatsApp Deduplicador Memoria] Omitiendo mensaje duplicado para ${maskPhone(cleanedPhone)} (plantilla: ${templateName})`);
       return { success: true, data: { deduplicated: true, message: 'Mensaje duplicado omitido por deduplicador en memoria.' } };
     }
